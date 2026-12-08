@@ -64,7 +64,11 @@ local function Build()
     local b=controlPool[controlIndex]
     if not b then b=Action(frame,text,width,callback);controlPool[controlIndex]=b end
     b:ClearAllPoints();b:SetPoint('TOPLEFT',x,y);b:SetSize(width,27)
-    b:SetText(text);b:SetScript('OnClick',callback);b:Show()
+    -- Reset button state when reusing controls between Settings pages.
+    b:Enable()
+    b:SetText(text)
+    b:SetScript('OnClick',callback)
+    b:Show()
     controls[#controls+1]=b;return b
   end
   local function Render(category,subpage)
@@ -107,6 +111,58 @@ local function Build()
 
         info:SetText('Current Specialization: ' .. specName)
 
+      -- ============================================================
+-- STAT PRIORITY MODE SELECTOR
+-- Controls the same mode used by the character sheet.
+-- Switching modes does not overwrite custom priorities.
+-- ============================================================
+
+ArmoryPrototypeDB = ArmoryPrototypeDB or {}
+
+local priorityMode = ArmoryPrototypeDB.priorityMode
+    or 'recommended'
+
+-- Recommended mode uses the specialization preset.
+AddButton(
+    priorityMode == 'recommended'
+        and '* Recommended'
+        or 'Recommended',
+    260, -190, 190,
+    function()
+
+        ArmoryPrototypeDB.priorityMode = 'recommended'
+
+        -- Update the character sheet if it is open.
+        if ns.panel and ns.panel:IsShown() then
+            ns.Refresh()
+        end
+
+        Render('Stat Priority', 'Recommended')
+
+    end
+)
+
+-- Custom mode uses the saved specialization-specific order.
+AddButton(
+    priorityMode == 'custom'
+        and '* Custom'
+        or 'Custom',
+    465, -190, 190,
+    function()
+
+        ArmoryPrototypeDB.priorityMode = 'custom'
+
+        -- Preserve the existing custom priority values.
+        ns.CurrentOrder()
+
+        if ns.panel and ns.panel:IsShown() then
+            ns.Refresh()
+        end
+
+        Render('Stat Priority', 'Custom Priority')
+
+    end
+)
         previewTitle:SetText('RECOMMENDED PRIORITY')
         frame.accentPreview:Hide()
         accentText:Hide()
