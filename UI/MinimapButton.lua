@@ -28,6 +28,10 @@ function ns.OpenCommandMenu(owner)
         SlashCmdList.ARMORYPROTOTYPE()
       end)
 
+      rootDescription:CreateButton('Armory Settings', function()
+        if ns.OpenSettings then ns.OpenSettings() end
+      end)
+
       rootDescription:CreateButton('Resource Monitor (/armoryperf)', function()
         SlashCmdList.ARMORYPERF()
       end)
