@@ -124,6 +124,11 @@ autoGCBtn:SetScript('OnClick', function()
     )
 
 end)
+    -- Initialize the button from the saved Auto GC preference.
+-- Ensures the correct state appears immediately when opened.
+autoGCBtn:SetText(
+    AutoGCEnabled() and 'Auto GC: ON' or 'Auto GC: OFF'
+)
 
 
   -- Refresh stats once every 1.0 second while the window is open
