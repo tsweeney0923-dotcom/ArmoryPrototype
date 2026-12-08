@@ -6,10 +6,55 @@ local addonName, ns = ...
 -- ============================================================================
 
 ns.perfPanel = nil
+-- ============================================================
+-- AUTO GARBAGE COLLECTION SETTINGS
+-- Disabled by default to avoid unnecessary performance pauses.
+-- ============================================================
+
+local AUTO_GC_THRESHOLD_KB = 1024
+local AUTO_GC_INTERVAL = 60
+
+local lastAutoGC = 0
+local lastAutoGCText = 'Never'
+
+local function AutoGCEnabled()
+    ArmoryPrototypeDB = ArmoryPrototypeDB or {}
+    ArmoryPrototypeDB.settings = ArmoryPrototypeDB.settings or {}
+
+    return ArmoryPrototypeDB.settings.autoGCEnabled == true
+end
+
+local function CheckAutoGC(memKB)
+
+    -- Only collect when the user enables Auto GC.
+    if not AutoGCEnabled() then return end
+
+    -- Avoid forcing garbage collection during combat.
+    if InCombatLockdown() then return end
+
+    -- Only collect when addon memory exceeds the threshold.
+    if memKB < AUTO_GC_THRESHOLD_KB then return end
+
+    -- Prevent collections from running too frequently.
+    local now = GetTime()
+
+    if lastAutoGC > 0
+        and (now - lastAutoGC) < AUTO_GC_INTERVAL then
+        return
+    end
+
+    -- Run garbage collection.
+    collectgarbage('collect')
+
+    lastAutoGC = now
+    lastAutoGCText = date('%H:%M:%S')
+
+end
 function ns.BuildPerfMonitor()
   ns.perfPanel = CreateFrame('Frame', 'ArmoryPrototypePerfWindow', UIParent)
   table.insert(UISpecialFrames, 'ArmoryPrototypePerfWindow')
-  ns.perfPanel:SetSize(290, 175)
+  -- Extra space for automatic garbage collection controls.
+ns.perfPanel:SetSize(290, 220)
   ns.perfPanel:SetPoint('TOPRIGHT', UIParent, 'TOPRIGHT', -40, -240)
   ns.perfPanel:SetFrameStrata('DIALOG')
   ns.perfPanel:SetClampedToScreen(true)
@@ -48,6 +93,39 @@ function ns.BuildPerfMonitor()
     collectgarbage('collect')
   end)
 
+  -- ============================================================
+-- AUTO GC TOGGLE
+-- Saves the preference using existing addon SavedVariables.
+-- ============================================================
+
+local autoGCBtn = ns.Button(
+    ns.perfPanel,
+    'Auto GC: OFF',
+    125,
+    24
+)
+
+autoGCBtn:SetPoint(
+    'BOTTOMLEFT',
+    ns.perfPanel,
+    'BOTTOMLEFT',
+    14,
+    43
+)
+
+autoGCBtn:SetScript('OnClick', function()
+
+    local enabled = not AutoGCEnabled()
+
+    ArmoryPrototypeDB.settings.autoGCEnabled = enabled
+
+    autoGCBtn:SetText(
+        enabled and 'Auto GC: ON' or 'Auto GC: OFF'
+    )
+
+end)
+
+
   -- Refresh stats once every 1.0 second while the window is open
   local elapsedTotal = 0
   ns.perfPanel:SetScript('OnUpdate', function(_, elapsed)
@@ -57,6 +135,16 @@ function ns.BuildPerfMonitor()
 
     UpdateAddOnMemoryUsage()
     local memKB = GetAddOnMemoryUsage(addonName) or 0
+      -- ============================================================
+-- AUTOMATIC GARBAGE COLLECTION
+-- Evaluated once per monitor refresh, not every game frame.
+-- ============================================================
+
+CheckAutoGC(memKB)
+
+autoGCBtn:SetText(
+    AutoGCEnabled() and 'Auto GC: ON' or 'Auto GC: OFF'
+)
     local memText = memKB >= 1024
       and ('%.2f MB'):format(memKB / 1024)
       or ('%.1f KB'):format(memKB)
