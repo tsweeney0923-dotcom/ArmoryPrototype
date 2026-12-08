@@ -54,12 +54,26 @@ function catcher:Record(moduleName, errorMessage)
 
         if entry.key == key then
 
-            entry.count = entry.count + 1
-            entry.lastSeen = now
+    entry.count = entry.count + 1
+    entry.lastSeen = now
 
-            return
+    -- ========================================================
+    -- DEBUG LOG: REPEATED ERROR
+    -- Record the occurrence without creating another
+    -- Bug Catcher entry.
+    -- ========================================================
 
-        end
+    if ns.DebugLog then
+        ns.DebugLog:Error(
+            moduleName,
+            'Repeated error (' .. entry.count .. 'x): ' ..
+                errorMessage
+        )
+    end
+
+    return
+
+end
 
     end
 
@@ -74,6 +88,18 @@ function catcher:Record(moduleName, errorMessage)
     }
 
     table.insert(self.errors, entry)
+
+    -- ============================================================
+-- DEBUG LOG: NEW ERROR
+-- Send the captured error to the Debug Log when enabled.
+-- ============================================================
+
+if ns.DebugLog then
+    ns.DebugLog:Error(
+        moduleName,
+        errorMessage
+    )
+end
 
     -- Limit retained error history.
     if #self.errors > self.maxErrors then
