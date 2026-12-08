@@ -1,7 +1,6 @@
 -- Extracted from original working source.
 local addonName, ns = ...
 
-local addonName, ns = ...
 ns.A = CreateFrame('Frame')
 ns.panel, ns.priorityPanel, ns.model = nil, nil, nil
 -- ============================================================================
