@@ -1,10 +1,16 @@
 ## Interface: 120001
-## Title: ArmoryPrototype
-## Notes: Standalone read-only character sheet with per-spec stat priority
-## Author: You
-## Version: 0.1
-## IconTexture: Interface\AddOns\ArmoryPrototype\Icon
+## Title: Armory Prototype (Modular)
+## Notes: Original behavior, separated into Lua modules
+## Author: Timothy
+## Version: 0.1-modular
 ## SavedVariables: ArmoryPrototypeDB
-
-SpecPresets.lua
-ArmoryPrototype.lua
+Character\SpecPresets.lua
+Core\Shared.lua
+Character\Stats.lua
+Character\EquipmentData.lua
+Character\Refresh.lua
+Character\PriorityEditor.lua
+Character\CharacterSheet.lua
+UI\Performance.lua
+UI\MinimapButton.lua
+Core\Events.lua
