@@ -230,14 +230,22 @@ AddButton(
             end
           )
 
-          if index == 1 then up:Disable() end
-          if index == 4 then down:Disable() end
+-- Custom priority editing is available only in Custom mode.
+-- Recommended mode remains read-only.
+if priorityMode ~= 'custom' then
+    up:Disable()
+    down:Disable()
+else
+    if index == 1 then up:Disable() end
+    if index == 4 then down:Disable() end
+end
+
 
         end
 
         -- Restore the specialization's recommended ordering.
         -- This only resets the saved custom order.
-        AddButton(
+        local resetButton = AddButton(
           'Reset Custom Priority',
           260, -520, 220,
           function()
@@ -256,6 +264,10 @@ AddButton(
 
           end
         )
+      -- Prevent custom-priority resets while viewing Recommended mode.
+if priorityMode ~= 'custom' then
+    resetButton:Disable()
+end
     end
     ns.ApplyTheme()
   end
