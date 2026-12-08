@@ -189,8 +189,149 @@ local function Build()
           info:SetText('Bug Catcher is not loaded. Check the TOC.')
         end
 
-      elseif subpage == 'Debug Log' then
-        info:SetText('Debug Log is planned for a future development step.')
+elseif subpage == 'Debug Log' then
+
+    -- ============================================================
+    -- DEBUG LOG VIEWER
+    -- Displays recent addon activity from Debug/DebugLog.lua.
+    -- Logging is disabled by default.
+    -- ============================================================
+
+    local log = ns.DebugLog
+
+    if log then
+
+        -- Preserve the selected filter while Settings is open.
+        frame.debugLogFilter = frame.debugLogFilter or 'ALL'
+
+        local filter = frame.debugLogFilter
+        local entries = log:GetEntries(filter)
+
+        info:SetText(
+            'Debug Log | ' .. log:GetCount() ..
+            ' total entries | Filter: ' .. filter
+        )
+
+        -- Enable or disable logging.
+        AddButton(
+            'Debug Logging: ' ..
+                (log:IsEnabled() and 'ON' or 'OFF'),
+            260, -270, 220,
+            function()
+
+                log:SetEnabled(not log:IsEnabled())
+
+                Render('Developer Tools', 'Debug Log')
+
+            end
+        )
+
+        -- Cycle through available log levels.
+        AddButton(
+            'Filter: ' .. filter,
+            495, -270, 180,
+            function()
+
+                local filters = {
+                    'ALL',
+                    'INFO',
+                    'WARNING',
+                    'ERROR',
+                    'PERFORMANCE'
+                }
+
+                local nextIndex = 1
+
+                for i, level in ipairs(filters) do
+                    if level == frame.debugLogFilter then
+                        nextIndex = (i % #filters) + 1
+                        break
+                    end
+                end
+
+                frame.debugLogFilter = filters[nextIndex]
+
+                Render('Developer Tools', 'Debug Log')
+
+            end
+        )
+
+        -- ========================================================
+        -- RECENT LOG ENTRIES
+        -- Display the four newest entries matching the filter.
+        -- ========================================================
+
+        local row = 0
+        local first = math.max(1, #entries - 3)
+
+        for i = #entries, first, -1 do
+
+            local entry = entries[i]
+            row = row + 1
+
+            local selectedEntry = entry
+
+            AddButton(
+                entry.timestamp .. ' [' ..
+                entry.level .. '] ' .. entry.module,
+                260,
+                -320 - ((row - 1) * 38),
+                480,
+                function()
+
+                    -- Display the selected log message.
+                    info:SetText(
+                        '[' .. selectedEntry.level .. '] ' ..
+                        selectedEntry.module ..
+                        '\n' .. selectedEntry.message
+                    )
+
+                end
+            )
+
+        end
+
+        if #entries == 0 then
+
+            AddButton(
+                'No log entries recorded',
+                260, -320, 300,
+                function() end
+            ):Disable()
+
+        end
+
+        -- Clear the current log history.
+        AddButton(
+            'Clear Log',
+            260, -500, 180,
+            function()
+
+                log:Clear()
+
+                Render('Developer Tools', 'Debug Log')
+
+            end
+        )
+
+        -- Refresh without clearing existing entries.
+        AddButton(
+            'Refresh Log',
+            455, -500, 180,
+            function()
+
+                Render('Developer Tools', 'Debug Log')
+
+            end
+        )
+
+    else
+
+        info:SetText(
+            'Debug Log module not loaded. Check ArmoryPrototype.toc.'
+        )
+
+    end
 
       elseif subpage == 'Garbage Collection' then
         info:SetText('Auto GC controls are currently in the Resource Monitor.')
