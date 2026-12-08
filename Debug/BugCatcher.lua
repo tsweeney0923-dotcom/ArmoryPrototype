@@ -14,13 +14,16 @@ ns.BugCatcher = {}
 
 local catcher = ns.BugCatcher
 
--- Session-only storage.
+-- ============================================================================
+-- SESSION STORAGE
+-- ============================================================================
+
 catcher.errors = {}
 catcher.maxErrors = 100
 
--- ============================================================
+-- ============================================================================
 -- CHECK ERROR CAPTURE STATE
--- ============================================================
+-- ============================================================================
 
 function catcher:IsEnabled()
 
@@ -33,9 +36,9 @@ function catcher:IsEnabled()
 
 end
 
--- ============================================================
+-- ============================================================================
 -- RECORD AN ERROR
--- ============================================================
+-- ============================================================================
 
 function catcher:Record(moduleName, errorMessage)
 
@@ -49,31 +52,28 @@ function catcher:Record(moduleName, errorMessage)
     local key = moduleName .. ':' .. errorMessage
     local now = date('%H:%M:%S')
 
-    -- Group repeated errors together.
+    -- Group repeated errors into one record.
     for _, entry in ipairs(self.errors) do
 
         if entry.key == key then
 
-    entry.count = entry.count + 1
-    entry.lastSeen = now
+            entry.count = entry.count + 1
+            entry.lastSeen = now
 
-    -- ========================================================
-    -- DEBUG LOG: REPEATED ERROR
-    -- Record the occurrence without creating another
-    -- Bug Catcher entry.
-    -- ========================================================
+            -- Send repeated errors to Debug Log when enabled.
+            if ns.DebugLog then
 
-    if ns.DebugLog then
-        ns.DebugLog:Error(
-            moduleName,
-            'Repeated error (' .. entry.count .. 'x): ' ..
-                errorMessage
-        )
-    end
+                ns.DebugLog:Error(
+                    moduleName,
+                    'Repeated error (' .. entry.count .. 'x): ' ..
+                        errorMessage
+                )
 
-    return
+            end
 
-end
+            return
+
+        end
 
     end
 
@@ -89,31 +89,32 @@ end
 
     table.insert(self.errors, entry)
 
-    -- ============================================================
--- DEBUG LOG: NEW ERROR
--- Send the captured error to the Debug Log when enabled.
--- ============================================================
+    -- Send new errors to Debug Log when enabled.
+    if ns.DebugLog then
 
-if ns.DebugLog then
-    ns.DebugLog:Error(
-        moduleName,
-        errorMessage
-    )
-end
+        ns.DebugLog:Error(
+            moduleName,
+            errorMessage
+        )
 
-    -- Limit retained error history.
+    end
+
+    -- Prevent unlimited error-history growth.
     if #self.errors > self.maxErrors then
         table.remove(self.errors, 1)
     end
 
 end
 
--- ============================================================
+-- ============================================================================
 -- RUN A MONITORED OPERATION
 --
--- Only use this for addon-owned, non-protected operations.
--- Returns success followed by the function's results.
--- ============================================================
+-- Returns:
+--   true, callback results...  = Success
+--   false, errorMessage       = Failure
+--
+-- Does not automatically rethrow errors.
+-- ============================================================================
 
 function catcher:Run(moduleName, callback, ...)
 
@@ -121,7 +122,7 @@ function catcher:Run(moduleName, callback, ...)
         return false, 'Invalid callback'
     end
 
-    -- Do not add protected-call overhead when disabled.
+    -- Avoid protected-call overhead when Developer Mode is OFF.
     if not self:IsEnabled() then
         return true, callback(...)
     end
@@ -139,6 +140,7 @@ function catcher:Run(moduleName, callback, ...)
 
     local function HandleError(err)
 
+        -- Capture the error and stack trace.
         local trace = debugstack(2, 20, 20)
 
         self:Record(
@@ -154,19 +156,64 @@ function catcher:Run(moduleName, callback, ...)
 
 end
 
--- ============================================================
--- GET CAPTURED ERRORS
--- ============================================================
+-- ============================================================================
+-- RUN AND RETHROW
+--
+-- Captures errors through the existing Run() function.
+-- Rethrows failures so errors are not silently ignored.
+--
+-- Preserves multiple callback return values, including nil.
+-- Executes the monitored callback exactly once.
+--
+-- Only use for addon-owned, non-protected operations.
+-- ============================================================================
 
-function catcher:GetErrors()
+function catcher:RunAndRethrow(moduleName, callback, ...)
 
-    return self.errors
+    -- Execute normally when Developer Mode is disabled.
+    if not self:IsEnabled() then
+        return callback(...)
+    end
+
+    -- Pack all return values, preserving nil positions.
+    local function Pack(...)
+        return {
+            n = select('#', ...),
+            ...
+        }
+    end
+
+    -- Execute the monitored operation exactly once.
+    local results = Pack(
+        self:Run(moduleName, callback, ...)
+    )
+
+    -- The first result is the success flag.
+    if not results[1] then
+
+        -- Run() has already recorded the error.
+        -- Rethrow it instead of silently suppressing it.
+        error(results[2], 0)
+
+    end
+
+    -- Return the callback's original results.
+    -- Skip the success flag at index 1.
+    return unpack(results, 2, results.n)
 
 end
 
--- ============================================================
+-- ============================================================================
+-- GET CAPTURED ERRORS
+-- ============================================================================
+
+function catcher:GetErrors()
+    return self.errors
+end
+
+-- ============================================================================
 -- GET TOTAL ERROR OCCURRENCES
--- ============================================================
+-- ============================================================================
 
 function catcher:GetErrorCount()
 
@@ -180,12 +227,10 @@ function catcher:GetErrorCount()
 
 end
 
--- ============================================================
+-- ============================================================================
 -- CLEAR ERROR HISTORY
--- ============================================================
+-- ============================================================================
 
 function catcher:Clear()
-
     wipe(self.errors)
-
 end
