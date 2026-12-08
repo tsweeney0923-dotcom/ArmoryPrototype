@@ -48,6 +48,134 @@ local function Build()
   local close=Action(frame,'X',32,function()frame:Hide()end);close:SetPoint('TOPRIGHT',-12,-12)
   local pageTitle=Label(frame,'Appearance',20);pageTitle:SetPoint('TOPLEFT',255,-107)
   local info=Label(frame,'',12);info:SetPoint('TOPLEFT',255,-150);info:SetWidth(650);info:SetJustifyH('LEFT')
+  -- ============================================================
+-- BUG CATCHER: SCROLLABLE ERROR DETAILS VIEWER
+-- Created once and reused for every selected error.
+-- Does not modify the main Settings layout.
+-- ============================================================
+
+local errorViewer = CreateFrame(
+    'Frame',
+    'ArmoryPrototypeErrorViewer',
+    UIParent
+)
+
+errorViewer:SetSize(650, 450)
+errorViewer:SetPoint('CENTER')
+errorViewer:SetFrameStrata('FULLSCREEN_DIALOG')
+errorViewer:SetMovable(true)
+errorViewer:EnableMouse(true)
+errorViewer:RegisterForDrag('LeftButton')
+errorViewer:SetClampedToScreen(true)
+
+errorViewer:SetScript('OnDragStart', errorViewer.StartMoving)
+errorViewer:SetScript('OnDragStop', errorViewer.StopMovingOrSizing)
+
+-- Dark Modern Armory background.
+local viewerBackground = errorViewer:CreateTexture(nil, 'BACKGROUND')
+viewerBackground:SetAllPoints()
+viewerBackground:SetColorTexture(0.055, 0.065, 0.075, 0.98)
+
+local viewerTitle = Label(errorViewer, 'ERROR DETAILS', 18)
+viewerTitle:SetPoint('TOPLEFT', 20, -20)
+
+local viewerClose = Action(errorViewer, 'Close', 85, function()
+    errorViewer:Hide()
+end)
+
+viewerClose:SetPoint('TOPRIGHT', -15, -15)
+
+-- ============================================================
+-- SCROLLABLE CONTENT AREA
+-- ============================================================
+
+local scrollFrame = CreateFrame(
+    'ScrollFrame',
+    nil,
+    errorViewer,
+    'UIPanelScrollFrameTemplate'
+)
+
+scrollFrame:SetPoint('TOPLEFT', 20, -65)
+scrollFrame:SetPoint('BOTTOMRIGHT', -45, 55)
+
+local errorText = CreateFrame('EditBox', nil, scrollFrame)
+
+errorText:SetMultiLine(true)
+errorText:SetAutoFocus(false)
+errorText:SetFontObject(ChatFontNormal)
+errorText:SetTextColor(0.95, 0.92, 0.85)
+errorText:SetWidth(565)
+errorText:SetHeight(330)
+errorText:EnableMouse(true)
+
+scrollFrame:SetScrollChild(errorText)
+
+-- Resize the scrollable content when the text changes.
+errorText:SetScript('OnTextChanged', function(self)
+    self:SetHeight(math.max(
+        330,
+        self:GetStringHeight() + 30
+    ))
+end)
+
+-- Allow Escape to close the details window.
+errorText:SetScript('OnEscapePressed', function()
+    errorViewer:Hide()
+end)
+
+-- Select all text for easy copying.
+local selectAll = Action(errorViewer, 'Select All', 110, function()
+    errorText:SetFocus()
+    errorText:HighlightText()
+end)
+
+selectAll:SetPoint('BOTTOMLEFT', 20, 15)
+
+local copyHint = Label(
+    errorViewer,
+    'Select All, then press Ctrl+C to copy.',
+    11
+)
+
+copyHint:SetPoint('BOTTOMLEFT', 145, 22)
+
+-- ============================================================
+-- PUBLIC FUNCTION WITHIN SETTINGS
+-- Opens the viewer with the selected error.
+-- ============================================================
+
+local function ShowErrorDetails(entry)
+
+    if not entry then return end
+
+    local details =
+        'Module: ' .. tostring(entry.module) ..
+        '\nOccurrences: ' .. tostring(entry.count) ..
+        '\nFirst Seen: ' .. tostring(entry.firstSeen) ..
+        '\nLast Seen: ' .. tostring(entry.lastSeen) ..
+        '\n\nERROR MESSAGE / STACK TRACE:\n\n' ..
+        tostring(entry.message)
+
+    errorText:SetText(details)
+    errorText:ClearFocus()
+    errorText:SetCursorPosition(0)
+
+    scrollFrame:SetVerticalScroll(0)
+
+    errorViewer:Show()
+
+end
+
+errorViewer:Hide()
+  -- ============================================================
+-- ERROR VIEWER: PARENT WINDOW CLEANUP
+-- Close error details when the Settings window closes.
+-- ============================================================
+
+frame:HookScript('OnHide', function()
+    errorViewer:Hide()
+end)
   local previewTitle=Label(frame,'',13);previewTitle:SetPoint('TOPLEFT',255,-235)
   frame.accentPreview=Block(frame,255,-266,54,25,.86,.67,.32)
   local accentText=Label(frame,'Accent preview',12);accentText:SetPoint('LEFT',frame.accentPreview,'RIGHT',12,0)
@@ -165,13 +293,16 @@ local function Build()
             local errorIndex = i
             AddButton(entry.module .. ' (' .. entry.count .. 'x)',
               260, -315 - ((row - 1) * 38), 280, function()
-                local selected = errors[errorIndex]
-                if selected then
-                  info:SetText('Module: ' .. selected.module ..
-                    '\nFirst: ' .. selected.firstSeen ..
-                    ' | Last: ' .. selected.lastSeen ..
-                    '\n' .. selected.message)
-                end
+                -- ============================================================
+-- OPEN SCROLLABLE ERROR DETAILS
+-- Keeps long stack traces out of the Settings information area.
+-- ============================================================
+
+local selected = errors[errorIndex]
+
+if selected then
+    ShowErrorDetails(selected)
+end
               end)
           end
           if #errors == 0 then
