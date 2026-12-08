@@ -98,6 +98,35 @@ local function Build()
         ns.SetSetting('developerMode',not ns.GetSetting('developerMode'));Render('Developer Tools','Performance')
       end)
       -- ============================================================
+-- MODULE PROFILING TOGGLE
+-- Controls Debug/ModuleProfiler.lua.
+-- Profiling is disabled by default.
+-- ============================================================
+
+local profiler = ns.ModuleProfiler
+
+if profiler then
+
+    local profilingEnabled = profiler:IsEnabled()
+
+    AddButton(
+        'Module Profiling: ' ..
+            (profilingEnabled and 'ON' or 'OFF'),
+        260, -395, 220,
+        function()
+
+            -- Toggle profiling without reloading the UI.
+            profiler:SetEnabled(not profiler:IsEnabled())
+
+            -- Refresh the Settings display.
+            Render('Developer Tools', 'Module Profiler')
+
+        end
+    )
+
+end
+
+      -- ============================================================
       -- STAT PRIORITY SETTINGS
       -- Manual priority editing now happens inside Settings.
       -- Preserves existing per-specialization saved priorities.
