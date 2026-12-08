@@ -45,6 +45,29 @@ local function Build()
   frame.title=Label(frame,'ARMORY SETTINGS',22);frame.title:SetPoint('TOPLEFT',25,-22)
   local subtitle=Label(frame,'Armory Prototype  |  Modern Armory',11);subtitle:SetPoint('TOPLEFT',25,-51)
   frame.faction=Label(frame,'',12);frame.faction:SetPoint('TOPRIGHT',-65,-42)
+  -- ============================================================
+-- SETTINGS HEADER: FACTION ICON
+-- Displays the logged-in character's faction.
+-- ============================================================
+
+frame.factionIcon = frame:CreateTexture(
+    nil,
+    'ARTWORK'
+)
+
+frame.factionIcon:SetSize(32, 32)
+
+frame.factionIcon:SetPoint(
+    'TOPRIGHT',
+    frame,
+    'TOPRIGHT',
+    -65,
+    -12
+)
+
+-- Select the appropriate Blizzard faction texture.
+ns.UpdateFactionIcon(frame.factionIcon)
+
   local close=Action(frame,'X',32,function()frame:Hide()end);close:SetPoint('TOPRIGHT',-12,-12)
   local pageTitle=Label(frame,'Appearance',20);pageTitle:SetPoint('TOPLEFT',255,-107)
   local info=Label(frame,'',12);info:SetPoint('TOPLEFT',255,-150);info:SetWidth(650);info:SetJustifyH('LEFT')
@@ -707,9 +730,24 @@ if priorityMode ~= 'custom' then
     resetButton:Disable()
 end
     end
+        -- ============================================================
+    -- APPLY THEME AND FACTION EMBLEM
+    -- Updates the icon when Settings are changed.
+    -- ============================================================
+
     ns.ApplyTheme()
-  end
-  local expanded={}
+
+    -- Show or hide the faction icon based on user preference.
+    frame.factionIcon:SetShown(
+        ns.GetSetting('factionEmblem') ~= false
+    )
+
+    -- Refresh Alliance/Horde artwork.
+    ns.UpdateFactionIcon(frame.factionIcon)
+
+end
+
+local expanded={}
   local navButtons={}
   local navPool={}
   local navIndex=0
