@@ -38,8 +38,12 @@ if event == 'PLAYER_LOGIN' then
     ArmoryPrototypeDB = ArmoryPrototypeDB or {}
     ns.InitSettings()
     ns.Build()
-    ns.BuildMinimapButton()
-    ns.InstallCharacterHotkeyHook()
+ns.BuildMinimapButton()
+
+-- Initialize the Escape-menu Settings icon.
+ns.BuildGameMenuButton()
+
+ns.InstallCharacterHotkeyHook()
     -- Normal startup message; Settings remain accessible separately.
 print('|cffd6ae66Armory Prototype|r loaded. Settings: /armorysettings')
   elseif ns.panel and ns.panel:IsShown() then
