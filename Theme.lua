@@ -1,0 +1,30 @@
+-- Modern Armory theme foundation. Artwork assets will be added separately.
+local addonName, ns = ...
+ns.Theme = { background={0.055,0.065,0.075,0.97}, text={0.93,0.91,0.85} }
+local gold = {0.86,0.67,0.32}
+local factionColors = { Alliance={0.24,0.49,0.90}, Horde={0.82,0.19,0.19} }
+function ns.GetFaction()
+  return UnitFactionGroup('player') or 'Neutral'
+end
+function ns.GetAccentColor()
+  local mode = ns.GetSetting('accentMode')
+  if mode == 'faction' then return unpack(factionColors[ns.GetFaction()] or gold) end
+  if mode == 'custom' then return unpack(ns.GetSetting('customColor') or gold) end
+  if mode == 'class' then
+    local _, class = UnitClass('player')
+    local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+    if c then return c.r,c.g,c.b end
+  end
+  return unpack(gold)
+end
+function ns.ApplyTheme()
+  if not ns.settingsWindow then return end
+  local r,g,b=ns.GetAccentColor()
+  if ns.settingsWindow.accentLine then ns.settingsWindow.accentLine:SetColorTexture(r,g,b,1) end
+  if ns.settingsWindow.title then ns.settingsWindow.title:SetTextColor(r,g,b) end
+  if ns.settingsWindow.faction then
+    local f=ns.GetFaction()
+    ns.settingsWindow.faction:SetText(ns.GetSetting('factionEmblem') and ('Faction: '..f) or 'Faction emblem: Hidden')
+  end
+  if ns.settingsWindow.accentPreview then ns.settingsWindow.accentPreview:SetColorTexture(r,g,b,1) end
+end

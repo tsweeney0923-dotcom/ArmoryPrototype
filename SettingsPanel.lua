@@ -1,0 +1,150 @@
+-- Standalone settings shell, intentionally independent of the character window.
+local addonName, ns = ...
+local nav = {
+  {'General',{'Window Behavior','Navigation','Profiles'}},
+  {'Appearance',{'Themes','Colors','Textures','Character Model'}},
+  {'Character Sheet',{'Equipment','Statistics','Gear Audit'}},
+  {'Stat Priority',{'Recommended','Custom Priority'}},
+  {'Gear Evaluation',{'Weight Profiles','Pawn Import','Comparisons'}},
+  {'Developer Tools',{'Performance','Module Profiler','Bug Catcher','Debug Log','Garbage Collection'}},
+}
+local function Label(parent,text,size)
+  local f=parent:CreateFontString(nil,'OVERLAY','GameFontNormal')
+  f:SetFont(STANDARD_TEXT_FONT,size or 12,'OUTLINE')
+  f:SetText(text)
+  f:SetTextColor(.92,.90,.84)
+  return f
+end
+local function Action(parent,text,width,callback)
+  local b=CreateFrame('Button',nil,parent,'UIPanelButtonTemplate')
+  b:SetSize(width or 135,27);b:SetText(text);b:SetScript('OnClick',callback)
+  return b
+end
+local function Block(parent,x,y,w,h,r,g,b)
+  local t=parent:CreateTexture(nil,'BACKGROUND');t:SetPoint('TOPLEFT',x,y);t:SetSize(w,h)
+  t:SetColorTexture(r or .11,g or .12,b or .14,.95);return t
+end
+local function Build()
+  if ns.settingsWindow then return ns.settingsWindow end
+  ns.InitSettings()
+  local frame=CreateFrame('Frame','ArmoryPrototypeSettingsWindow',UIParent)
+  ns.settingsWindow=frame
+  frame:SetSize(950,650);frame:SetPoint('CENTER',UIParent,'CENTER',ns.GetSetting('settingsX'),ns.GetSetting('settingsY'))
+  frame:SetFrameStrata('DIALOG');frame:SetMovable(true);frame:EnableMouse(true)
+  frame:RegisterForDrag('LeftButton');frame:SetClampedToScreen(true)
+  frame:SetScript('OnDragStart',frame.StartMoving)
+  frame:SetScript('OnDragStop',function(self)
+    self:StopMovingOrSizing()
+    local x,y=self:GetCenter();local px,py=UIParent:GetCenter()
+    if x and px then ns.SetSetting('settingsX',math.floor(x-px));ns.SetSetting('settingsY',math.floor(y-py)) end
+  end)
+  Block(frame,0,0,950,650,.055,.065,.075)
+  Block(frame,10,-85,215,505,.09,.10,.115)
+  Block(frame,235,-85,705,505,.075,.08,.095)
+  frame.accentLine=Block(frame,10,-75,930,2,.86,.67,.32)
+  frame.title=Label(frame,'ARMORY SETTINGS',22);frame.title:SetPoint('TOPLEFT',25,-22)
+  local subtitle=Label(frame,'Armory Prototype  |  Modern Armory',11);subtitle:SetPoint('TOPLEFT',25,-51)
+  frame.faction=Label(frame,'',12);frame.faction:SetPoint('TOPRIGHT',-65,-42)
+  local close=Action(frame,'X',32,function()frame:Hide()end);close:SetPoint('TOPRIGHT',-12,-12)
+  local pageTitle=Label(frame,'Appearance',20);pageTitle:SetPoint('TOPLEFT',255,-107)
+  local info=Label(frame,'',12);info:SetPoint('TOPLEFT',255,-150);info:SetWidth(650);info:SetJustifyH('LEFT')
+  local previewTitle=Label(frame,'',13);previewTitle:SetPoint('TOPLEFT',255,-235)
+  frame.accentPreview=Block(frame,255,-266,54,25,.86,.67,.32)
+  local accentText=Label(frame,'Accent preview',12);accentText:SetPoint('LEFT',frame.accentPreview,'RIGHT',12,0)
+  local controls={}
+  local controlPool={}
+  local controlIndex=0
+  local function ClearControls()
+    for _,widget in ipairs(controls) do widget:Hide() end
+    wipe(controls)
+    controlIndex=0
+  end
+  local function AddButton(text,x,y,width,callback)
+    controlIndex=controlIndex+1
+    local b=controlPool[controlIndex]
+    if not b then b=Action(frame,text,width,callback);controlPool[controlIndex]=b end
+    b:ClearAllPoints();b:SetPoint('TOPLEFT',x,y);b:SetSize(width,27)
+    b:SetText(text);b:SetScript('OnClick',callback);b:Show()
+    controls[#controls+1]=b;return b
+  end
+  local function Render(category,subpage)
+    ns.SetSetting('settingsPage',category)
+    ClearControls()
+    pageTitle:SetText(category..(subpage and ('  /  '..subpage) or ''))
+    info:SetText('Configuration for '..category..'.  Additional controls will be added as each module is implemented.')
+    previewTitle:SetText('ACTIVE ACCENT')
+    frame.accentPreview:Show();accentText:Show()
+    if category=='Appearance' then
+      info:SetText('Modern Armory base theme. Choose an accent color for this character.')
+      for i,choice in ipairs({{'Classic Gold','gold'},{'Faction Color','faction'},{'Character Class Color','class'},{'Custom Color','custom'}}) do
+        local b=AddButton(choice[1],260,-315-(i-1)*40,225,function()
+          ns.SetSetting('accentMode',choice[2]);Render('Appearance','Themes')
+        end)
+        if ns.GetSetting('accentMode')==choice[2] then b:SetText('* '..choice[1]) end
+      end
+      AddButton('Faction emblem: '..(ns.GetSetting('factionEmblem') and 'On' or 'Off'),510,-315,225,function()
+        ns.SetSetting('factionEmblem',not ns.GetSetting('factionEmblem'));Render('Appearance','Themes')
+      end)
+    elseif category=='Developer Tools' then
+      info:SetText('Existing Resource Monitor remains available. Developer diagnostics will be expanded later.')
+      AddButton('Open Resource Monitor',260,-315,220,function()
+        if SlashCmdList and SlashCmdList.ARMORYPERF then SlashCmdList.ARMORYPERF() end
+      end)
+      AddButton('Developer Mode: '..(ns.GetSetting('developerMode') and 'On' or 'Off'),260,-355,220,function()
+        ns.SetSetting('developerMode',not ns.GetSetting('developerMode'));Render('Developer Tools','Performance')
+      end)
+    elseif category=='Stat Priority' then
+      info:SetText('Current priority editor is preserved until it is migrated into this page.')
+      AddButton('Open Existing Priority Editor',260,-315,260,function()
+        if ns.priorityPanel and ns.priorityPanel.Refresh then ns.priorityPanel:Refresh();ns.priorityPanel:Show() end
+      end)
+    end
+    ns.ApplyTheme()
+  end
+  local expanded={}
+  local navButtons={}
+  local navPool={}
+  local navIndex=0
+  local function NavButton(text,width,callback)
+    navIndex=navIndex+1
+    local b=navPool[navIndex]
+    if not b then b=Action(frame,text,width,callback);navPool[navIndex]=b end
+    b:SetText(text);b:SetSize(width,27);b:SetScript('OnClick',callback);b:Show()
+    return b
+  end
+  local function RebuildNav()
+    for _,button in ipairs(navButtons) do button:Hide() end
+    wipe(navButtons)
+    navIndex=0
+    local y=-99
+    for _,entry in ipairs(nav) do
+      local category=entry[1]
+      local b=NavButton((expanded[category] and 'v ' or '> ')..category,198,function()
+        local wasOpen = expanded[category]
+        wipe(expanded) -- keep one section expanded so the sidebar fits
+        if not wasOpen then expanded[category]=true end
+        RebuildNav();Render(category,entry[2][1])
+      end)
+      b:ClearAllPoints();b:SetPoint('TOPLEFT',18,y);navButtons[#navButtons+1]=b;y=y-32
+      if expanded[category] then
+        for _,sub in ipairs(entry[2]) do
+          local child=NavButton(sub,176,function()Render(category,sub)end)
+          child:ClearAllPoints();child:SetPoint('TOPLEFT',37,y);navButtons[#navButtons+1]=child;y=y-29
+        end
+      end
+    end
+  end
+  expanded['Appearance']=true
+  RebuildNav()
+  local footer=Label(frame,'Armory Prototype  |  Settings foundation',11);footer:SetPoint('BOTTOMLEFT',25,23)
+  local done=Action(frame,'Close',105,function()frame:Hide()end);done:SetPoint('BOTTOMRIGHT',-18,15)
+  frame:SetScript('OnShow',function()Render(ns.GetSetting('settingsPage') or 'Appearance','Themes')end)
+  frame:Hide()
+  return frame
+end
+function ns.OpenSettings()
+  local frame=Build()
+  if frame:IsShown() then frame:Hide() else frame:Show() end
+end
+SLASH_ARMORYSETTINGS1='/armorysettings'
+SlashCmdList.ARMORYSETTINGS=function()ns.OpenSettings()end
