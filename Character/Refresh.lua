@@ -83,19 +83,38 @@ ns.panel.tsvText:SetText(ns.GetTrueStatsText())
 end
 -- Secondary Stats (sorted by custom/spec priority or Blizzard default order)
 local stats = ns.GetStats()
-local sortEnabled = ns.IsPrioritySortEnabled()
-local order = sortEnabled and ns.CurrentOrder() or ns.blizzDefaultOrder
+-- ============================================================
+-- STAT PRIORITY MODE
+-- Recommended uses specialization presets.
+-- Custom uses the saved per-specialization order.
+-- ============================================================
+
+local priorityMode = ArmoryPrototypeDB.priorityMode or 'recommended'
+
+local order = priorityMode == 'custom'
+    and ns.CurrentOrder()
+    or ns.DefaultOrder()
+-- Display stats in the selected priority order.
 for i, row in ipairs(ns.rows) do
-local key = order[i] or ns.statNames[i]
-if sortEnabled then
-row:SetText(('%d. %s  %.1f%%'):format(i, key, tonumber(stats[key]) or 0))
-else
-row:SetText(('%s  %.1f%%'):format(key, tonumber(stats[key]) or 0))
+    local key = order[i] or ns.statNames[i]
+
+    row:SetText(
+        ('%d. %s  %.1f%%'):format(
+            i,
+            key,
+            tonumber(stats[key]) or 0
+        )
+    )
 end
+
+-- Synchronize the character-sheet priority toggle.
+if ns.panel.priorityToggle then
+    ns.panel.priorityToggle:SetText(
+        priorityMode == 'custom'
+        and 'Priority: Custom'
+        or 'Priority: Recommended'
+    )
 end
-  if ns.panel.sortToggle then
-    ns.panel.sortToggle:SetText(sortEnabled and 'Sort: Priority' or 'Sort: Default')
-  end
 
   -- Stop timer, record last/peak refresh duration in ms, and increment run counter
   local elapsedMs = debugprofilestop() - tStart
