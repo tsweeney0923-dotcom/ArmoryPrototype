@@ -211,7 +211,42 @@ if catcher:IsEnabled() then
         end
     )
 
-end
+-- ============================================================
+-- BUG CATCHER: EXCEPTION HANDLING TEST
+-- Tests actual exception capture and rethrowing.
+-- Uses a controlled exception without affecting gameplay.
+-- ============================================================
+
+AddButton(
+    'Test Exception Handling',
+    495, -540, 220,
+    function()
+
+        -- Run the controlled exception test.
+        local passed, message = catcher:TestException()
+
+        -- Refresh the Bug Catcher error list.
+        Render('Developer Tools', 'Bug Catcher')
+
+        -- Display the test result.
+        if passed then
+
+            info:SetText(
+                '|cff00ff00PASS|r: ' .. message
+            )
+
+        else
+
+            info:SetText(
+                '|cffff4444FAIL|r: ' .. message
+            )
+
+        end
+
+    end
+)
+end -- Both diagnostic test buttons require Developer Mode
+            
         else
           info:SetText('Bug Catcher is not loaded. Check the TOC.')
         end
