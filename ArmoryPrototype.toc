@@ -1,0 +1,10 @@
+## Interface: 120001
+## Title: ArmoryPrototype
+## Notes: Standalone read-only character sheet with per-spec stat priority
+## Author: You
+## Version: 0.1
+## IconTexture: Interface\AddOns\ArmoryPrototype\Icon
+## SavedVariables: ArmoryPrototypeDB
+
+SpecPresets.lua
+ArmoryPrototype.lua
