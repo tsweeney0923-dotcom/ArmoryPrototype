@@ -185,6 +185,33 @@ local function Build()
           AddButton('Refresh Errors', 455, -500, 180, function()
             Render('Developer Tools', 'Bug Catcher')
           end)
+          -- ============================================================
+-- BUG CATCHER: CONTROLLED TEST
+-- Generates a harmless sample error record.
+-- Does not crash the addon or execute invalid Lua.
+-- Available only when Developer Mode is enabled.
+-- ============================================================
+
+if catcher:IsEnabled() then
+
+    AddButton(
+        'Generate Test Error',
+        260, -540, 220,
+        function()
+
+            -- Use a consistent message to test duplicate counting.
+            catcher:Record(
+                'BugCatcher.Test',
+                'TEST ERROR: Diagnostic system verification'
+            )
+
+            -- Refresh the error list to show the new record.
+            Render('Developer Tools', 'Bug Catcher')
+
+        end
+    )
+
+end
         else
           info:SetText('Bug Catcher is not loaded. Check the TOC.')
         end
