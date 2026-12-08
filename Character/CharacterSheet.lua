@@ -5,9 +5,6 @@ local addonName, ns = ...
 function ns.Build()
 ns.panel = CreateFrame('Frame', 'ArmoryPrototypeWindow', UIParent)
 table.insert(UISpecialFrames, 'ArmoryPrototypeWindow')
-ns.panel:SetScript('OnHide', function()
-if ns.priorityPanel then ns.priorityPanel:Hide() end
-end)
 ns.panel:SetSize(1050, 645)
 ns.panel:SetFrameStrata('HIGH')
 ns.panel:SetClampedToScreen(true)
@@ -166,7 +163,11 @@ ns.panel.tsvText = ns.Text(ns.panel, 11)
 ns.panel.tsvText:SetPoint('TOPLEFT', 775, -494)
 ns.panel.tsvText:SetWidth(240)
 ns.panel.tsvText:SetJustifyH('LEFT')
-ns.BuildPriority()
+-- ============================================================
+-- CHARACTER SHEET INITIALIZATION
+-- Priority configuration is now managed by Settings.
+-- ============================================================
+
 ns.panel:Hide()
 ns.Refresh()
 end
