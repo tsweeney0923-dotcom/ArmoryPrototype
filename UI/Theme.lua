@@ -28,3 +28,35 @@ function ns.ApplyTheme()
   end
   if ns.settingsWindow.accentPreview then ns.settingsWindow.accentPreview:SetColorTexture(r,g,b,1) end
 end
+-- ============================================================
+-- FACTION EMBLEM
+-- Automatically selects Alliance or Horde artwork.
+-- Uses Blizzard's existing interface textures.
+-- ============================================================
+
+function ns.UpdateFactionIcon(texture)
+
+    if not texture then return end
+
+    local faction = UnitFactionGroup('player')
+
+    if faction == 'Alliance' then
+
+        texture:SetTexture(
+            'Interface\\FriendsFrame\\PlusManz-Alliance'
+        )
+
+    elseif faction == 'Horde' then
+
+        texture:SetTexture(
+            'Interface\\FriendsFrame\\PlusManz-Horde'
+        )
+
+    else
+
+        -- Hide the icon for neutral or unknown factions.
+        texture:SetTexture(nil)
+
+    end
+
+end
