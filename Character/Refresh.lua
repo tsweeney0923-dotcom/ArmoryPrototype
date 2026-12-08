@@ -8,6 +8,12 @@ local addonName, ns = ...
 function ns.Refresh()
 local tStart = debugprofilestop()
 if not ns.panel then return end
+-- ============================================================
+-- MODULE PROFILER: START
+-- Only records timing when module profiling is enabled.
+-- ============================================================
+local profilerStart = ns.ModuleProfiler
+    and ns.ModuleProfiler:Start()
 -- Header: Name, Level, Race, Class, Spec, and Average Equipped iLvl
 local name = UnitName('player') or 'Unknown'
 local _, class = UnitClass('player')
@@ -126,5 +132,13 @@ end
     ns.maxRefreshMs = elapsedMs
   end
   ns.refreshCount = ns.refreshCount + 1
+    -- ============================================================
+-- MODULE PROFILER: STOP
+-- Record the completed character-sheet refresh duration.
+-- ============================================================
+
+if ns.ModuleProfiler then
+    ns.ModuleProfiler:Stop('Character.Refresh', profilerStart)
+end
 end
 
