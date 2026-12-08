@@ -7,7 +7,7 @@ local addonName, ns = ...
 -- Post-hooks ToggleCharacter("PaperDollFrame") so pressing C opens this sheet without tainting Blizzard frames
 function ns.InstallCharacterHotkeyHook()
 if type(ToggleCharacter) ~= 'function' then
-print('|cffffaa00Armory Prototype: character hotkey hook unavailable; use /armorytest.|r')
+print('|cffd6ae66Armory Prototype|r loaded. Type /armorysettings to configure.')
 return
 end
 hooksecurefunc('ToggleCharacter', function(frameName)
