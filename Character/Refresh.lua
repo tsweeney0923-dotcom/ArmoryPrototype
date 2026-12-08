@@ -89,7 +89,10 @@ local stats = ns.GetStats()
 -- Custom uses the saved per-specialization order.
 -- ============================================================
 
-local priorityMode = ArmoryPrototypeDB.priorityMode or 'recommended'
+-- Default to Recommended if saved settings are unavailable.
+local priorityMode =
+    (ArmoryPrototypeDB and ArmoryPrototypeDB.priorityMode)
+    or 'recommended'
 
 local order = priorityMode == 'custom'
     and ns.CurrentOrder()
