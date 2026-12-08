@@ -203,6 +203,66 @@ function catcher:RunAndRethrow(moduleName, callback, ...)
 
 end
 
+-- ============================================================
+-- BUG CATCHER: CONTROLLED EXCEPTION TEST
+--
+-- Tests actual Lua exception handling.
+-- Runs only when explicitly requested.
+-- Does not modify the character sheet or Blizzard UI.
+-- ============================================================
+
+function catcher:TestException()
+
+    if not self:IsEnabled() then
+        return false, 'Enable Developer Mode first.'
+    end
+
+    local executionCount = 0
+
+    -- The outer pcall safely catches the rethrown error.
+    local success, err = pcall(function()
+
+        self:RunAndRethrow(
+            'BugCatcher.ExceptionTest',
+            function()
+
+                executionCount = executionCount + 1
+
+                -- Intentionally generate a test exception.
+                error('TEST EXCEPTION: Controlled diagnostic test')
+
+            end
+        )
+
+    end)
+
+    -- Verify that the callback executed exactly once.
+    local passed =
+        not success
+        and executionCount == 1
+        and tostring(err):find(
+            'TEST EXCEPTION: Controlled diagnostic test',
+            1,
+            true
+        ) ~= nil
+
+    if passed then
+
+        if ns.DebugLog then
+            ns.DebugLog:Info(
+                'BugCatcher.Test',
+                'Controlled exception test passed'
+            )
+        end
+
+        return true, 'Exception captured and rethrown correctly.'
+
+    end
+
+    return false, 'Exception test failed.'
+
+end
+
 -- ============================================================================
 -- GET CAPTURED ERRORS
 -- ============================================================================
