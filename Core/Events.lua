@@ -34,6 +34,7 @@ ns.A:RegisterEvent('UNIT_MAXHEALTH')
 ns.A:SetScript('OnEvent', function(_, event)
 if event == 'PLAYER_LOGIN' then
     ArmoryPrototypeDB = ArmoryPrototypeDB or {}
+    ns.InitSettings()
     ns.Build()
     ns.BuildMinimapButton()
     ns.InstallCharacterHotkeyHook()
