@@ -4,6 +4,7 @@
 ## Author: Timothy
 ## Version: 0.1-modular
 ## SavedVariables: ArmoryPrototypeDB
+
 Character\SpecPresets.lua
 Core\Shared.lua
 Core\Settings.lua
