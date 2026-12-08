@@ -1,5 +1,12 @@
 -- Extracted from original working source.
 local addonName, ns = ...
+-- ============================================================
+-- PERFORMANCE LOGGING
+-- Limit refresh log entries to one every 5 seconds.
+-- ============================================================
+
+local lastPerformanceLog = 0
+local PERFORMANCE_LOG_INTERVAL = 5
 
 -- ============================================================================
 -- 6. UI REFRESH LOGIC
@@ -139,6 +146,28 @@ end
 
 if ns.ModuleProfiler then
     ns.ModuleProfiler:Stop('Character.Refresh', profilerStart)
+end
+    -- ============================================================
+-- DEBUG LOG: CHARACTER REFRESH PERFORMANCE
+-- Uses the existing refresh timer.
+-- Throttled to avoid excessive logging and memory allocations.
+-- ============================================================
+
+if ns.DebugLog and ns.DebugLog:IsEnabled() then
+
+    local now = GetTime()
+
+    if now - lastPerformanceLog >= PERFORMANCE_LOG_INTERVAL then
+
+        ns.DebugLog:Performance(
+            'Character.Refresh',
+            ('Refresh completed in %.3f ms'):format(elapsedMs)
+        )
+
+        lastPerformanceLog = now
+
+    end
+
 end
 end
 
