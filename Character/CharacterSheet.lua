@@ -117,16 +117,39 @@ local row = ns.Text(ns.panel, 12)
 row:SetPoint('TOPLEFT', 775, -228 - (i - 1) * 22)
 ns.rows[i] = row
 end
-local edit = ns.Button(ns.panel, 'Edit Priority', 120, 29)
-edit:SetPoint('TOPLEFT', 775, -322)
-edit:SetScript('OnClick', function() ns.priorityPanel:Refresh(); ns.priorityPanel:Show() end)
-local sortToggle = ns.Button(ns.panel, 'Sort: Priority', 115, 29)
-sortToggle:SetPoint('LEFT', edit, 'RIGHT', 8, 0)
-sortToggle:SetScript('OnClick', function()
-ArmoryPrototypeDB.sortByPriority = not ns.IsPrioritySortEnabled()
-ns.Refresh()
+-- ============================================================
+-- STAT PRIORITY MODE TOGGLE
+-- Switches between specialization presets and custom ordering.
+-- Manual priority editing is handled in the Settings window.
+-- ============================================================
+
+local priorityToggle = ns.Button(
+    ns.panel,
+    'Priority: Recommended',
+    190,
+    29
+)
+
+priorityToggle:SetPoint('TOPLEFT', 775, -322)
+
+priorityToggle:SetScript('OnClick', function()
+
+    ArmoryPrototypeDB = ArmoryPrototypeDB or {}
+
+    -- Preserve the custom order when changing modes.
+    local currentMode = ArmoryPrototypeDB.priorityMode
+        or 'recommended'
+
+    ArmoryPrototypeDB.priorityMode =
+        currentMode == 'recommended' and 'custom'
+        or 'recommended'
+
+    ns.Refresh()
+
 end)
-ns.panel.sortToggle = sortToggle
+
+ns.panel.priorityToggle = priorityToggle
+
 -- Right Column Section 3: GEAR AUDIT (Missing Enchants & Empty Sockets)
 local auditTitle = ns.Text(ns.panel, 17, {.94, .78, .47})
 auditTitle:SetPoint('TOPLEFT', 770, -372)
