@@ -15,9 +15,10 @@ if frameName ~= 'PaperDollFrame' or not ns.panel then return end
 if CharacterFrame and CharacterFrame:IsShown() and not InCombatLockdown() then
 CharacterFrame:Hide()
 end
+-- Close the character sheet without managing the retired
+-- standalone Stat Priority window.
 if ns.panel:IsShown() then
-ns.panel:Hide()
-if ns.priorityPanel then ns.priorityPanel:Hide() end
+    ns.panel:Hide()
 else
 ns.Refresh()
 ns.panel:Show()
@@ -47,9 +48,9 @@ end)
 SLASH_ARMORYPROTOTYPE1 = '/armorytest'
 SlashCmdList.ARMORYPROTOTYPE = function()
 if not ns.panel then print('Armory Prototype is not initialized yet.'); return end
+-- The character sheet no longer owns a priority popup.
 if ns.panel:IsShown() then
-ns.panel:Hide()
-if ns.priorityPanel then ns.priorityPanel:Hide() end
+    ns.panel:Hide()
 else
 ns.Refresh()
 ns.panel:Show()
