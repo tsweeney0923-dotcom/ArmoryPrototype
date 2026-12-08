@@ -93,11 +93,113 @@ local function Build()
       AddButton('Developer Mode: '..(ns.GetSetting('developerMode') and 'On' or 'Off'),260,-355,220,function()
         ns.SetSetting('developerMode',not ns.GetSetting('developerMode'));Render('Developer Tools','Performance')
       end)
-    elseif category=='Stat Priority' then
-      info:SetText('Current priority editor is preserved until it is migrated into this page.')
-      AddButton('Open Existing Priority Editor',260,-315,260,function()
-        if ns.priorityPanel and ns.priorityPanel.Refresh then ns.priorityPanel:Refresh();ns.priorityPanel:Show() end
-      end)
+      -- ============================================================
+      -- STAT PRIORITY SETTINGS
+      -- Manual priority editing now happens inside Settings.
+      -- Preserves existing per-specialization saved priorities.
+      -- ============================================================
+      elseif category=='Stat Priority' then
+
+        local specIndex = GetSpecialization()
+        local specName = specIndex
+          and select(2, GetSpecializationInfo(specIndex))
+          or 'No Specialization'
+
+        info:SetText('Current Specialization: ' .. specName)
+
+        previewTitle:SetText('RECOMMENDED PRIORITY')
+        frame.accentPreview:Hide()
+        accentText:Hide()
+
+        local recommended = ns.DefaultOrder()
+
+        -- Show the specialization preset without modifying it.
+        AddButton(
+          table.concat(recommended, ' > '),
+          260, -270, 480,
+          function() end
+        ):Disable()
+
+        -- Display and edit the existing saved custom order.
+        local order = ns.CurrentOrder()
+
+        for i = 1, 4 do
+
+          local index = i
+
+          AddButton(
+            index .. '. ' .. order[index],
+            260, -320 - ((index - 1) * 45),
+            240,
+            function() end
+          ):Disable()
+
+          -- Move the selected stat up one position.
+          local up = AddButton(
+            'Up', 515, -320 - ((index - 1) * 45),
+            65,
+            function()
+
+              if index > 1 then
+                order[index], order[index - 1] =
+                  order[index - 1], order[index]
+
+                Render('Stat Priority', 'Custom Priority')
+
+                if ns.panel and ns.panel:IsShown() then
+                  ns.Refresh()
+                end
+              end
+
+            end
+          )
+
+          -- Move the selected stat down one position.
+          local down = AddButton(
+            'Down', 590, -320 - ((index - 1) * 45),
+            65,
+            function()
+
+              if index < 4 then
+                order[index], order[index + 1] =
+                  order[index + 1], order[index]
+
+                Render('Stat Priority', 'Custom Priority')
+
+                if ns.panel and ns.panel:IsShown() then
+                  ns.Refresh()
+                end
+              end
+
+            end
+          )
+
+          if index == 1 then up:Disable() end
+          if index == 4 then down:Disable() end
+
+        end
+
+        -- Restore the specialization's recommended ordering.
+        -- This only resets the saved custom order.
+        AddButton(
+          'Reset Custom Priority',
+          260, -520, 220,
+          function()
+
+            local specID = specIndex
+              and GetSpecializationInfo(specIndex)
+              or 0
+
+            ArmoryPrototypeDB.orders[specID] = ns.DefaultOrder()
+
+            Render('Stat Priority', 'Custom Priority')
+
+            if ns.panel and ns.panel:IsShown() then
+              ns.Refresh()
+            end
+
+          end
+        )
     end
     ns.ApplyTheme()
   end
