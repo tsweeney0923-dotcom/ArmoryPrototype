@@ -21,6 +21,8 @@ if not ns.panel then return end
 -- ============================================================
 local profilerStart = ns.ModuleProfiler
     and ns.ModuleProfiler:Start()
+-- MODULE PROFILER: Header
+local headerStart = ns.ModuleProfiler and ns.ModuleProfiler:Start()
 -- Header: Name, Level, Race, Class, Spec, and Average Equipped iLvl
 local name = UnitName('player') or 'Unknown'
 local _, class = UnitClass('player')
@@ -33,7 +35,12 @@ ns.panel.subtitle:SetText(('Level %s  |  %s  |  %s  |  %s'):format(tostring(leve
 local ilvl = type(GetAverageItemLevel) == 'function' and select(2, GetAverageItemLevel()) or 0
 ns.panel.ilvl:SetText(('Equipped iLvl: %.1f'):format(tonumber(ilvl) or 0))
 if ns.model and ns.model.SetUnit then ns.model:SetUnit('player') end
+if ns.ModuleProfiler then
+    ns.ModuleProfiler:Stop('Character.Header', headerStart)
+end
 -- Equipment Slots: Icons, Links, Enchants, Gems, Color-Coded iLvl & Upgrade Track
+-- MODULE PROFILER: Equipment
+local equipmentStart = ns.ModuleProfiler and ns.ModuleProfiler:Start()
 local missingEnchants = 0
 local emptySockets = 0
 for _, entry in ipairs(ns.panel.equipment) do
@@ -77,6 +84,11 @@ end
 local gemLine = gems and ('\n' .. gems) or ''
 entry.label:SetText(entry.name .. ilvlTag .. (link and ('\n' .. link .. enchantLine .. gemLine) or '\nEmpty'))
 end
+if ns.ModuleProfiler then
+    ns.ModuleProfiler:Stop('Character.Equipment', equipmentStart)
+end
+-- MODULE PROFILER: Audit
+local auditStart = ns.ModuleProfiler and ns.ModuleProfiler:Start()
 -- Gear Audit Summary
 if ns.panel.auditText then
 local enchantStatus = missingEnchants == 0
@@ -87,6 +99,11 @@ and '|cff1eff00Sockets: All Filled|r'
 or ('|cffff4040Empty Sockets: ' .. emptySockets .. '|r')
 ns.panel.auditText:SetText(enchantStatus .. '\n\n' .. socketStatus)
 end
+if ns.ModuleProfiler then
+    ns.ModuleProfiler:Stop('Character.GearAudit', auditStart)
+end
+-- MODULE PROFILER: Attributes
+local attributesStart = ns.ModuleProfiler and ns.ModuleProfiler:Start()
 -- Primary Attributes & True Stat Values
 if ns.panel.attrText then
 ns.panel.attrText:SetText(ns.GetAttributesText())
@@ -94,6 +111,11 @@ end
 if ns.panel.tsvText then
 ns.panel.tsvText:SetText(ns.GetTrueStatsText())
 end
+if ns.ModuleProfiler then
+    ns.ModuleProfiler:Stop('Character.Attributes', attributesStart)
+end
+-- MODULE PROFILER: Stats
+local statsStart = ns.ModuleProfiler and ns.ModuleProfiler:Start()
 -- Secondary Stats (sorted by custom/spec priority or Blizzard default order)
 local stats = ns.GetStats()
 -- ============================================================
@@ -132,6 +154,9 @@ if ns.panel.priorityToggle then
     )
 end
 
+if ns.ModuleProfiler then
+    ns.ModuleProfiler:Stop('Character.Stats', statsStart)
+end
   -- Stop timer, record last/peak refresh duration in ms, and increment run counter
   local elapsedMs = debugprofilestop() - tStart
   ns.lastRefreshMs = elapsedMs
