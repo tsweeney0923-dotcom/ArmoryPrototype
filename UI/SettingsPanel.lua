@@ -125,7 +125,71 @@ if profiler then
     )
 
 end
+-- ============================================================
+-- MODULE PROFILER RESULTS
+-- Displays collected execution statistics.
+-- Only shown on the Module Profiler settings page.
+-- ============================================================
 
+if profiler and subpage == 'Module Profiler' then
+
+    local stats = profiler:GetStats('Character.Refresh')
+
+    if stats then
+
+        -- Display the number of recorded refreshes.
+        AddButton(
+            'Refresh Calls: ' .. stats.calls,
+            260, -440, 220,
+            function() end
+        ):Disable()
+
+        -- Display average and maximum execution time.
+        AddButton(
+            ('Avg: %.3f ms | Max: %.3f ms'):format(
+                stats.average,
+                stats.maximum
+            ),
+            495, -440, 260,
+            function() end
+        ):Disable()
+
+    else
+
+        -- No profiling data has been collected yet.
+        AddButton(
+            'No profiling data recorded',
+            260, -440, 300,
+            function() end
+        ):Disable()
+
+    end
+
+    -- Clear the current profiling session.
+    AddButton(
+        'Reset Profiler Counters',
+        260, -485, 220,
+        function()
+
+            profiler:Reset()
+
+            Render('Developer Tools', 'Module Profiler')
+
+        end
+    )
+
+    -- Refresh displayed statistics without resetting them.
+    AddButton(
+        'Refresh Results',
+        495, -485, 180,
+        function()
+
+            Render('Developer Tools', 'Module Profiler')
+
+        end
+    )
+
+end
       -- ============================================================
       -- STAT PRIORITY SETTINGS
       -- Manual priority editing now happens inside Settings.
