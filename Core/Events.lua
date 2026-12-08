@@ -1,84 +1,242 @@
--- Extracted from original working source.
+-- ============================================================================
+-- ARMORY PROTOTYPE
+-- CORE EVENTS, CHARACTER HOTKEY, AND SLASH COMMANDS
+--
+-- Handles addon initialization, character sheet visibility,
+-- game events, and developer activity logging.
+-- ============================================================================
+
 local addonName, ns = ...
 
 -- ============================================================================
--- 8. BLIZZARD HOTKEY HOOK, EVENTS & SLASH COMMANDS
+-- BLIZZARD CHARACTER HOTKEY INTEGRATION
+--
+-- Uses Blizzard's existing Character Panel binding.
+-- Does not hardcode the C key.
 -- ============================================================================
--- Post-hooks ToggleCharacter("PaperDollFrame") so pressing C opens this sheet without tainting Blizzard frames
+
 function ns.InstallCharacterHotkeyHook()
-if type(ToggleCharacter) ~= 'function' then
--- Warn only when Blizzard's Character Panel hook is unavailable.
-print('|cffffaa00Armory Prototype: Character Panel integration unavailable.|r')
-return
+
+    if type(ToggleCharacter) ~= 'function' then
+
+        print(
+            '|cffffaa00Armory Prototype: ' ..
+            'Character Panel integration unavailable.|r'
+        )
+
+        return
+    end
+
+    hooksecurefunc('ToggleCharacter', function(frameName)
+
+        -- Only respond to Blizzard's character equipment panel.
+        if frameName ~= 'PaperDollFrame' or not ns.panel then
+            return
+        end
+
+        -- Hide Blizzard's character frame when safe.
+        if CharacterFrame
+            and CharacterFrame:IsShown()
+            and not InCombatLockdown() then
+
+            CharacterFrame:Hide()
+
+        end
+
+        -- ========================================================
+        -- CHARACTER SHEET VISIBILITY
+        -- ========================================================
+
+        if ns.panel:IsShown() then
+
+            ns.panel:Hide()
+
+            -- Record character sheet closure.
+            if ns.DebugLog then
+
+                ns.DebugLog:Info(
+                    'CharacterSheet',
+                    'Character sheet closed'
+                )
+
+            end
+
+        else
+
+            ns.Refresh()
+            ns.panel:Show()
+
+            -- Record character sheet opening.
+            if ns.DebugLog then
+
+                ns.DebugLog:Info(
+                    'CharacterSheet',
+                    'Character sheet opened'
+                )
+
+            end
+
+        end
+
+    end)
+
 end
-hooksecurefunc('ToggleCharacter', function(frameName)
-if frameName ~= 'PaperDollFrame' or not ns.panel then return end
-if CharacterFrame and CharacterFrame:IsShown() and not InCombatLockdown() then
-CharacterFrame:Hide()
-end
--- Close the character sheet without managing the retired
--- standalone Stat Priority window.
-if ns.panel:IsShown() then
-    ns.panel:Hide()
-else
-ns.Refresh()
-ns.panel:Show()
-end
-end)
-end
--- Register game events to initialize on login and auto-refresh on gear/spec/stat changes
+
+-- ============================================================================
+-- GAME EVENT REGISTRATION
+-- ============================================================================
+
 ns.A:RegisterEvent('PLAYER_LOGIN')
 ns.A:RegisterEvent('PLAYER_EQUIPMENT_CHANGED')
 ns.A:RegisterEvent('PLAYER_SPECIALIZATION_CHANGED')
 ns.A:RegisterEvent('COMBAT_RATING_UPDATE')
 ns.A:RegisterEvent('UNIT_STATS')
 ns.A:RegisterEvent('UNIT_MAXHEALTH')
+
+-- ============================================================================
+-- EVENT HANDLER
+-- ============================================================================
+
 ns.A:SetScript('OnEvent', function(_, event)
-if event == 'PLAYER_LOGIN' then
--- ============================================================
--- ADDON INITIALIZATION
--- Build core UI components and register integrations.
--- ============================================================
 
-ArmoryPrototypeDB = ArmoryPrototypeDB or {}
+    if event == 'PLAYER_LOGIN' then
 
-ns.InitSettings()
-ns.Build()
-ns.BuildMinimapButton()
+        -- ========================================================
+        -- ADDON INITIALIZATION
+        -- ========================================================
 
--- Add Armory Settings access to Blizzard's Escape menu.
-ns.BuildGameMenuButton()
+        ArmoryPrototypeDB = ArmoryPrototypeDB or {}
 
--- Connect to the player's existing Character keybinding.
-ns.InstallCharacterHotkeyHook()
+        ns.InitSettings()
 
-print('|cffd6ae66Armory Prototype|r loaded. Settings: /armorysettings')
-  elseif ns.panel and ns.panel:IsShown() then
-    ns.Refresh()
-  end
+        -- Build the main character sheet.
+        ns.Build()
+
+        -- Initialize minimap access.
+        ns.BuildMinimapButton()
+
+        -- Initialize Blizzard Escape-menu integration.
+        ns.BuildGameMenuButton()
+
+        -- Use the player's existing Character keybinding.
+        ns.InstallCharacterHotkeyHook()
+
+        -- ========================================================
+        -- DEBUG LOG: ADDON INITIALIZATION
+        -- ========================================================
+
+        if ns.DebugLog then
+
+            ns.DebugLog:Info(
+                'Core',
+                'Armory Prototype initialization completed'
+            )
+
+        end
+
+        print(
+            '|cffd6ae66Armory Prototype|r loaded. ' ..
+            'Settings: /armorysettings'
+        )
+
+    elseif ns.panel and ns.panel:IsShown() then
+
+        -- ========================================================
+        -- CHARACTER SHEET REFRESH
+        --
+        -- Preserve the existing visibility guard.
+        -- No refresh work occurs while the sheet is closed.
+        -- ========================================================
+
+        ns.Refresh()
+
+        -- ========================================================
+        -- DEBUG LOG: GAME EVENT REFRESH
+        --
+        -- Records the event responsible for refreshing the UI.
+        -- Logging remains disabled unless explicitly enabled.
+        -- ========================================================
+
+        if ns.DebugLog then
+
+            ns.DebugLog:Info(
+                'Core.Events',
+                'Character refreshed after event: ' ..
+                    tostring(event)
+            )
+
+        end
+
+    end
+
 end)
--- /armoryresetpos: Resets the saved window coordinates back to default upper-left
+
+-- ============================================================================
+-- SLASH COMMAND: RESET CHARACTER SHEET POSITION
+-- ============================================================================
+
 SLASH_ARMORYRESETPOS1 = '/armoryresetpos'
+
 SlashCmdList.ARMORYRESETPOS = function()
-if ArmoryPrototypeDB then ArmoryPrototypeDB.windowPos = nil end
-if ns.panel then
-ns.panel:ClearAllPoints()
-ns.panel:SetPoint('TOPLEFT', UIParent, 'TOPLEFT', 20, -100)
+
+    if ArmoryPrototypeDB then
+        ArmoryPrototypeDB.windowPos = nil
+    end
+
+    if ns.panel then
+
+        ns.panel:ClearAllPoints()
+
+        ns.panel:SetPoint(
+            'TOPLEFT',
+            UIParent,
+            'TOPLEFT',
+            20,
+            -100
+        )
+
+    end
+
+    print(
+        '|cffd6ae66Armory Prototype|r ' ..
+        'window position reset to default.'
+    )
+
 end
-print('|cffd6ae66Armory Prototype|r window position reset to default.')
-end
--- /rl: Quick UI reload shortcut
+
+-- ============================================================================
+-- SLASH COMMAND: RELOAD UI
+-- ============================================================================
+
 SLASH_ARMORYRELOAD1 = '/rl'
+
 SlashCmdList.ARMORYRELOAD = function()
-ReloadUI()
+
+    ReloadUI()
+
 end
--- /armoryperf: Toggles the addon memory/CPU resource monitor
+
+-- ============================================================================
+-- SLASH COMMAND: RESOURCE MONITOR
+-- ============================================================================
+
 SLASH_ARMORYPERF1 = '/armoryperf'
+
 SlashCmdList.ARMORYPERF = function()
-  if not ns.perfPanel then ns.BuildPerfMonitor() end
-  if ns.perfPanel:IsShown() then
-    ns.perfPanel:Hide()
-  else
-    ns.perfPanel:Show()
-  end
+
+    -- Create the monitor only when first requested.
+    if not ns.perfPanel then
+        ns.BuildPerfMonitor()
+    end
+
+    if ns.perfPanel:IsShown() then
+
+        ns.perfPanel:Hide()
+
+    else
+
+        ns.perfPanel:Show()
+
+    end
+
 end
