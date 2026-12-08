@@ -15,6 +15,7 @@ Character\EquipmentData.lua
 Character\Refresh.lua
 Character\CharacterSheet.lua
 UI\Performance.lua
+Debug\ModuleProfiler.lua
 UI\MinimapButton.lua
 UI\GameMenuButton.lua
 Core\Events.lua
