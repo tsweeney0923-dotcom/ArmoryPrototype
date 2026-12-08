@@ -13,7 +13,6 @@ UI\SettingsPanel.lua
 Character\Stats.lua
 Character\EquipmentData.lua
 Character\Refresh.lua
-Character\PriorityEditor.lua
 Character\CharacterSheet.lua
 UI\Performance.lua
 UI\MinimapButton.lua
