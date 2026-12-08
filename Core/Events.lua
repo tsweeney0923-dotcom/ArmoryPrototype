@@ -35,16 +35,23 @@ ns.A:RegisterEvent('UNIT_STATS')
 ns.A:RegisterEvent('UNIT_MAXHEALTH')
 ns.A:SetScript('OnEvent', function(_, event)
 if event == 'PLAYER_LOGIN' then
-    ArmoryPrototypeDB = ArmoryPrototypeDB or {}
-    ns.InitSettings()
-    ns.Build()
+-- ============================================================
+-- ADDON INITIALIZATION
+-- Build core UI components and register integrations.
+-- ============================================================
+
+ArmoryPrototypeDB = ArmoryPrototypeDB or {}
+
+ns.InitSettings()
+ns.Build()
 ns.BuildMinimapButton()
 
--- Initialize the Escape-menu Settings icon.
+-- Add Armory Settings access to Blizzard's Escape menu.
 ns.BuildGameMenuButton()
 
+-- Connect to the player's existing Character keybinding.
 ns.InstallCharacterHotkeyHook()
-    -- Normal startup message; Settings remain accessible separately.
+
 print('|cffd6ae66Armory Prototype|r loaded. Settings: /armorysettings')
   elseif ns.panel and ns.panel:IsShown() then
     ns.Refresh()
