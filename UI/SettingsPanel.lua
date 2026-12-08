@@ -191,6 +191,104 @@ if profiler and subpage == 'Module Profiler' then
 
 end
       -- ============================================================
+-- BUG CATCHER RESULTS
+-- Displays errors captured by Debug/BugCatcher.lua.
+-- Does not replace Blizzard's global error handler.
+-- ============================================================
+
+if subpage == 'Bug Catcher' and ns.BugCatcher then
+
+    local catcher = ns.BugCatcher
+    local errors = catcher:GetErrors()
+    local errorCount = catcher:GetErrorCount()
+
+    info:SetText(
+        'Bug Catcher | Recorded errors: ' .. errorCount
+    )
+
+    -- Show whether error capture is currently enabled.
+    AddButton(
+        catcher:IsEnabled()
+            and 'Error Capture: ON'
+            or 'Error Capture: OFF',
+        260, -270, 220,
+        function() end
+    ):Disable()
+
+    -- Display the four most recent unique errors.
+    -- Limit visible rows to prevent UI overflow.
+    local first = math.max(1, #errors - 3)
+    local row = 0
+
+    for i = #errors, first, -1 do
+
+        local entry = errors[i]
+        row = row + 1
+
+        local errorIndex = i
+
+        AddButton(
+            entry.module .. ' (' .. entry.count .. 'x)',
+            260,
+            -315 - ((row - 1) * 38),
+            280,
+            function()
+
+                -- Show the selected error details.
+                local selected = errors[errorIndex]
+
+                if selected then
+
+                    info:SetText(
+                        'Module: ' .. selected.module ..
+                        '\nFirst: ' .. selected.firstSeen ..
+                        ' | Last: ' .. selected.lastSeen ..
+                        '\n' .. selected.message
+                    )
+
+                end
+
+            end
+        )
+
+    end
+
+    if #errors == 0 then
+
+        AddButton(
+            'No errors recorded',
+            260, -315, 280,
+            function() end
+        ):Disable()
+
+    end
+
+    -- Clear the current error history.
+    AddButton(
+        'Clear Errors',
+        260, -500, 180,
+        function()
+
+            catcher:Clear()
+
+            Render('Developer Tools', 'Bug Catcher')
+
+        end
+    )
+
+    -- Refresh the displayed error list.
+    AddButton(
+        'Refresh Errors',
+        455, -500, 180,
+        function()
+
+            Render('Developer Tools', 'Bug Catcher')
+
+        end
+    )
+
+end
+      -- ============================================================
       -- STAT PRIORITY SETTINGS
       -- Manual priority editing now happens inside Settings.
       -- Preserves existing per-specialization saved priorities.
