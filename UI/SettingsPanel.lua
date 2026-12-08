@@ -90,204 +90,117 @@ local function Build()
         ns.SetSetting('factionEmblem',not ns.GetSetting('factionEmblem'));Render('Appearance','Themes')
       end)
     elseif category=='Developer Tools' then
-      info:SetText('Existing Resource Monitor remains available. Developer diagnostics will be expanded later.')
-      AddButton('Open Resource Monitor',260,-315,220,function()
-        if SlashCmdList and SlashCmdList.ARMORYPERF then SlashCmdList.ARMORYPERF() end
-      end)
-      AddButton('Developer Mode: '..(ns.GetSetting('developerMode') and 'On' or 'Off'),260,-355,220,function()
-        ns.SetSetting('developerMode',not ns.GetSetting('developerMode'));Render('Developer Tools','Performance')
-      end)
       -- ============================================================
--- MODULE PROFILING TOGGLE
--- Controls Debug/ModuleProfiler.lua.
--- Profiling is disabled by default.
--- ============================================================
+      -- DEVELOPER TOOLS: SEPARATE SUBPAGES
+      -- Only render controls for the selected page.
+      -- Existing profiler, resource monitor, and bug catcher APIs are reused.
+      -- ============================================================
+      frame.accentPreview:Hide()
+      accentText:Hide()
+      previewTitle:SetText('')
 
-local profiler = ns.ModuleProfiler
+      if subpage == 'Performance' then
+        info:SetText('Resource monitoring and developer diagnostics.')
+        AddButton('Open Resource Monitor', 260, -315, 220, function()
+          if SlashCmdList and SlashCmdList.ARMORYPERF then
+            SlashCmdList.ARMORYPERF()
+          end
+        end)
+        AddButton('Developer Mode: ' ..
+          (ns.GetSetting('developerMode') and 'On' or 'Off'),
+          260, -355, 220, function()
+            ns.SetSetting('developerMode', not ns.GetSetting('developerMode'))
+            Render('Developer Tools', 'Performance')
+          end)
 
-if profiler then
+      elseif subpage == 'Module Profiler' then
+        -- Profiler controls are isolated from the other Developer pages.
+        info:SetText('Measure execution times for instrumented addon functions.')
+        local profiler = ns.ModuleProfiler
+        if profiler then
+          AddButton('Module Profiling: ' ..
+            (profiler:IsEnabled() and 'ON' or 'OFF'),
+            260, -315, 220, function()
+              profiler:SetEnabled(not profiler:IsEnabled())
+              Render('Developer Tools', 'Module Profiler')
+            end)
 
-    local profilingEnabled = profiler:IsEnabled()
+          local stats = profiler:GetStats('Character.Refresh')
+          if stats then
+            AddButton('Refresh Calls: ' .. stats.calls, 260, -370, 220,
+              function() end):Disable()
+            AddButton(('Avg: %.3f ms | Max: %.3f ms'):format(
+              stats.average, stats.maximum), 495, -370, 260,
+              function() end):Disable()
+          else
+            AddButton('No profiling data recorded', 260, -370, 300,
+              function() end):Disable()
+          end
 
-    AddButton(
-        'Module Profiling: ' ..
-            (profilingEnabled and 'ON' or 'OFF'),
-        260, -395, 220,
-        function()
-
-            -- Toggle profiling without reloading the UI.
-            profiler:SetEnabled(not profiler:IsEnabled())
-
-            -- Refresh the Settings display.
-            Render('Developer Tools', 'Module Profiler')
-
-        end
-    )
-
-end
--- ============================================================
--- MODULE PROFILER RESULTS
--- Displays collected execution statistics.
--- Only shown on the Module Profiler settings page.
--- ============================================================
-
-if profiler and subpage == 'Module Profiler' then
-
-    local stats = profiler:GetStats('Character.Refresh')
-
-    if stats then
-
-        -- Display the number of recorded refreshes.
-        AddButton(
-            'Refresh Calls: ' .. stats.calls,
-            260, -440, 220,
-            function() end
-        ):Disable()
-
-        -- Display average and maximum execution time.
-        AddButton(
-            ('Avg: %.3f ms | Max: %.3f ms'):format(
-                stats.average,
-                stats.maximum
-            ),
-            495, -440, 260,
-            function() end
-        ):Disable()
-
-    else
-
-        -- No profiling data has been collected yet.
-        AddButton(
-            'No profiling data recorded',
-            260, -440, 300,
-            function() end
-        ):Disable()
-
-    end
-
-    -- Clear the current profiling session.
-    AddButton(
-        'Reset Profiler Counters',
-        260, -485, 220,
-        function()
-
+          AddButton('Reset Profiler Counters', 260, -425, 220, function()
             profiler:Reset()
-
             Render('Developer Tools', 'Module Profiler')
-
-        end
-    )
-
-    -- Refresh displayed statistics without resetting them.
-    AddButton(
-        'Refresh Results',
-        495, -485, 180,
-        function()
-
+          end)
+          AddButton('Refresh Results', 495, -425, 180, function()
             Render('Developer Tools', 'Module Profiler')
-
+          end)
+        else
+          info:SetText('Module Profiler is not loaded. Check the TOC.')
         end
-    )
 
-end
-      -- ============================================================
--- BUG CATCHER RESULTS
--- Displays errors captured by Debug/BugCatcher.lua.
--- Does not replace Blizzard's global error handler.
--- ============================================================
+      elseif subpage == 'Bug Catcher' then
+        -- Keep the error list separate from Performance and Module Profiler.
+        local catcher = ns.BugCatcher
+        if catcher then
+          local errors = catcher:GetErrors()
+          info:SetText('Bug Catcher | Recorded errors: ' .. catcher:GetErrorCount())
+          AddButton(catcher:IsEnabled() and 'Error Capture: ON' or
+            'Error Capture: OFF', 260, -270, 220, function() end):Disable()
 
-if subpage == 'Bug Catcher' and ns.BugCatcher then
-
-    local catcher = ns.BugCatcher
-    local errors = catcher:GetErrors()
-    local errorCount = catcher:GetErrorCount()
-
-    info:SetText(
-        'Bug Catcher | Recorded errors: ' .. errorCount
-    )
-
-    -- Show whether error capture is currently enabled.
-    AddButton(
-        catcher:IsEnabled()
-            and 'Error Capture: ON'
-            or 'Error Capture: OFF',
-        260, -270, 220,
-        function() end
-    ):Disable()
-
-    -- Display the four most recent unique errors.
-    -- Limit visible rows to prevent UI overflow.
-    local first = math.max(1, #errors - 3)
-    local row = 0
-
-    for i = #errors, first, -1 do
-
-        local entry = errors[i]
-        row = row + 1
-
-        local errorIndex = i
-
-        AddButton(
-            entry.module .. ' (' .. entry.count .. 'x)',
-            260,
-            -315 - ((row - 1) * 38),
-            280,
-            function()
-
-                -- Show the selected error details.
+          local first = math.max(1, #errors - 3)
+          local row = 0
+          for i = #errors, first, -1 do
+            local entry = errors[i]
+            row = row + 1
+            local errorIndex = i
+            AddButton(entry.module .. ' (' .. entry.count .. 'x)',
+              260, -315 - ((row - 1) * 38), 280, function()
                 local selected = errors[errorIndex]
-
                 if selected then
-
-                    info:SetText(
-                        'Module: ' .. selected.module ..
-                        '\nFirst: ' .. selected.firstSeen ..
-                        ' | Last: ' .. selected.lastSeen ..
-                        '\n' .. selected.message
-                    )
-
+                  info:SetText('Module: ' .. selected.module ..
+                    '\nFirst: ' .. selected.firstSeen ..
+                    ' | Last: ' .. selected.lastSeen ..
+                    '\n' .. selected.message)
                 end
-
-            end
-        )
-
-    end
-
-    if #errors == 0 then
-
-        AddButton(
-            'No errors recorded',
-            260, -315, 280,
-            function() end
-        ):Disable()
-
-    end
-
-    -- Clear the current error history.
-    AddButton(
-        'Clear Errors',
-        260, -500, 180,
-        function()
-
+              end)
+          end
+          if #errors == 0 then
+            AddButton('No errors recorded', 260, -315, 280,
+              function() end):Disable()
+          end
+          AddButton('Clear Errors', 260, -500, 180, function()
             catcher:Clear()
-
             Render('Developer Tools', 'Bug Catcher')
-
-        end
-    )
-
-    -- Refresh the displayed error list.
-    AddButton(
-        'Refresh Errors',
-        455, -500, 180,
-        function()
-
+          end)
+          AddButton('Refresh Errors', 455, -500, 180, function()
             Render('Developer Tools', 'Bug Catcher')
-
+          end)
+        else
+          info:SetText('Bug Catcher is not loaded. Check the TOC.')
         end
-    )
 
-end
+      elseif subpage == 'Debug Log' then
+        info:SetText('Debug Log is planned for a future development step.')
+
+      elseif subpage == 'Garbage Collection' then
+        info:SetText('Auto GC controls are currently in the Resource Monitor.')
+        AddButton('Open Resource Monitor', 260, -315, 220, function()
+          if SlashCmdList and SlashCmdList.ARMORYPERF then
+            SlashCmdList.ARMORYPERF()
+          end
+        end)
+      end
+
       -- ============================================================
       -- STAT PRIORITY SETTINGS
       -- Manual priority editing now happens inside Settings.
