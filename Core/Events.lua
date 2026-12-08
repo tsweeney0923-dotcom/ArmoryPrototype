@@ -7,7 +7,8 @@ local addonName, ns = ...
 -- Post-hooks ToggleCharacter("PaperDollFrame") so pressing C opens this sheet without tainting Blizzard frames
 function ns.InstallCharacterHotkeyHook()
 if type(ToggleCharacter) ~= 'function' then
-print('|cffd6ae66Armory Prototype|r loaded. Type /armorysettings to configure.')
+-- Warn only when Blizzard's Character Panel hook is unavailable.
+print('|cffffaa00Armory Prototype: Character Panel integration unavailable.|r')
 return
 end
 hooksecurefunc('ToggleCharacter', function(frameName)
@@ -39,23 +40,12 @@ if event == 'PLAYER_LOGIN' then
     ns.Build()
     ns.BuildMinimapButton()
     ns.InstallCharacterHotkeyHook()
-    print('|cffd6ae66Armory Prototype|r loaded. Press your Character key (usually C), or use /armorytest.')
+    -- Normal startup message; Settings remain accessible separately.
+print('|cffd6ae66Armory Prototype|r loaded. Settings: /armorysettings')
   elseif ns.panel and ns.panel:IsShown() then
     ns.Refresh()
   end
 end)
--- /armorytest: Toggles the character sheet
-SLASH_ARMORYPROTOTYPE1 = '/armorytest'
-SlashCmdList.ARMORYPROTOTYPE = function()
-if not ns.panel then print('Armory Prototype is not initialized yet.'); return end
--- The character sheet no longer owns a priority popup.
-if ns.panel:IsShown() then
-    ns.panel:Hide()
-else
-ns.Refresh()
-ns.panel:Show()
-end
-end
 -- /armoryresetpos: Resets the saved window coordinates back to default upper-left
 SLASH_ARMORYRESETPOS1 = '/armoryresetpos'
 SlashCmdList.ARMORYRESETPOS = function()
