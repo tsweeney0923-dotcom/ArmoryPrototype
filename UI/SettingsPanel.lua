@@ -616,6 +616,212 @@ else
   pendingNotice:SetText(manager:HasPendingChanges() and 'Unsaved appearance changes' or 'No pending appearance changes')
   pendingNotice:Show()
 end
+elseif category == 'General' and subpage == 'Profiles' then
+-- ============================================================
+-- PROFILE MANAGER: STAGE 1
+-- Manage saved profiles and specialization assignments only.
+-- Profile selection does not yet apply a different UI layout.
+-- Default is permanently read-only.
+-- ============================================================
+frame.accentPreview:Hide()
+accentText:Hide()
+previewTitle:SetText('')
+local pm = ns.ProfileManager
+if not pm then
+  info:SetText('Profile Manager is not loaded. Check ArmoryPrototype.toc.')
+else
+  pm:Initialize()
+  local character = pm:GetCharacterData()
+  local selected = frame.profileSelection or character.profile or 'Default'
+  if not pm:GetProfile(selected) then selected = 'Default' end
+  frame.profileSelection = selected
+  info:SetText('Account-wide profile library. Assignments are saved; UI switching comes later.')
+
+  local function SortedNames()
+    local names = {}
+    for name in pairs(pm:GetProfiles()) do
+      if name ~= 'Default' then names[#names + 1] = name end
+    end
+    table.sort(names)
+    table.insert(names, 1, 'Default')
+    return names
+  end
+
+  local function ProfileMenu(owner, onChoose, includeInherit, includeNew)
+    local names = SortedNames()
+    if MenuUtil and MenuUtil.CreateContextMenu then
+      MenuUtil.CreateContextMenu(owner, function(_, root)
+        root:CreateTitle('Choose Profile')
+        if includeInherit then
+          root:CreateButton('Use Character Profile', function() onChoose(nil) end)
+        end
+        for _, name in ipairs(names) do
+          local choice = name
+          root:CreateButton(choice .. (choice == 'Default' and ' (Read Only)' or ''),
+            function() onChoose(choice) end)
+        end
+        if includeNew then
+          root:CreateDivider()
+          root:CreateButton('+ New Profile...', function()
+            frame.profileCreateAssign = onChoose
+            frame:ShowProfileNamePrompt('Create', 'Default')
+          end)
+        end
+      end)
+    else
+      -- Cycle existing profiles if the context-menu API is unavailable.
+      local nextName = names[1]
+      for i, name in ipairs(names) do
+        if name == selected then nextName = names[(i % #names) + 1] break end
+      end
+      onChoose(nextName)
+    end
+  end
+
+  local profileCard = RegisterWidget(CreateCard(frame, 248, -165, 688, 132))
+  local libraryLabel = Label(profileCard, 'ACCOUNT-WIDE PROFILES', 12, 0.92, 0.77, 0.47)
+  libraryLabel:SetPoint('TOPLEFT', 14, -12)
+  local profileBtn = StyledButton(profileCard, 'Selected: ' .. selected .. '  v', 300, 28, false,
+    function(owner)
+      ProfileMenu(owner, function(name)
+        frame.profileSelection = name or 'Default'
+        Render('General', 'Profiles')
+      end, false, false)
+    end)
+  profileBtn:SetPoint('TOPLEFT', 14, -40)
+  local activeLabel = Label(profileCard,
+    'Character assignment: ' .. tostring(character.profile or 'Default'), 11, 0.79, 0.77, 0.72)
+  activeLabel:SetPoint('TOPLEFT', 330, -45)
+  local assign = StyledButton(profileCard, 'Assign to Character', 174, 26, false, function()
+    pm:SetCharacterProfile(frame.profileSelection)
+    Render('General', 'Profiles')
+  end)
+  assign:SetPoint('TOPLEFT', 14, -84)
+  local protectedLabel = Label(profileCard,
+    selected == 'Default' and 'Default is a protected, read-only reset point.'
+      or (pm:IsSharedProfile(selected) and 'Shared profile: editing affects multiple assignments.'
+      or 'User-created profile.'), 11, 0.90, 0.72, 0.51)
+  protectedLabel:SetPoint('TOPLEFT', 202, -91)
+
+  -- Name dialog is created once. It only creates/copies/renames profiles.
+  if not frame.profileNameDialog then
+    local dialog = CreateFrame('Frame', nil, frame)
+    dialog:SetSize(420, 180)
+    dialog:SetPoint('CENTER', frame, 'CENTER')
+    dialog:SetFrameStrata('FULLSCREEN_DIALOG')
+    dialog:SetFrameLevel(frame:GetFrameLevel() + 30)
+    dialog:EnableMouse(true)
+    local bg = dialog:CreateTexture(nil, 'BACKGROUND')
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.07, 0.08, 0.10, 0.99)
+    ns.ApplyBorder(dialog, 0.86, 0.67, 0.32, 1)
+    local title = Label(dialog, 'Profile Name', 16)
+    title:SetPoint('TOPLEFT', 18, -16)
+    local input = CreateFrame('EditBox', nil, dialog, 'InputBoxTemplate')
+    input:SetSize(350, 28)
+    input:SetPoint('TOPLEFT', 25, -58)
+    input:SetAutoFocus(false)
+    input:SetMaxLetters(64)
+    local feedback = Label(dialog, '', 11, 1, 0.50, 0.43)
+    feedback:SetPoint('TOPLEFT', 22, -94)
+    local cancel = StyledButton(dialog, 'Cancel', 100, 28, false, function()
+      dialog:Hide()
+      frame.profileCreateAssign = nil
+    end)
+    cancel:SetPoint('BOTTOMRIGHT', -18, 15)
+    local confirm = StyledButton(dialog, 'Save', 100, 28, true, function()
+      local action = dialog.action
+      local old = dialog.source
+      local new = input:GetText()
+      local ok, message
+      if action == 'Rename' then
+        ok, message = pm:RenameProfile(old, new)
+      else
+        ok, message = pm:CreateProfile(new, old)
+      end
+      if not ok then feedback:SetText(message or 'Unable to save.') return end
+      dialog:Hide()
+      frame.profileSelection = new:match('^%s*(.-)%s*$')
+      if frame.profileCreateAssign then
+        frame.profileCreateAssign(frame.profileSelection)
+        frame.profileCreateAssign = nil
+      end
+      Render('General', 'Profiles')
+    end)
+    confirm:SetPoint('RIGHT', cancel, 'LEFT', -8, 0)
+    input:SetScript('OnEnterPressed', function() confirm:Click() end)
+    input:SetScript('OnEscapePressed', function() cancel:Click() end)
+    frame.profileNameDialog = dialog
+    frame.ShowProfileNamePrompt = function(_, action, source)
+      dialog.action = action
+      dialog.source = source
+      title:SetText(action .. ' Profile')
+      input:SetText(action == 'Rename' and source or '')
+      feedback:SetText('')
+      dialog:Show()
+      input:SetFocus()
+      input:HighlightText()
+    end
+    dialog:Hide()
+  end
+
+  AddButton('New Profile', 248, -310, 145, function()
+    frame.profileCreateAssign = nil
+    frame:ShowProfileNamePrompt('Create', 'Default')
+  end)
+  AddButton('Copy Selected', 402, -310, 145, function()
+    frame.profileCreateAssign = nil
+    frame:ShowProfileNamePrompt('Copy', selected)
+  end)
+  local rename = AddButton('Rename', 556, -310, 130, function()
+    frame:ShowProfileNamePrompt('Rename', selected)
+  end)
+  rename:SetDisabledState(selected == 'Default')
+  local delete = AddButton('Delete', 695, -310, 130, function()
+    -- Confirmation is required for any assigned profile.
+    local usage = pm:GetProfileUsage(selected)
+    if #usage > 0 then
+      info:SetText('Profile is assigned to ' .. #usage ..
+        ' character/spec slot(s). Delete requires confirmation; no changes made.')
+      return
+    end
+    local ok, message = pm:DeleteProfile(selected, false)
+    if ok then frame.profileSelection = 'Default'; Render('General', 'Profiles')
+    else info:SetText(message or 'Delete failed.') end
+  end)
+  delete:SetDisabledState(selected == 'Default')
+
+  local enabled = character.specProfilesEnabled == true
+  local specToggle = AddButton((enabled and '[X]' or '[ ]') .. ' Enable Specialization Profiles',
+    248, -365, 290, function()
+      pm:SetSpecProfilesEnabled(not enabled)
+      Render('General', 'Profiles')
+    end)
+  specToggle:SetSelected(enabled)
+  local specIndex = GetSpecialization()
+  local count = GetNumSpecializations and GetNumSpecializations() or 0
+  for i = 1, math.min(count or 0, 4) do
+    local specID, specName = GetSpecializationInfo(i)
+    if specID then
+      local assigned = character.specProfiles[specID]
+      local display = assigned or 'Use Character Profile'
+      local y = -405 - (i - 1) * 41
+      local label = RegisterWidget(Label(frame, specName, 12, 0.93, 0.90, 0.83))
+      label:SetPoint('TOPLEFT', 255, y - 6)
+      local choose = AddButton(display .. '  v', 505, y, 300, function(owner)
+        ProfileMenu(owner, function(name)
+          pm:AssignSpecProfile(specID, name)
+          Render('General', 'Profiles')
+        end, true, true)
+      end)
+      choose:SetDisabledState(not enabled)
+    end
+  end
+  local note = RegisterWidget(Label(frame,
+    'Stage 1: assignments persist, but specialization changes do not yet switch the UI.',
+    11, 0.77, 0.73, 0.65))
+  note:SetPoint('TOPLEFT', 248, -580)
+end
 elseif category == 'General' and subpage == 'Modules' then
 -- ============================================================
 -- MODULE MANAGER: STAGE 1 (SAVED PREFERENCES ONLY)
@@ -966,6 +1172,7 @@ end
 end)
 resetPageFooter:SetPoint('RIGHT', applyFooter, 'LEFT', -8, 0)
 frame:HookScript('OnHide', function()
+  if frame.profileNameDialog then frame.profileNameDialog:Hide() end
   if ns.ThemeManager then ns.ThemeManager:DiscardPreview() end
 end)
 frame:SetScript('OnShow', function()
