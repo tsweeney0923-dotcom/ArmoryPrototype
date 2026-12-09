@@ -23,6 +23,11 @@ end
 function ns.ApplyTheme()
   local r,g,b = ns.GetAccentColor()
 
+    -- Update existing Settings artwork only when the applied theme changes.
+    if ns.settingsWindow and ns.settingsWindow.themeBackground and ns.ThemeManager then
+      local path = ns.ThemeManager:GetTexture('Settings')
+      if path then ns.settingsWindow.themeBackground:SetTexture(path) end
+    end
   -- Apply accent color to Settings Window
   if ns.settingsWindow then
     if ns.settingsWindow.accentLine then ns.settingsWindow.accentLine:SetColorTexture(r,g,b,1) end
