@@ -155,6 +155,28 @@ function ns.Build()
     ns.rows[i] = row
   end
 
+  -- Reusable status bars; one for each existing stat row.
+  ns.panel.statBars = {}
+  for i = 1, 4 do
+    local row = ns.rows[i]
+    row:ClearAllPoints()
+    row:SetPoint('TOPLEFT', 775, -224 - (i - 1) * 23)
+    row:SetWidth(246)
+    local bar = CreateFrame('StatusBar', nil, ns.panel)
+    bar:SetSize(246, 8)
+    bar:SetPoint('TOPLEFT', 775, -239 - (i - 1) * 23)
+    bar:SetStatusBarTexture('Interface\\TargetingFrame\\UI-StatusBar')
+    bar:SetMinMaxValues(0, 1)
+    bar:SetValue(0)
+    local bg = bar:CreateTexture(nil, 'BACKGROUND')
+    bg:SetAllPoints()
+    bg:SetColorTexture(.10,.11,.13,.9)
+    local marker = bar:CreateTexture(nil, 'OVERLAY')
+    marker:SetSize(2,8)
+    marker:SetPoint('RIGHT',bar,'RIGHT',0,0)
+    marker:SetColorTexture(1,.72,.32,.9)
+    ns.panel.statBars[i] = {bar=bar,marker=marker}
+  end
   -- ============================================================
   -- STAT PRIORITY MODE TOGGLE
   -- Switches between specialization presets and custom ordering.
