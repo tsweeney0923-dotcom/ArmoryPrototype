@@ -24,10 +24,6 @@ function ns.OpenCommandMenu(owner)
     MenuUtil.CreateContextMenu(owner, function(_, rootDescription)
       rootDescription:CreateTitle('Armory Prototype')
 
-      rootDescription:CreateButton('Toggle Character Sheet (/armorytest)', function()
-        SlashCmdList.ARMORYPROTOTYPE()
-      end)
-
       rootDescription:CreateButton('Armory Settings', function()
         if ns.OpenSettings then ns.OpenSettings() end
       end)
@@ -46,10 +42,17 @@ function ns.OpenCommandMenu(owner)
         ReloadUI()
       end)
     end)
-  else
-    -- Fallback if MenuUtil is ever unavailable: toggle character sheet
-    SlashCmdList.ARMORYPROTOTYPE()
-  end
+else
+    -- ========================================================
+    -- MINIMAP MENU FALLBACK
+    -- Open Settings if Blizzard's context menu API is unavailable.
+    -- The character sheet remains hotkey-only.
+    -- ========================================================
+
+    if ns.OpenSettings then
+        ns.OpenSettings()
+    end
+end
 end
 
 -- Builds the draggable circular Minimap button
