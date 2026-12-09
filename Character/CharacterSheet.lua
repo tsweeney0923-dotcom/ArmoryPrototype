@@ -222,6 +222,8 @@ function ns.Build()
   -- CHARACTER SHEET INITIALIZATION
   -- Priority configuration is now managed by Settings.
   -- ============================================================
+  -- Do not refresh while building the initially hidden character sheet.
+  -- Core/Events.lua refreshes immediately before the first Show(),
+  -- and refreshes again when the character sheet is reopened.
   ns.panel:Hide()
-  ns.Refresh()
 end
