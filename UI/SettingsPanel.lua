@@ -82,27 +82,24 @@ local function CreateCard(parent, x, y, w, h, bgR, bgG, bgB)
   return card
 end
 
+-- ColorPicker changes are preview-only until the user presses Apply.
 local function OpenCustomColorPicker(onChanged)
-  if type(ColorPickerFrame) ~= 'table' or type(ColorPickerFrame.SetupColorPickerAndShow) ~= 'function' then
-    return
-  end
-  local cur = ns.GetSetting('customColor') or {0.85, 0.67, 0.32}
-  local prevR, prevG, prevB = cur[1], cur[2], cur[3]
+  if not ColorPickerFrame or not ColorPickerFrame.SetupColorPickerAndShow then return end
+  local manager = ns.ThemeManager
+  local pending = manager:GetPending()
+  local previous = {unpack(pending.customColor)}
   ColorPickerFrame:SetupColorPickerAndShow({
-    r = prevR,
-    g = prevG,
-    b = prevB,
-    hasOpacity = false,
+    r = previous[1], g = previous[2], b = previous[3], hasOpacity = false,
     swatchFunc = function()
       local r, g, b = ColorPickerFrame:GetColorRGB()
-      ns.SetSetting('customColor', {r, g, b})
-      ns.SetSetting('accentMode', 'custom')
+      pending.customColor = {r, g, b}
+      pending.accentMode = 'custom'
       if onChanged then onChanged() end
     end,
     cancelFunc = function()
-      ns.SetSetting('customColor', {prevR, prevG, prevB})
+      pending.customColor = {unpack(previous)}
       if onChanged then onChanged() end
-    end,
+    end
   })
 end
 
@@ -148,6 +145,14 @@ local function Build()
   -- Footer bar + top divider line
   Block(frame, 1, -608, 958, 1, 0.28, 0.25, 0.19, 0.85)
   Block(frame, 1, -609, 958, 50, 0.062, 0.068, 0.078, 0.98)
+
+  -- Theme art overlays the existing flat background blocks, not interactive controls.
+  -- It is created once and its texture path is updated on Apply.
+  frame.themeBackground = frame:CreateTexture(nil, 'BACKGROUND', nil, 7)
+  frame.themeBackground:SetAllPoints(frame)
+  if ns.ThemeManager then
+    frame.themeBackground:SetTexture(ns.ThemeManager:GetTexture('Settings'))
+  end
 
   -- Top-Left Header Title
    frame.title = Label(frame, 'ARMORY SETTINGS', 20, 0.92, 0.82, 0.56)
@@ -259,6 +264,22 @@ local function Build()
   frame.accentPreview = Block(frame, 248, -186, 54, 24, 0.86, 0.67, 0.32, 1)
   local accentText = Label(frame, 'Active accent preview', 12, 0.86, 0.84, 0.78)
   accentText:SetPoint('LEFT', frame.accentPreview, 'RIGHT', 12, 0)
+
+  -- Reusable live-preview panel: only this changes before Apply.
+  local livePreview = frame:CreateTexture(nil, 'ARTWORK')
+  livePreview:SetPoint('TOPLEFT', frame, 'TOPLEFT', 500, -228)
+  livePreview:SetSize(420, 290)
+  livePreview:Hide()
+  local livePreviewLabel = Label(frame, 'LIVE PREVIEW', 12, 0.95, 0.78, 0.43)
+  livePreviewLabel:SetPoint('BOTTOMLEFT', livePreview, 'TOPLEFT', 0, 8)
+  livePreviewLabel:Hide()
+  local livePreviewCaption = Label(frame, '', 12, 0.91, 0.86, 0.78)
+  livePreviewCaption:SetPoint('TOPLEFT', livePreview, 'BOTTOMLEFT', 0, -10)
+  livePreviewCaption:SetWidth(425)
+  livePreviewCaption:Hide()
+  local pendingNotice = Label(frame, '', 12, 1, 0.72, 0.45)
+  pendingNotice:SetPoint('TOPLEFT', 500, -570)
+  pendingNotice:Hide()
 
   -- Dynamic Widget Pool for Page Content
   local dynamicWidgets = {}
@@ -462,6 +483,10 @@ activeCategory = category
 activeSubpage = subpage
 ns.SetSetting('settingsPage', category)
 ClearControls()
+livePreview:Hide()
+livePreviewLabel:Hide()
+livePreviewCaption:Hide()
+pendingNotice:Hide()
 pageTitle:SetText(category .. (subpage and ('  /  ' .. subpage) or ''))
 info:SetText('Configuration for ' .. category .. '. Additional controls will be added as each module is implemented.')
 previewTitle:SetText('ACTIVE ACCENT')
@@ -471,26 +496,62 @@ if category == 'Stat Priority' then
 pageTitle:SetText('Stat Priority')
 RenderStatPriority(subpage, Render)
 elseif category == 'Appearance' then
-info:SetText('Modern Armory base theme. Choose an accent color for this character.')
-for i, choice in ipairs({{'Classic Gold','gold'},{'Faction Color','faction'},{'Character Class Color','class'},{'Custom Color','custom'}}) do
-local isSel = (ns.GetSetting('accentMode') == choice[2])
-local b = AddButton((isSel and '* ' or '') .. choice[1], 248, -230 - (i - 1) * 38, 225, function()
-if choice[2] == 'custom' then
-ns.SetSetting('accentMode', 'custom')
-OpenCustomColorPicker(function() Render('Appearance', subpage or 'Themes') end)
+-- Appearance is staged; other Settings pages continue saving normally.
+local manager = ns.ThemeManager
+if not manager then
+  info:SetText('Theme Manager not loaded. Check ArmoryPrototype.toc.')
 else
-ns.SetSetting('accentMode', choice[2])
-Render('Appearance', subpage or 'Themes')
+  local p = manager:GetPending()
+  local modes = {
+    {'Modern Armory', 'modernarmory'},
+    {'Auto Faction', 'autofaction'},
+    {'Auto Race', 'autorace'},
+  }
+  info:SetText('Choose a theme and accent. Preview changes are not applied until you click Apply.')
+  previewTitle:SetText('BASE THEME')
+  frame.accentPreview:Hide()
+  accentText:Hide()
+  for i, mode in ipairs(modes) do
+    local selected = (p.theme == mode[2] or (p.theme == 'Modern Armory' and mode[2] == 'modernarmory'))
+    local btn = AddButton((selected and '* ' or '') .. mode[1], 248, -215 - (i - 1) * 33, 220, function()
+      p.theme = mode[2]
+      Render('Appearance', 'Themes')
+    end, selected)
+    btn:SetSelected(selected)
+  end
+  local cityIDs = {'stormwind','ironforge','darnassus','gnomeregan','exodar','gilneas',
+    'orgrimmar','darkspear','thunderbluff','undercity','silvermoon','bilgewater'}
+  local currentCity = manager.themes[p.theme] and manager.themes[p.theme].name or 'Choose city'
+  AddButton('City: ' .. currentCity, 248, -318, 220, function()
+    local current = 0
+    for i, id in ipairs(cityIDs) do if id == p.theme then current = i break end end
+    p.theme = cityIDs[(current % #cityIDs) + 1]
+    Render('Appearance', 'Themes')
+  end)
+  AddButton('Accent: ' .. (p.accentMode or 'class'), 248, -359, 220, function()
+    local values = {'gold','faction','class','custom'}
+    local index = 0
+    for i, id in ipairs(values) do if id == p.accentMode then index = i break end end
+    p.accentMode = values[(index % #values) + 1]
+    Render('Appearance', 'Themes')
+  end)
+  AddButton('Choose Custom Color', 248, -400, 220, function()
+    OpenCustomColorPicker(function() Render('Appearance', 'Themes') end)
+  end)
+  AddButton('Faction Emblem: ' .. (p.factionEmblem and 'ON' or 'OFF'), 248, -441, 220, function()
+    p.factionEmblem = not p.factionEmblem
+    Render('Appearance', 'Themes')
+  end)
+  local resolved = manager:ResolveThemeID(p.theme)
+  livePreview:SetTexture(manager:GetTextureFor('Settings', p.theme))
+  livePreview:Show()
+  livePreviewLabel:Show()
+  livePreviewCaption:SetText('Preview: ' .. (manager.themes[resolved] and manager.themes[resolved].name or resolved)
+    .. ' | Accent: ' .. p.accentMode)
+  livePreviewCaption:Show()
+  pendingNotice:SetText(manager:HasPendingChanges() and 'Unsaved appearance changes' or 'No pending appearance changes')
+  pendingNotice:Show()
 end
-end, isSel)
-b:SetSelected(isSel)
-end
-local embOn = ns.GetSetting('factionEmblem') ~= false
-local embBtn = AddButton('Faction emblem: ' .. (embOn and 'On' or 'Off'), 495, -230, 225, function()
-ns.SetSetting('factionEmblem', not embOn)
-Render('Appearance', subpage or 'Themes')
-end, embOn)
-embBtn:SetSelected(embOn)
 elseif category == 'Developer Tools' then
 frame.accentPreview:Hide()
 accentText:Hide()
@@ -737,7 +798,11 @@ footer:SetPoint('BOTTOMLEFT', 18, 18)
 local closeFooter = StyledButton(frame, 'Close', 95, 28, false, function() frame:Hide() end)
 closeFooter:SetPoint('BOTTOMRIGHT', -18, 12)
 local applyFooter = StyledButton(frame, 'Apply', 95, 28, true, function()
-ns.ApplyTheme()
+if activeCategory == 'Appearance' and ns.ThemeManager then
+  ns.ThemeManager:ApplyPending()
+else
+  ns.ApplyTheme()
+end
 if ns.panel and ns.panel:IsShown() then ns.Refresh() end
 Render(activeCategory, activeSubpage)
 end)
@@ -753,13 +818,17 @@ ArmoryPrototypeDB.orders[specID] = ns.DefaultOrder()
 if ns.panel and ns.panel:IsShown() then ns.Refresh() end
 Render('Stat Priority', 'Recommended')
 elseif activeCategory == 'Appearance' then
-ns.SetSetting('accentMode', 'gold')
-ns.SetSetting('factionEmblem', true)
+-- Reset the preview to the currently applied settings without writing SavedVariables.
+if ns.ThemeManager then ns.ThemeManager:ResetPreview() end
 Render('Appearance', activeSubpage or 'Themes')
 end
 end)
 resetPageFooter:SetPoint('RIGHT', applyFooter, 'LEFT', -8, 0)
+frame:HookScript('OnHide', function()
+  if ns.ThemeManager then ns.ThemeManager:DiscardPreview() end
+end)
 frame:SetScript('OnShow', function()
+if ns.ThemeManager then ns.ThemeManager:BeginPreview() end
 local cat = ns.GetSetting('settingsPage') or 'Stat Priority'
 local defaultSub = nil
 for _, entry in ipairs(nav) do
