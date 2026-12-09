@@ -8,6 +8,7 @@
 Character\SpecPresets.lua
 Core\Shared.lua
 Core\Settings.lua
+Core\ThemeManager.lua
 UI\Theme.lua
 UI\SettingsPanel.lua
 Character\Stats.lua
