@@ -1,161 +1,155 @@
--- ============================================================================
--- ARMORY PROTOTYPE: UNIVERSAL SCALE MANAGER
--- Stage 1: account-wide scale preferences and safe calculations.
--- No UI frames are resized in this stage; live integration comes after testing.
--- ============================================================================
+-- Armory Prototype: live global and per-module scaling.
+-- Saved settings change only on Apply or Reset Page.
 local addonName, ns = ...
 ns.ScaleManager = ns.ScaleManager or {}
 local manager = ns.ScaleManager
-
-manager.minScale = 0.50
-manager.maxScale = 1.50
-manager.defaultScale = 1.00
-
-manager.moduleIDs = {
-    'CharacterSheet', 'Settings', 'ActionBars', 'UnitFrames',
-    'Bags', 'QuestTracker', 'WorldMap', 'Minimap',
-    'Tooltips', 'DeveloperTools', 'GearEvaluation'
-}
-
-local function ClampScale(value)
-    value = tonumber(value)
-    if not value or value ~= value then return nil end
-    if value < manager.minScale then return manager.minScale end
-    if value > manager.maxScale then return manager.maxScale end
-    return value
+manager.minScale, manager.maxScale, manager.defaultScale = .5, 1.5, 1
+manager.moduleIDs = {'CharacterSheet','Settings','ActionBars','UnitFrames','Bags',
+ 'QuestTracker','WorldMap','Minimap','Tooltips','DeveloperTools','GearEvaluation'}
+manager.frames = manager.frames or {}
+local function Known(id)
+ for _,v in ipairs(manager.moduleIDs) do if v==id then return true end end
+ return false
 end
-
-local function KnownModule(moduleID)
-    for _, id in ipairs(manager.moduleIDs) do
-        if id == moduleID then return true end
-    end
-    return false
+local function Clamp(v)
+ v=tonumber(v)
+ if not v or v~=v or v==math.huge or v==-math.huge then return nil end
+ return math.max(manager.minScale,math.min(manager.maxScale,v))
 end
-
 function manager:Initialize()
-    ArmoryPrototypeDB = ArmoryPrototypeDB or {}
-    local db = ArmoryPrototypeDB
-    db.scales = db.scales or {}
-    local scales = db.scales
-    -- Only add missing defaults. Never overwrite an explicit user preference.
-    if scales.global == nil then scales.global = self.defaultScale end
-    scales.modules = scales.modules or {}
-    for _, moduleID in ipairs(self.moduleIDs) do
-        if scales.modules[moduleID] == nil then
-            scales.modules[moduleID] = self.defaultScale
-        end
-    end
-    return scales
+ ArmoryPrototypeDB=ArmoryPrototypeDB or {}
+ local db=ArmoryPrototypeDB
+ db.scales=db.scales or {}
+ local s=db.scales
+ if s.global==nil then s.global=1 end
+ s.modules=s.modules or {}
+ for _,id in ipairs(self.moduleIDs) do
+  if s.modules[id]==nil then s.modules[id]=1 end
+ end
+ return s
 end
-
 function manager:GetGlobalScale()
-    return ClampScale(self:Initialize().global) or self.defaultScale
+ return Clamp(self:Initialize().global) or 1
 end
-
-function manager:GetModuleScale(moduleID)
-    if not KnownModule(moduleID) then return nil end
-    return ClampScale(self:Initialize().modules[moduleID]) or self.defaultScale
+function manager:GetModuleScale(id)
+ if not Known(id) then return nil end
+ return Clamp(self:Initialize().modules[id]) or 1
 end
-
-function manager:GetEffectiveScale(moduleID)
-    local moduleScale = self:GetModuleScale(moduleID)
-    if not moduleScale then return nil end
-    -- The effective result may be 0.25-2.25. Do not clamp the product.
-    return self:GetGlobalScale() * moduleScale
+function manager:GetEffectiveScale(id)
+ local m=self:GetModuleScale(id)
+ return m and self:GetGlobalScale()*m or nil
 end
-
-function manager:SetGlobalScale(value)
-    value = ClampScale(value)
-    if not value then return false, 'Invalid scale.' end
-    self:Initialize().global = value
-    return true
-end
-
-function manager:SetModuleScale(moduleID, value)
-    if not KnownModule(moduleID) then return false, 'Unknown module.' end
-    value = ClampScale(value)
-    if not value then return false, 'Invalid scale.' end
-    self:Initialize().modules[moduleID] = value
-    return true
-end
-
-function manager:ResetGlobalScale()
-    return self:SetGlobalScale(self.defaultScale)
-end
-
-function manager:ResetModuleScale(moduleID)
-    return self:SetModuleScale(moduleID, self.defaultScale)
-end
-
 function manager:GetModuleIDs()
-    local result = {}
-    for i, id in ipairs(self.moduleIDs) do result[i] = id end
-    return result
+ local t={}
+ for i,id in ipairs(self.moduleIDs) do t[i]=id end
+ return t
 end
-
--- Preview changes are kept in memory, not SavedVariables.
+function manager:SetGlobalScale(value)
+ value=Clamp(value)
+ if not value then return false end
+ self:Initialize().global=value
+ self:RefreshFrames(false)
+ return true
+end
+function manager:SetModuleScale(id,value)
+ if not Known(id) then return false end
+ value=Clamp(value)
+ if not value then return false end
+ self:Initialize().modules[id]=value
+ self:RefreshFrames(false)
+ return true
+end
+function manager:ResetGlobalScale() return self:SetGlobalScale(1) end
+function manager:ResetModuleScale(id) return self:SetModuleScale(id,1) end
 function manager:BeginPreview()
-    local saved = self:Initialize()
-    local pending = {global = self:GetGlobalScale(), modules = {}}
-    for _, id in ipairs(self.moduleIDs) do
-        pending.modules[id] = ClampScale(saved.modules[id]) or self.defaultScale
-    end
-    self.pending = pending
-    return pending
+ local p={global=self:GetGlobalScale(),modules={}}
+ for _,id in ipairs(self.moduleIDs) do p.modules[id]=self:GetModuleScale(id) end
+ self.pending=p
+ return p
 end
-
-function manager:GetPending()
-    return self.pending or self:BeginPreview()
+function manager:GetPending() return self.pending or self:BeginPreview() end
+function manager:GetPreviewEffectiveScale(id)
+ if not Known(id) then return nil end
+ local p=self:GetPending()
+ return p.global*p.modules[id]
 end
-
-function manager:SetPreviewGlobal(value)
-    value = ClampScale(value)
-    if not value then return false end
-    self:GetPending().global = value
-    return true
+function manager:SetPreviewGlobal(v)
+ v=Clamp(v)
+ if not v then return false end
+ self:GetPending().global=v
+ self:RefreshFrames(true)
+ return true
 end
-
-function manager:SetPreviewModule(moduleID, value)
-    if not KnownModule(moduleID) then return false end
-    value = ClampScale(value)
-    if not value then return false end
-    self:GetPending().modules[moduleID] = value
-    return true
+function manager:SetPreviewModule(id,v)
+ if not Known(id) then return false end
+ v=Clamp(v)
+ if not v then return false end
+ self:GetPending().modules[id]=v
+ self:RefreshFrames(true)
+ return true
 end
-
-function manager:GetPreviewEffectiveScale(moduleID)
-    if not KnownModule(moduleID) then return nil end
-    local p = self:GetPending()
-    return p.global * p.modules[moduleID]
-end
-
 function manager:HasPendingChanges()
-    if not self.pending then return false end
-    if self.pending.global ~= self:GetGlobalScale() then return true end
-    for _, id in ipairs(self.moduleIDs) do
-        if self.pending.modules[id] ~= self:GetModuleScale(id) then
-            return true
-        end
-    end
-    return false
+ if not self.pending then return false end
+ if self.pending.global~=self:GetGlobalScale() then return true end
+ for _,id in ipairs(self.moduleIDs) do
+  if self.pending.modules[id]~=self:GetModuleScale(id) then return true end
+ end
+ return false
 end
-
+function manager:RegisterFrame(id,frame)
+ if not Known(id) or not frame or type(frame.SetScale)~='function' then return false end
+ self.frames[id]=frame
+ self:ApplyFrame(id,self.pending~=nil)
+ return true
+end
+function manager:ApplyFrame(id,preview)
+ local frame=self.frames[id]
+ if not frame then return end
+ if type(InCombatLockdown)=='function' and InCombatLockdown() then
+  self.needsCombatRefresh=true
+  return
+ end
+ local scale=preview and self:GetPreviewEffectiveScale(id) or self:GetEffectiveScale(id)
+ if scale then frame:SetScale(scale) end
+end
+function manager:RefreshFrames(preview)
+ for id in pairs(self.frames) do self:ApplyFrame(id,preview) end
+end
 function manager:DiscardPreview()
-    self.pending = nil
+ self.pending=nil
+ self:RefreshFrames(false)
 end
-
 function manager:ResetPreview()
-    return self:BeginPreview()
+ local p=self:BeginPreview()
+ self:RefreshFrames(true)
+ return p
 end
-
 function manager:ApplyPending()
-    if not self.pending then return false end
-    local saved = self:Initialize()
-    saved.global = self.pending.global
-    for _, id in ipairs(self.moduleIDs) do
-        saved.modules[id] = self.pending.modules[id]
-    end
-    self.pending = nil
-    -- No live frame changes until Stage 2 registers safe frame callbacks.
-    return true
+ if not self.pending then return false end
+ local s=self:Initialize()
+ s.global=self.pending.global
+ for _,id in ipairs(self.moduleIDs) do s.modules[id]=self.pending.modules[id] end
+ self.pending=nil
+ self:RefreshFrames(false)
+ return true
+end
+-- Reset Page: reset and SAVE immediately. Cancel must not undo it.
+function manager:ResetAllToDefaults()
+ local s=self:Initialize()
+ s.global=1
+ for _,id in ipairs(self.moduleIDs) do s.modules[id]=1 end
+ self:BeginPreview()
+ self:RefreshFrames(false)
+ return true
+end
+-- Defer protected frame updates until combat ends, without polling.
+local eventFrame=CreateFrame and CreateFrame('Frame')
+if eventFrame then
+ eventFrame:RegisterEvent('PLAYER_REGEN_ENABLED')
+ eventFrame:SetScript('OnEvent',function()
+  if manager.needsCombatRefresh then
+   manager.needsCombatRefresh=nil
+   manager:RefreshFrames(manager.pending~=nil)
+  end
+ end)
 end
