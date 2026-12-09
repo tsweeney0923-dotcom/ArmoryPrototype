@@ -7,6 +7,23 @@ local addonName, ns = ...
 
 local lastPerformanceLog = 0
 local PERFORMANCE_LOG_INTERVAL = 5
+-- Midnight can return restricted values from game APIs.
+-- Check before arithmetic, comparisons, concatenation or formatting.
+local function SafeNumber(v)
+  if type(issecretvalue) == 'function' and issecretvalue(v) then return nil end
+  if type(v) ~= 'number' or v ~= v then return nil end
+  return v
+end
+local function SafeText(v)
+  if type(issecretvalue) == 'function' and issecretvalue(v) then return nil end
+  if type(v) == 'string' then return v end
+  return nil
+end
+local function SafeValue(v)
+  if type(issecretvalue) == 'function' and issecretvalue(v) then return nil end
+  return v
+end
+
 
 -- ============================================================================
 -- 6. UI REFRESH LOGIC
@@ -24,16 +41,18 @@ local profilerStart = ns.ModuleProfiler
 -- MODULE PROFILER: Header
 local headerStart = ns.ModuleProfiler and ns.ModuleProfiler:Start()
 -- Header: Name, Level, Race, Class, Spec, and Average Equipped iLvl
-local name = UnitName('player') or 'Unknown'
+local name = SafeText(UnitName('player')) or 'Unknown'
 local _, class = UnitClass('player')
+class = SafeText(class)
 local _, race = UnitRace('player')
-local level = UnitLevel('player') or '?'
-local specIndex = GetSpecialization()
-local specName = specIndex and select(2, GetSpecializationInfo(specIndex)) or 'No specialization'
+race = SafeText(race)
+local level = SafeNumber(UnitLevel('player')) or '?'
+local specIndex = SafeNumber(GetSpecialization())
+local specName = specIndex and SafeText(select(2, GetSpecializationInfo(specIndex))) or 'No specialization'
 ns.panel.title:SetText(name)
 ns.panel.subtitle:SetText(('Level %s  |  %s  |  %s  |  %s'):format(tostring(level), race or '', class or '', specName or ''))
-local ilvl = type(GetAverageItemLevel) == 'function' and select(2, GetAverageItemLevel()) or 0
-ns.panel.ilvl:SetText(('Equipped iLvl: %.1f'):format(tonumber(ilvl) or 0))
+local ilvl = type(GetAverageItemLevel) == 'function' and SafeNumber(select(2, GetAverageItemLevel())) or nil
+ns.panel.ilvl:SetText(ilvl and ('Equipped iLvl: %.1f'):format(ilvl) or 'Equipped iLvl: Unavailable')
 if ns.model and ns.model.SetUnit then ns.model:SetUnit('player') end
 if ns.ModuleProfiler then
     ns.ModuleProfiler:Stop('Character.Header', headerStart)
@@ -43,13 +62,14 @@ end
 local equipmentStart = ns.ModuleProfiler and ns.ModuleProfiler:Start()
 local missingEnchants = 0
 local emptySockets = 0
+local socketDataUnverified = false
 for _, entry in ipairs(ns.panel.equipment) do
-local texture = GetInventoryItemTexture('player', entry.slot)
+local texture = SafeValue(GetInventoryItemTexture('player', entry.slot))
 entry.icon:SetTexture(texture or 'Interface\\Icons\\INV_Misc_QuestionMark')
 entry.icon:SetDesaturated(not texture)
-local link = GetInventoryItemLink('player', entry.slot)
+local link = SafeText(GetInventoryItemLink('player', entry.slot))
 -- Enchant check
-local enchant = link and ns.GetSlotEnchant(entry.slot)
+local enchant = link and SafeText(ns.GetSlotEnchant(entry.slot))
 local enchantLine = ''
 if enchant then
 enchantLine = '\n|cff1eff00' .. enchant .. '|r'
@@ -61,14 +81,16 @@ end
 local gems, slotEmpty = nil, 0
 if link then
 gems, slotEmpty = ns.GetSlotGems(entry.slot, link)
-emptySockets = emptySockets + slotEmpty
+gems = SafeText(gems)
+if SafeNumber(slotEmpty) == nil then socketDataUnverified = true end
+emptySockets = emptySockets + (SafeNumber(slotEmpty) or 0)
 end
 -- Per-slot iLvl (color-coded vs equipped average) + upgrade track (excluding Shirt & Tabard)
 local ilvlTag = ''
 if link and entry.slot ~= 4 and entry.slot ~= 19 and type(C_Item) == 'table' and type(C_Item.GetDetailedItemLevelInfo) == 'function' then
-local effectiveILvl = C_Item.GetDetailedItemLevelInfo(link)
+local effectiveILvl = SafeNumber(C_Item.GetDetailedItemLevelInfo(link))
 if effectiveILvl and effectiveILvl > 0 then
-local avg = tonumber(ilvl) or effectiveILvl
+local avg = ilvl or effectiveILvl
 local diff = effectiveILvl - avg
 local colorCode = '|cffffd100' -- Gold: within 4 ilvls of average
 if diff >= 5 then
@@ -76,7 +98,7 @@ colorCode = '|cff1eff00'     -- Green: 5+ ilvls above average
 elseif diff <= -5 then
 colorCode = '|cffff4040'     -- Red: 5+ ilvls below average
 end
-local track = ns.GetSlotUpgradeTrack(entry.slot)
+local track = SafeText(ns.GetSlotUpgradeTrack(entry.slot))
 local trackSuffix = track and (' - ' .. track) or ''
 ilvlTag = '  ' .. colorCode .. '(' .. effectiveILvl .. trackSuffix .. ')|r'
 end
@@ -92,11 +114,13 @@ local auditStart = ns.ModuleProfiler and ns.ModuleProfiler:Start()
 -- Gear Audit Summary
 if ns.panel.auditText then
 local enchantStatus = missingEnchants == 0
-and '|cff1eff00Enchants: All Good|r'
+and '|cff1eff00Enchants: No missing enchants confirmed|r'
 or ('|cffff4040Missing Enchants: ' .. missingEnchants .. '|r')
-local socketStatus = emptySockets == 0
-and '|cff1eff00Sockets: All Filled|r'
-or ('|cffff4040Empty Sockets: ' .. emptySockets .. '|r')
+local socketStatus = socketDataUnverified
+and '|cffffd100Sockets: Unable to Verify|r'
+or (emptySockets == 0
+  and '|cff1eff00Sockets: No confirmed empty sockets|r'
+  or ('|cffff4040Empty Sockets: ' .. emptySockets .. '|r'))
 ns.panel.auditText:SetText(enchantStatus .. '\n\n' .. socketStatus)
 end
 if ns.ModuleProfiler then
@@ -106,10 +130,10 @@ end
 local attributesStart = ns.ModuleProfiler and ns.ModuleProfiler:Start()
 -- Primary Attributes & True Stat Values
 if ns.panel.attrText then
-ns.panel.attrText:SetText(ns.GetAttributesText())
+ns.panel.attrText:SetText(SafeText(ns.GetAttributesText()) or 'Attributes temporarily unavailable')
 end
 if ns.panel.tsvText then
-ns.panel.tsvText:SetText(ns.GetTrueStatsText())
+ns.panel.tsvText:SetText(SafeText(ns.GetTrueStatsText()) or 'True Stat Values temporarily unavailable')
 end
 if ns.ModuleProfiler then
     ns.ModuleProfiler:Stop('Character.Attributes', attributesStart)
@@ -117,7 +141,7 @@ end
 -- MODULE PROFILER: Stats
 local statsStart = ns.ModuleProfiler and ns.ModuleProfiler:Start()
 -- Secondary Stats (sorted by custom/spec priority or Blizzard default order)
-local stats = ns.GetStats()
+local stats = ns.GetStats() or {}
 -- ============================================================
 -- STAT PRIORITY MODE
 -- Recommended uses specialization presets.
@@ -136,8 +160,9 @@ local order = priorityMode == 'custom'
 for i, row in ipairs(ns.rows) do
     local key = order[i] or ns.statNames[i]
 
-    local value = stats[key]
+    local value = SafeNumber(stats[key])
     local data = ns.GetStatBarData and ns.GetStatBarData(key, value)
+    if data and (SafeNumber(data.rating) == nil or SafeNumber(data.progress) == nil) then data = nil end
     local setting = ArmoryPrototypeDB and ArmoryPrototypeDB.statBars or {}
     local style = setting.style or 'bars'
     local pctText = (type(value) == 'number') and ('%.1f%%'):format(value) or '--'
