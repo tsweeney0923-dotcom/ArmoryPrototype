@@ -1006,20 +1006,25 @@ elseif category == 'Minimap' then
   else
     local settings = mm:GetSettings()
     if subpage == 'Button Drawer' then
-      info:SetText('Configure the optional addon-button drawer. Collection is Coming Soon.')
+      info:SetText('Configure the optional addon-button drawer. Compatible buttons are collected when enabled.')
       local enabled = settings.drawerEnabled ~= false
       AddButton('Button Drawer: ' .. (enabled and 'ON' or 'OFF'), 248, -190, 280, function()
         mm:SetDrawerEnabled(not enabled)
+        if ns.ButtonDrawer then ns.ButtonDrawer:Refresh() end
         Render('Minimap', 'Button Drawer')
       end)
       local collect = settings.drawerAutoCollect ~= false
       AddButton('Auto Collect: ' .. (collect and 'ON' or 'OFF'), 248, -235, 280, function()
         settings.drawerAutoCollect = not collect
+        if ns.ButtonDrawer then ns.ButtonDrawer:Refresh() end
         Render('Minimap', 'Button Drawer')
       end)
-      AddButton('Collection: Coming Soon', 248, -290, 280, function() end):SetDisabledState(true)
+      AddButton('Refresh Compatible Buttons', 248, -290, 280, function()
+          if ns.ButtonDrawer then ns.ButtonDrawer:Refresh() end
+          Render('Minimap', 'Button Drawer')
+        end)
       local note = RegisterWidget(Label(frame,
-        'No third-party addon buttons are moved yet. Their existing positions are preserved.',
+        'Only compatible unprotected buttons are collected. Disabling restores original positions.',
         11, .80, .76, .69))
       note:SetPoint('TOPLEFT', 248, -342)
     else
