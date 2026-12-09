@@ -23,6 +23,7 @@ Debug\ModuleProfiler.lua
 Debug\BugCatcher.lua
 Debug\DebugLog.lua
 Modules\Minimap\Minimap.lua
+Modules\Minimap\ButtonDrawer.lua
 UI\MinimapButton.lua
 UI\GameMenuButton.lua
 Core\Events.lua
