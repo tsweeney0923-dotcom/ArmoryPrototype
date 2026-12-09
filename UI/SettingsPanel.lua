@@ -518,7 +518,72 @@ frame.accentPreview:ClearAllPoints()
 frame.accentPreview:SetPoint('TOPLEFT', frame, 'TOPLEFT', 248, -186)
 frame.accentPreview:Show()
 accentText:Show()
-if category == 'Stat Priority' then
+if category == 'Character Sheet' and subpage == 'Statistics' then
+  previewTitle:SetText('STAT DISPLAY')
+  frame.accentPreview:Hide()
+  accentText:Hide()
+  ArmoryPrototypeDB = ArmoryPrototypeDB or {}
+  ArmoryPrototypeDB.statBars = ArmoryPrototypeDB.statBars or {}
+  local cfg = ArmoryPrototypeDB.statBars
+  info:SetText('Configure secondary stat bars. Changes save immediately.')
+  local function Toggle(key, label, default, y)
+    local enabled = cfg[key]
+    if enabled == nil then enabled = default end
+    AddButton(label .. ': ' .. (enabled and 'ON' or 'OFF'), 248, y, 285, function()
+      cfg[key] = not enabled
+      if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+      Render('Character Sheet', 'Statistics')
+    end)
+  end
+  AddButton('Display: ' .. (cfg.style == 'numbers' and 'Numbers Only' or 'Bars'),248,-200,285,function()
+    cfg.style = cfg.style == 'numbers' and 'bars' or 'numbers'
+    if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+    Render('Character Sheet','Statistics')
+  end)
+  local modes = {class='Class Color',theme='Theme Color',proximity='DR Proximity',custom='Custom Color'}
+  AddButton('Bar Color: ' .. (modes[cfg.colorMode or 'class']),248,-243,285,function(owner)
+    if MenuUtil and MenuUtil.CreateContextMenu then
+      MenuUtil.CreateContextMenu(owner,function(_,root)
+        for _,id in ipairs({'class','theme','proximity','custom'}) do
+          root:CreateButton(modes[id],function()
+            cfg.colorMode=id
+            if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+            Render('Character Sheet','Statistics')
+          end)
+        end
+      end)
+    else
+      local ids={'class','theme','proximity','custom'}
+      for i,id in ipairs(ids) do
+        if id==(cfg.colorMode or 'class') then cfg.colorMode=ids[i%#ids+1] break end
+      end
+      if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+      Render('Character Sheet','Statistics')
+    end
+  end)
+  AddButton('Choose Bar Color',248,-286,285,function()
+    if not ColorPickerFrame or not ColorPickerFrame.SetupColorPickerAndShow then return end
+    local c=cfg.customColor or {.4,.7,1}
+    ColorPickerFrame:SetupColorPickerAndShow({r=c[1],g=c[2],b=c[3],hasOpacity=false,
+      swatchFunc=function()
+        local r,g,b=ColorPickerFrame:GetColorRGB()
+        cfg.customColor={r,g,b};cfg.colorMode='custom'
+        if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+      end,
+      cancelFunc=function() cfg.customColor={c[1],c[2],c[3]}
+        if ns.panel and ns.panel:IsShown() then ns.Refresh() end end})
+  end)
+  Toggle('showRating','Show Rating Values',true,-329)
+  Toggle('showMarkers','Show DR Markers',true,-372)
+  Toggle('tooltips','Detailed Tooltips',true,-415)
+  AddButton('Reset Stat Bar Settings',248,-475,285,function()
+    ArmoryPrototypeDB.statBars = nil
+    if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+    Render('Character Sheet','Statistics')
+  end)
+  local note = RegisterWidget(Label(frame,'DR proximity is estimated from Blizzard rating bonus; not a verified raw rating conversion.',11,.8,.75,.65))
+  note:SetPoint('TOPLEFT',248,-530)
+elseif category == 'Stat Priority' then
 pageTitle:SetText('Stat Priority')
 RenderStatPriority(subpage, Render)
 elseif category == 'Appearance' then
