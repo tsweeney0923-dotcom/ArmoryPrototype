@@ -1046,13 +1046,16 @@ elseif category == 'Minimap' then
       local followTheme = settings.followTheme ~= false
       AddButton('Follow Active Theme: ' .. (followTheme and 'ON' or 'OFF'),
         248, -325, 280, function()
-          settings.followTheme = not followTheme
+          mm:SetFollowTheme(not followTheme)
           Render('Minimap', 'General')
         end)
-      AddButton('Shape: Circle (other shapes coming later)', 248, -370, 350,
-        function() end):SetDisabledState(true)
+      AddButton('Shape: ' .. mm:GetShape() .. ' (Circle / Square)', 248, -370, 350,
+        function()
+          mm:SetShape(mm:GetShape() == 'Circle' and 'Square' or 'Circle')
+          Render('Minimap', 'General')
+        end)
       local note = RegisterWidget(Label(frame,
-        'Scale uses General / Scaling. Theme-aware minimap artwork is not implemented yet.',
+        'Scale uses General / Scaling. City borders follow the applied theme.',
         11, .80, .76, .69))
       note:SetPoint('TOPLEFT', 248, -425)
     end
