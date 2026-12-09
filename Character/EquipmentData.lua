@@ -1,88 +1,162 @@
--- Extracted from original working source.
+-- ============================================================================
+-- ARMORY PROTOTYPE: EQUIPMENT TOOLTIP SCANNERS
+-- Enchantments, gems, sockets and upgrade tracks.
+-- Preserves existing public functions and return values.
+-- ============================================================================
 local addonName, ns = ...
 
--- ============================================================================
--- 5. EQUIPMENT TOOLTIP SCANNERS (ENCHANTS, GEMS, UPGRADE TRACKS)
--- ============================================================================
+local function IsSecret(value)
+    return type(issecretvalue) == 'function' and issecretvalue(value)
+end
 
--- Reads permanent enchant text from an equipped item's tooltip
-function ns.GetSlotEnchant(slot)
-  if type(C_TooltipInfo) ~= 'table' or type(C_TooltipInfo.GetInventoryItem) ~= 'function' then
-    return nil
-  end
-  local data = C_TooltipInfo.GetInventoryItem('player', slot)
-  if not data or not data.lines then return nil end
+local function SafeText(value)
+    if IsSecret(value) or type(value) ~= 'string' then return nil end
+    return value
+end
 
-  local enchantType = Enum.TooltipDataLineType and Enum.TooltipDataLineType.ItemEnchantmentPermanent or 15
-  for _, line in ipairs(data.lines) do
-    if line.type == enchantType and line.leftText then
-      -- Strip Blizzard's "Enchanted: " prefix so the text stays compact
-      return line.leftText:gsub('^Enchanted:%s*', '')
+local function GetTooltipLines(slot)
+    if type(C_TooltipInfo) ~= 'table' or
+       type(C_TooltipInfo.GetInventoryItem) ~= 'function' then
+        return nil
     end
-  end
-  return nil
+    if IsSecret(slot) then return nil end
+    local data = C_TooltipInfo.GetInventoryItem('player', slot)
+    if not data or IsSecret(data) then return nil end
+    local lines = data.lines
+    if IsSecret(lines) or type(lines) ~= 'table' then return nil end
+    return lines
 end
 
--- Checks whether an equipped slot can hold an enchant (verifying Off Hand is a weapon)
+local function GetLineType(name)
+    if type(Enum) ~= 'table' or
+       type(Enum.TooltipDataLineType) ~= 'table' then
+        return nil
+    end
+    local value = Enum.TooltipDataLineType[name]
+    if IsSecret(value) or type(value) ~= 'number' then return nil end
+    return value
+end
+
+function ns.GetSlotEnchant(slot)
+    local enchantType = GetLineType('ItemEnchantmentPermanent')
+    local lines = GetTooltipLines(slot)
+    if not enchantType or not lines then return nil end
+    for _, line in ipairs(lines) do
+        if not IsSecret(line) and not IsSecret(line.type) and
+           line.type == enchantType then
+            local text = SafeText(line.leftText)
+            if text then
+                return (text:gsub('^Enchanted:%s*', ''))
+            end
+        end
+    end
+    return nil
+end
+
 function ns.CanSlotBeEnchanted(slot, link)
-  if not link or not ns.enchantableSlots[slot] then return false end
-  if slot == 17 and type(C_Item) == 'table' and type(C_Item.GetItemInfoInstant) == 'function' then
-    local _, _, _, _, _, classID = C_Item.GetItemInfoInstant(link)
-    return classID == Enum.ItemClass.Weapon
-  end
-  return true
+    if IsSecret(slot) or IsSecret(link) then return false end
+    if not link or not ns.enchantableSlots or
+       not ns.enchantableSlots[slot] then return false end
+    if slot == 17 then
+        if type(C_Item) ~= 'table' or
+           type(C_Item.GetItemInfoInstant) ~= 'function' or
+           type(Enum) ~= 'table' or type(Enum.ItemClass) ~= 'table' then
+            return false
+        end
+        local _, _, _, _, _, classID = C_Item.GetItemInfoInstant(link)
+        if IsSecret(classID) then return false end
+        return classID == Enum.ItemClass.Weapon
+    end
+    return true
 end
 
--- Scans gem sockets on an equipped item; returns formatted gem string and empty socket count
+-- When socket data cannot be confirmed, avoid reporting a false empty socket.
+-- Returns formatted text (or nil) and the number of confirmed empty sockets.
 function ns.GetSlotGems(slot, link)
-  if not link or type(C_TooltipInfo) ~= 'table' or type(C_TooltipInfo.GetInventoryItem) ~= 'function' then
-    return nil, 0
-  end
-  local data = C_TooltipInfo.GetInventoryItem('player', slot)
-  if not data or not data.lines then return nil, 0 end
+    if not link or IsSecret(link) then return nil, 0 end
+    local socketType = GetLineType('GemSocket')
+    local lines = GetTooltipLines(slot)
+    if not socketType or not lines then return nil, 0 end
 
-  local socketType = Enum.TooltipDataLineType and Enum.TooltipDataLineType.GemSocket or 3
-  local parts = {}
-  local socketIndex = 0
-local emptyCount = 0
-for _, line in ipairs(data.lines) do
-if line.type == socketType then
-socketIndex = socketIndex + 1
-local gemName = C_Item and C_Item.GetItemGem and C_Item.GetItemGem(link, socketIndex)
-local gemID = C_Item and C_Item.GetItemGemID and C_Item.GetItemGemID(link, socketIndex)
-local icon = gemID and C_Item.GetItemIconByID and C_Item.GetItemIconByID(gemID)
-if gemName or icon then
-local iconTag = icon and ('|T' .. icon .. ':12:12:0:0|t ') or ''
-parts[#parts + 1] = iconTag .. '|cff66ccff' .. (gemName or 'Gemmed') .. '|r'
-else
-emptyCount = emptyCount + 1
-parts[#parts + 1] = '|cffff4040Empty Socket|r'
+    local parts, socketIndex, emptyCount = {}, 0, 0
+    for _, line in ipairs(lines) do
+        if not IsSecret(line) and not IsSecret(line.type) and
+           line.type == socketType then
+            socketIndex = socketIndex + 1
+            local gemName, gemID, icon
+            if type(C_Item) == 'table' then
+                if type(C_Item.GetItemGem) == 'function' then
+                    gemName = C_Item.GetItemGem(link, socketIndex)
+                end
+                if type(C_Item.GetItemGemID) == 'function' then
+                    gemID = C_Item.GetItemGemID(link, socketIndex)
+                end
+                if not IsSecret(gemID) and type(gemID) == 'number' and
+                   type(C_Item.GetItemIconByID) == 'function' then
+                    icon = C_Item.GetItemIconByID(gemID)
+                end
+            end
+            if IsSecret(gemName) then gemName = nil end
+            if IsSecret(gemID) then gemID = nil end
+            if IsSecret(icon) then icon = nil end
+
+            if type(gemName) == 'string' or type(gemID) == 'number' then
+                local iconTag = type(icon) == 'number' and
+                    ('|T' .. icon .. ':12:12:0:0|t ') or ''
+                parts[#parts + 1] = iconTag .. '|cff66ccff' ..
+                    (type(gemName) == 'string' and gemName or 'Gemmed') .. '|r'
+            elseif type(C_Item) == 'table' and
+                   type(C_Item.GetItemGem) == 'function' and
+                   type(C_Item.GetItemGemID) == 'function' then
+                -- Count only when the tooltip explicitly labels an empty socket.
+                -- Otherwise nil gem APIs may mean item data is unavailable.
+                local text = SafeText(line.leftText)
+                local explicitlyEmpty = false
+                if text then
+                    for _, label in pairs({
+                        prismatic = _G.EMPTY_SOCKET_PRISMATIC, red = _G.EMPTY_SOCKET_RED,
+                        blue = _G.EMPTY_SOCKET_BLUE, yellow = _G.EMPTY_SOCKET_YELLOW,
+                        meta = _G.EMPTY_SOCKET_META, cogwheel = _G.EMPTY_SOCKET_COGWHEEL
+                    }) do
+                        if type(label) == 'string' and text:find(label, 1, true) then
+                            explicitlyEmpty = true
+                            break
+                        end
+                    end
+                end
+                if explicitlyEmpty then
+                    emptyCount = emptyCount + 1
+                    parts[#parts + 1] = '|cffff4040Empty Socket|r'
+                else
+                    parts[#parts + 1] = '|cffaaaaaaSocket (gem unconfirmed)|r'
+                end
+            else
+                parts[#parts + 1] = '|cffaaaaaaSocket data unavailable|r'
+            end
+        end
+    end
+    return (#parts > 0 and table.concat(parts, '  ') or nil), emptyCount
 end
-end
-end
-return (#parts > 0 and table.concat(parts, '  ') or nil), emptyCount
-end
--- Reads the item's upgrade track name (e.g., "Hero", "Myth", "Champion") without rank numbers
+
 function ns.GetSlotUpgradeTrack(slot)
-if type(C_TooltipInfo) ~= 'table' or type(C_TooltipInfo.GetInventoryItem) ~= 'function' then
-return nil
+    local upgradeType = GetLineType('ItemUpgradeLevel')
+    local lines = GetTooltipLines(slot)
+    if not upgradeType or not lines then return nil end
+    for _, line in ipairs(lines) do
+        if not IsSecret(line) and not IsSecret(line.type) and
+           line.type == upgradeType then
+            local text = SafeText(line.leftText)
+            if text then
+                local track = text:gsub('^.-:%s*', '')
+                                  :gsub('%s*%d+/%d+$', '')
+                if track ~= '' then return track end
+            end
+        end
+    end
+    return nil
 end
-local data = C_TooltipInfo.GetInventoryItem('player', slot)
-if not data or not data.lines then return nil end
-local upgradeType = Enum.TooltipDataLineType and Enum.TooltipDataLineType.ItemUpgradeLevel or 26
-for _, line in ipairs(data.lines) do
-if line.type == upgradeType and line.leftText then
--- Strips "Upgrade Level: " prefix and trailing " 6/6" fraction
-local track = line.leftText:gsub('^.-:%s*', ''):gsub('%s*%d+/%d+$', '')
-if track ~= '' then
-return track
-end
-end
-end
-return nil
-end
--- Performance tracking variables for Refresh() execution timing
-ns.lastRefreshMs = 0
-ns.maxRefreshMs = 0
-ns.refreshCount = 0
 
+-- Existing refresh performance counters.
+ns.lastRefreshMs = ns.lastRefreshMs or 0
+ns.maxRefreshMs = ns.maxRefreshMs or 0
+ns.refreshCount = ns.refreshCount or 0
