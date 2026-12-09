@@ -311,3 +311,67 @@ function manager:Refresh()
     end
 
 end
+-- ============================================================
+-- PENDING APPEARANCE: changes remain in memory until Apply.
+-- ============================================================
+local function CopyColor(color)
+    color = color or {0.85, 0.67, 0.32}
+    return {color[1], color[2], color[3]}
+end
+function manager:BeginPreview()
+    self.pending = {
+        theme = ns.GetSetting('theme') or 'modernarmory',
+        accentMode = ns.GetSetting('accentMode') or 'class',
+        customColor = CopyColor(ns.GetSetting('customColor')),
+        factionEmblem = ns.GetSetting('factionEmblem') ~= false
+    }
+    return self.pending
+end
+function manager:GetPending()
+    return self.pending or self:BeginPreview()
+end
+function manager:DiscardPreview()
+    self.pending = nil
+end
+function manager:ResetPreview()
+    return self:BeginPreview()
+end
+function manager:HasPendingChanges()
+    if not self.pending then return false end
+    local p = self.pending
+    local c = ns.GetSetting('customColor') or {0.85, 0.67, 0.32}
+    return p.theme ~= ns.GetSetting('theme')
+        or p.accentMode ~= ns.GetSetting('accentMode')
+        or p.factionEmblem ~= (ns.GetSetting('factionEmblem') ~= false)
+        or p.customColor[1] ~= c[1] or p.customColor[2] ~= c[2]
+        or p.customColor[3] ~= c[3]
+end
+function manager:ResolveThemeID(selected)
+    if selected == 'autofaction' then return self:GetFactionTheme() end
+    if selected == 'autorace' then return self:GetRaceTheme() end
+    if selected == 'Modern Armory' then return 'modernarmory' end
+    if self.themes[selected] then return selected end
+    return 'modernarmory'
+end
+function manager:GetTextureFor(component, selected)
+    if component ~= 'Settings' then return nil end
+    local id = self:ResolveThemeID(selected)
+    return self.textureRoot .. 'Settings\\' .. id .. '.png'
+end
+function manager:ApplyPending()
+    if not self.pending then return false end
+    local p = self.pending
+    if p.theme ~= 'autofaction' and p.theme ~= 'autorace'
+        and p.theme ~= 'Modern Armory' and not self.themes[p.theme] then
+        return false
+    end
+    -- Write settings as a batch, then refresh the UI once.
+    local cfg = ns.InitSettings()
+    cfg.theme = p.theme
+    cfg.accentMode = p.accentMode
+    cfg.customColor = CopyColor(p.customColor)
+    cfg.factionEmblem = p.factionEmblem
+    self.pending = nil
+    self:Refresh()
+    return true
+end
