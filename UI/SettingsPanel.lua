@@ -2,7 +2,7 @@
 local addonName, ns = ...
 
 local nav = {
-  {'General',{'Window Behavior','Navigation','Modules','Profiles'}},
+  {'General',{'Window Behavior','Navigation','Scaling','Modules','Profiles'}},
   {'Appearance',{'Themes','Colors','Textures','Character Model'}},
   {'Character Sheet',{'Equipment','Statistics','Gear Audit'}},
   {'Stat Priority',{'Recommended','Custom Priority'}},
@@ -616,6 +616,82 @@ else
   pendingNotice:SetText(manager:HasPendingChanges() and 'Unsaved appearance changes' or 'No pending appearance changes')
   pendingNotice:Show()
 end
+elseif category == 'General' and subpage == 'Scaling' then
+-- ============================================================
+-- UNIVERSAL SCALING: STAGE 1 PREVIEW / APPLY
+-- Only saves preferences. Frame scaling is connected in Stage 2.
+-- ============================================================
+frame.accentPreview:Hide()
+accentText:Hide()
+previewTitle:SetText('')
+local sm = ns.ScaleManager
+if not sm then
+  info:SetText('Scale Manager is not loaded. Check ArmoryPrototype.toc.')
+else
+  local pending = sm:GetPending()
+  info:SetText('Adjust scales, then Apply. No live UI frames are resized yet.')
+  local moduleIDs = sm:GetModuleIDs()
+  local totalPages = math.ceil(#moduleIDs / 5)
+  frame.scalePage = math.max(1, math.min(frame.scalePage or 1, totalPages))
+
+  local function ScaleRow(label, y, moduleID)
+    local current = moduleID and pending.modules[moduleID] or pending.global
+    local row = RegisterWidget(CreateCard(frame, 248, y, 688, 60))
+    local title = Label(row, label, 12, 0.93, 0.88, 0.77)
+    title:SetPoint('TOPLEFT', 12, -8)
+    local number = Label(row, ('%d%%'):format(math.floor(current * 100 + 0.5)),
+      12, 0.96, 0.79, 0.45)
+    number:SetPoint('TOPRIGHT', -15, -8)
+    local slider = CreateFrame('Slider', nil, row, 'OptionsSliderTemplate')
+    slider:SetPoint('TOPLEFT', 20, -33)
+    slider:SetSize(560, 16)
+    slider:SetMinMaxValues(50, 150)
+    slider:SetValueStep(1)
+    if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
+    slider:SetValue(math.floor(current * 100 + 0.5))
+    local lower = slider.Low or _G[slider:GetName() and (slider:GetName() .. 'Low') or '']
+    local upper = slider.High or _G[slider:GetName() and (slider:GetName() .. 'High') or '']
+    if lower then lower:SetText('50%') end
+    if upper then upper:SetText('150%') end
+    slider:SetScript('OnValueChanged', function(self, value)
+      local scale = math.floor(value + 0.5) / 100
+      if moduleID then sm:SetPreviewModule(moduleID, scale)
+      else sm:SetPreviewGlobal(scale) end
+      number:SetText(('%d%%'):format(math.floor(scale * 100 + 0.5)))
+      if frame.scaleNotice then
+        frame.scaleNotice:SetText(sm:HasPendingChanges()
+          and 'Unsaved scale changes' or 'No pending scale changes')
+      end
+      if applyFooter then applyFooter:SetDisabledState(not sm:HasPendingChanges()) end
+    end)
+    -- A native Slider is reused only for its current page lifetime.
+    return row
+  end
+
+  ScaleRow('Global UI Scale', -165, nil)
+  local start = (frame.scalePage - 1) * 5 + 1
+  for i = start, math.min(start + 4, #moduleIDs) do
+    local moduleID = moduleIDs[i]
+    ScaleRow(moduleID, -240 - (i - start) * 66, moduleID)
+  end
+  local prev = AddButton('Previous', 248, -577, 120, function()
+    frame.scalePage = math.max(1, frame.scalePage - 1)
+    Render('General', 'Scaling')
+  end)
+  prev:SetDisabledState(frame.scalePage == 1)
+  local nextBtn = AddButton('Next', 382, -577, 120, function()
+    frame.scalePage = math.min(totalPages, frame.scalePage + 1)
+    Render('General', 'Scaling')
+  end)
+  nextBtn:SetDisabledState(frame.scalePage == totalPages)
+  local pageLabel = RegisterWidget(Label(frame,
+    ('Page %d of %d'):format(frame.scalePage, totalPages), 11, 0.80, 0.77, 0.69))
+  pageLabel:SetPoint('TOPLEFT', 520, -585)
+  frame.scaleNotice = RegisterWidget(Label(frame,
+    sm:HasPendingChanges() and 'Unsaved scale changes' or 'No pending scale changes',
+    11, 0.96, 0.74, 0.47))
+  frame.scaleNotice:SetPoint('TOPLEFT', 690, -585)
+end
 elseif category == 'General' and subpage == 'Profiles' then
 -- ============================================================
 -- PROFILE MANAGER: STAGE 1
@@ -1042,8 +1118,10 @@ end
 end
 if category ~= 'Appearance' then ns.ApplyTheme() end
 if applyFooter then
-  applyFooter:SetDisabledState(category == 'Appearance' and ns.ThemeManager
+  applyFooter:SetDisabledState((category == 'Appearance' and ns.ThemeManager
     and not ns.ThemeManager:HasPendingChanges())
+    or (category == 'General' and subpage == 'Scaling' and ns.ScaleManager
+    and not ns.ScaleManager:HasPendingChanges()))
 end
 end
 -- ============================================================
@@ -1145,7 +1223,9 @@ footer:SetPoint('BOTTOMLEFT', 18, 18)
 local closeFooter = StyledButton(frame, 'Close', 95, 28, false, function() frame:Hide() end)
 closeFooter:SetPoint('BOTTOMRIGHT', -18, 12)
 applyFooter = StyledButton(frame, 'Apply', 95, 28, true, function()
-if activeCategory == 'Appearance' and ns.ThemeManager then
+if activeCategory == 'General' and activeSubpage == 'Scaling' and ns.ScaleManager then
+  ns.ScaleManager:ApplyPending()
+elseif activeCategory == 'Appearance' and ns.ThemeManager then
   if ns.ThemeManager:HasPendingChanges() then ns.ThemeManager:ApplyPending() end
 else
   ns.ApplyTheme()
@@ -1164,6 +1244,9 @@ ArmoryPrototypeDB.orders = ArmoryPrototypeDB.orders or {}
 ArmoryPrototypeDB.orders[specID] = ns.DefaultOrder()
 if ns.panel and ns.panel:IsShown() then ns.Refresh() end
 Render('Stat Priority', 'Recommended')
+elseif activeCategory == 'General' and activeSubpage == 'Scaling' and ns.ScaleManager then
+  ns.ScaleManager:ResetPreview()
+  Render('General', 'Scaling')
 elseif activeCategory == 'Appearance' then
 -- Reset the preview to the currently applied settings without writing SavedVariables.
 if ns.ThemeManager then ns.ThemeManager:ResetPreview() end
@@ -1173,9 +1256,11 @@ end)
 resetPageFooter:SetPoint('RIGHT', applyFooter, 'LEFT', -8, 0)
 frame:HookScript('OnHide', function()
   if frame.profileNameDialog then frame.profileNameDialog:Hide() end
+  if ns.ScaleManager then ns.ScaleManager:DiscardPreview() end
   if ns.ThemeManager then ns.ThemeManager:DiscardPreview() end
 end)
 frame:SetScript('OnShow', function()
+if ns.ScaleManager then ns.ScaleManager:BeginPreview() end
 if ns.ThemeManager then ns.ThemeManager:BeginPreview() end
 local cat = ns.GetSetting('settingsPage') or 'Stat Priority'
 local defaultSub = nil
