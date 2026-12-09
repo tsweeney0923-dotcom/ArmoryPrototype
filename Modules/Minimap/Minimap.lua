@@ -14,6 +14,7 @@ local function Settings()
     if s.locked == nil then s.locked = true end
     if s.drawerEnabled == nil then s.drawerEnabled = true end
     if s.drawerAutoCollect == nil then s.drawerAutoCollect = true end
+    if s.shape ~= 'Square' then s.shape = 'Circle' end
     return s
 end
 
@@ -30,6 +31,48 @@ local originalAnchor
 local handle
 local initialized = false
 local deferred = false
+local border
+local CIRCLE_MASK = 'Interface\\Minimap\\UI-Minimap-Background'
+local SQUARE_MASK = 'Interface\\ChatFrame\\ChatFrameBackground'
+-- The Blizzard circular mask is restored by the default minimap texture.
+-- Use a known stock minimap mask rather than the decorative frame image.
+local BLIZZARD_CIRCLE_MASK = 'Textures\\MinimapMask'
+local function ApplyAppearance()
+    if not Minimap then return end
+    if InCombat() then deferred = true return end
+    local s = Settings()
+    if type(Minimap.SetMaskTexture) == 'function' then
+        Minimap:SetMaskTexture(s.shape == 'Square' and SQUARE_MASK or BLIZZARD_CIRCLE_MASK)
+    end
+    if border then
+        local themeID = 'modernarmory'
+        if s.followTheme ~= false and ns.ThemeManager then
+            themeID = ns.ThemeManager:GetActiveThemeID()
+        end
+        local path = 'Interface\\AddOns\\ArmoryPrototype\\Textures\\Themes\\Minimap\\'
+            .. s.shape .. '\\' .. themeID .. '.png'
+        border:SetTexture(path)
+        border:Show()
+    end
+    if ns.UpdateMinimapButtonPosition then ns.UpdateMinimapButtonPosition() end
+end
+function module:GetShape()
+    return Settings().shape
+end
+function module:SetShape(shape)
+    if shape ~= 'Circle' and shape ~= 'Square' then return false end
+    Settings().shape = shape
+    ApplyAppearance()
+    return true
+end
+function module:RefreshAppearance()
+    ApplyAppearance()
+end
+function module:SetFollowTheme(enabled)
+    Settings().followTheme = enabled == true
+    ApplyAppearance()
+end
+
 
 local function SavePosition()
     if not Minimap or not UIParent then return end
@@ -116,7 +159,14 @@ function module:Initialize()
         if ns.UpdateMinimapButtonPosition then ns.UpdateMinimapButtonPosition() end
     end)
     handle:SetShown(not Settings().locked)
+    -- Reuse one decorative texture rather than recreating it on each theme change.
+    border = Minimap:CreateTexture(nil, 'OVERLAY', nil, 7)
+    border:SetPoint('CENTER', Minimap, 'CENTER', 0, 0)
+    border:SetSize(Minimap:GetWidth() * 1.12, Minimap:GetHeight() * 1.12)
     ApplyPosition()
+    ApplyAppearance()
+    -- Scale only the minimap itself; do not scale Blizzard's entire UIParent.
+    if ns.ScaleManager then ns.ScaleManager:RegisterFrame('Minimap', Minimap) end
     return true
 end
 
@@ -130,5 +180,6 @@ events:SetScript('OnEvent', function(_, event)
     elseif event == 'PLAYER_REGEN_ENABLED' and deferred then
         deferred = false
         ApplyPosition()
+        ApplyAppearance()
     end
 end)
