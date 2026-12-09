@@ -103,7 +103,8 @@ function ns.BuildMinimapButton()
     self:SetScript('OnUpdate', nil)
   end)
 
-  -- Click to open the command menu (or Left-Click sheet / Right-Click menu if preferred)
+  -- Open the addon shortcut menu when the minimap icon is clicked.
+  -- Character sheet access remains exclusive to Blizzard's assigned hotkey.
   ns.minimapBtn:SetScript('OnClick', function(self, button)
     ns.OpenCommandMenu(self)
   end)
