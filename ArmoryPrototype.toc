@@ -9,6 +9,7 @@ Character\SpecPresets.lua
 Core\Shared.lua
 Core\Settings.lua
 Core\ModuleManager.lua
+Core\ProfileManager.lua
 Core\ThemeManager.lua
 UI\Theme.lua
 UI\SettingsPanel.lua
