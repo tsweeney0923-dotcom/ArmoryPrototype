@@ -1,0 +1,784 @@
+-- Modern Armory Settings Window
+local addonName, ns = ...
+
+local nav = {
+  {'General',{'Window Behavior','Navigation','Profiles'}},
+  {'Appearance',{'Themes','Colors','Textures','Character Model'}},
+  {'Character Sheet',{'Equipment','Statistics','Gear Audit'}},
+  {'Stat Priority',{'Recommended','Custom Priority'}},
+  {'Gear Evaluation',{'Weight Profiles','Pawn Import','Comparisons'}},
+  {'Developer Tools',{'Performance','Module Profiler','Bug Catcher','Debug Log','Garbage Collection'}},
+}
+
+local function Label(parent, text, size, r, g, b)
+  local f = parent:CreateFontString(nil, 'OVERLAY', 'GameFontNormal')
+  f:SetFont(STANDARD_TEXT_FONT, size or 12, 'OUTLINE')
+  f:SetText(text or '')
+  f:SetTextColor(r or 0.92, g or 0.90, b or 0.84)
+  return f
+end
+
+local function StyledButton(parent, text, width, height, isPrimary, callback)
+  local b = CreateFrame('Button', nil, parent)
+  b:SetSize(width or 120, height or 28)
+
+  b.bg = b:CreateTexture(nil, 'BACKGROUND')
+  b.bg:SetAllPoints()
+
+  b.hl = b:CreateTexture(nil, 'HIGHLIGHT')
+  b.hl:SetAllPoints()
+  b.hl:SetColorTexture(1, 0.85, 0.45, 0.12)
+
+  b.label = Label(b, text, 12)
+  b.label:SetPoint('CENTER', 0, 0)
+
+  function b:SetSelected(selected)
+    self._selected = selected
+    if selected or self._isPrimary then
+      self.bg:SetColorTexture(0.28, 0.22, 0.11, 0.96)
+      ns.ApplyBorder(self, 0.86, 0.67, 0.32, 0.95)
+      self.label:SetTextColor(1, 0.92, 0.65)
+    else
+      self.bg:SetColorTexture(0.10, 0.11, 0.13, 0.95)
+      ns.ApplyBorder(self, 0.32, 0.29, 0.23, 0.85)
+      self.label:SetTextColor(0.88, 0.86, 0.80)
+    end
+  end
+
+  function b:SetDisabledState(disabled)
+    if disabled then
+      self:Disable()
+      self.bg:SetColorTexture(0.08, 0.09, 0.10, 0.70)
+      ns.ApplyBorder(self, 0.20, 0.19, 0.17, 0.50)
+      self.label:SetTextColor(0.45, 0.44, 0.42)
+    else
+      self:Enable()
+      self:SetSelected(self._selected)
+    end
+  end
+
+  b._isPrimary = isPrimary
+  b:SetSelected(false)
+  if callback then b:SetScript('OnClick', callback) end
+  return b
+end
+
+local function Block(parent, x, y, w, h, r, g, b, a)
+  local t = parent:CreateTexture(nil, 'BACKGROUND')
+  t:SetPoint('TOPLEFT', x, y)
+  t:SetSize(w, h)
+  t:SetColorTexture(r or 0.10, g or 0.11, b or 0.13, a or 0.96)
+  return t
+end
+
+local function CreateCard(parent, x, y, w, h, bgR, bgG, bgB)
+  local card = CreateFrame('Frame', nil, parent)
+  card:SetPoint('TOPLEFT', x, y)
+  card:SetSize(w, h)
+  card.bg = card:CreateTexture(nil, 'BACKGROUND')
+  card.bg:SetAllPoints()
+  card.bg:SetColorTexture(bgR or 0.085, bgG or 0.095, bgB or 0.11, 0.94)
+  ns.ApplyBorder(card, 0.26, 0.24, 0.19, 0.85)
+  return card
+end
+
+local function OpenCustomColorPicker(onChanged)
+  if type(ColorPickerFrame) ~= 'table' or type(ColorPickerFrame.SetupColorPickerAndShow) ~= 'function' then
+    return
+  end
+  local cur = ns.GetSetting('customColor') or {0.85, 0.67, 0.32}
+  local prevR, prevG, prevB = cur[1], cur[2], cur[3]
+  ColorPickerFrame:SetupColorPickerAndShow({
+    r = prevR,
+    g = prevG,
+    b = prevB,
+    hasOpacity = false,
+    swatchFunc = function()
+      local r, g, b = ColorPickerFrame:GetColorRGB()
+      ns.SetSetting('customColor', {r, g, b})
+      ns.SetSetting('accentMode', 'custom')
+      if onChanged then onChanged() end
+    end,
+    cancelFunc = function()
+      ns.SetSetting('customColor', {prevR, prevG, prevB})
+      if onChanged then onChanged() end
+    end,
+  })
+end
+
+local function Build()
+  if ns.settingsWindow then return ns.settingsWindow end
+  ns.InitSettings()
+
+  local frame = CreateFrame('Frame', 'ArmoryPrototypeSettingsWindow', UIParent)
+  table.insert(UISpecialFrames, 'ArmoryPrototypeSettingsWindow')
+  ns.settingsWindow = frame
+  frame:SetSize(960, 660)
+  frame:SetPoint('CENTER', UIParent, 'CENTER', ns.GetSetting('settingsX'), ns.GetSetting('settingsY'))
+  frame:SetMovable(true)
+  frame:EnableMouse(true)
+  frame:RegisterForDrag('LeftButton')
+  frame:SetClampedToScreen(true)
+  frame:SetScript('OnDragStart', frame.StartMoving)
+  frame:SetScript('OnDragStop', function(self)
+    self:StopMovingOrSizing()
+    local x, y = self:GetCenter()
+    local px, py = UIParent:GetCenter()
+    if x and px then
+      ns.SetSetting('settingsX', math.floor(x - px))
+      ns.SetSetting('settingsY', math.floor(y - py))
+    end
+  end)
+
+  ns.EnableWindowFocus(frame)
+
+  -- Outer obsidian frame + 1px gold rim
+  Block(frame, 0, 0, 960, 660, 0.055, 0.062, 0.072, 0.97)
+  ns.ApplyBorder(frame, 0.56, 0.44, 0.22, 0.95)
+
+  -- Header bar + full-width divider line
+  Block(frame, 1, -1, 958, 72, 0.075, 0.082, 0.095, 0.98)
+  frame.accentLine = Block(frame, 1, -73, 958, 1, 0.56, 0.44, 0.22, 0.95)
+
+  -- Left Sidebar & Main Content Backdrop Panels
+  Block(frame, 1, -74, 224, 534, 0.065, 0.072, 0.084, 0.96)
+  Block(frame, 225, -74, 1, 534, 0.28, 0.25, 0.19, 0.85) -- vertical divider
+  Block(frame, 226, -74, 733, 534, 0.078, 0.086, 0.098, 0.96)
+
+  -- Footer bar + top divider line
+  Block(frame, 1, -608, 958, 1, 0.28, 0.25, 0.19, 0.85)
+  Block(frame, 1, -609, 958, 50, 0.062, 0.068, 0.078, 0.98)
+
+  -- Top-Left Header Title
+   frame.title = Label(frame, 'ARMORY SETTINGS', 20, 0.92, 0.82, 0.56)
+  frame.title:SetPoint('TOPLEFT', 84, -18)
+
+  local subtitle = Label(frame, 'Armory Prototype', 11, 0.78, 0.76, 0.72)
+  subtitle:SetPoint('TOPLEFT', 85, -44)
+
+  local close = StyledButton(frame, 'X', 30, 26, false, function() frame:Hide() end)
+  close:SetPoint('TOPRIGHT', -18, -22)
+
+  -- Content Header
+  local pageTitle = Label(frame, 'Stat Priority', 22, 0.95, 0.93, 0.88)
+  pageTitle:SetPoint('TOPLEFT', 248, -92)
+
+  local info = Label(frame, '', 12, 0.78, 0.77, 0.73)
+  info:SetPoint('TOPLEFT', 248, -120)
+  info:SetWidth(685)
+  info:SetJustifyH('LEFT')
+
+  local headerDivider = Block(frame, 248, -142, 688, 1, 0.26, 0.24, 0.19, 0.80)
+
+  -- ============================================================
+  -- BUG CATCHER: SCROLLABLE ERROR DETAILS VIEWER
+  -- ============================================================
+  local errorViewer = CreateFrame('Frame', 'ArmoryPrototypeErrorViewer', UIParent)
+  table.insert(UISpecialFrames, 'ArmoryPrototypeErrorViewer')
+  errorViewer:SetSize(650, 450)
+  errorViewer:SetPoint('CENTER')
+  errorViewer:SetFrameStrata('FULLSCREEN_DIALOG')
+  errorViewer:SetToplevel(true)
+  errorViewer:SetMovable(true)
+  errorViewer:EnableMouse(true)
+  errorViewer:RegisterForDrag('LeftButton')
+  errorViewer:SetClampedToScreen(true)
+  errorViewer:SetScript('OnDragStart', errorViewer.StartMoving)
+  errorViewer:SetScript('OnDragStop', errorViewer.StopMovingOrSizing)
+
+  local viewerBackground = errorViewer:CreateTexture(nil, 'BACKGROUND')
+  viewerBackground:SetAllPoints()
+  viewerBackground:SetColorTexture(0.055, 0.065, 0.075, 0.98)
+  ns.ApplyBorder(errorViewer, 0.56, 0.44, 0.22, 0.95)
+
+  local viewerTitle = Label(errorViewer, 'ERROR DETAILS', 18, 0.92, 0.82, 0.56)
+  viewerTitle:SetPoint('TOPLEFT', 20, -20)
+
+  local viewerClose = StyledButton(errorViewer, 'Close', 85, 26, false, function() errorViewer:Hide() end)
+  viewerClose:SetPoint('TOPRIGHT', -15, -15)
+
+  local scrollFrame = CreateFrame('ScrollFrame', nil, errorViewer, 'UIPanelScrollFrameTemplate')
+  scrollFrame:SetPoint('TOPLEFT', 20, -65)
+  scrollFrame:SetPoint('BOTTOMRIGHT', -45, 55)
+
+  local errorText = CreateFrame('EditBox', nil, scrollFrame)
+  errorText:SetMultiLine(true)
+  errorText:SetAutoFocus(false)
+  errorText:SetFontObject(ChatFontNormal)
+  errorText:SetTextColor(0.95, 0.92, 0.85)
+  errorText:SetWidth(565)
+  errorText:SetHeight(330)
+  errorText:EnableMouse(true)
+
+  local measureText = errorText:CreateFontString(nil, 'ARTWORK', 'ChatFontNormal')
+  measureText:SetWidth(565)
+  measureText:Hide()
+
+  scrollFrame:SetScrollChild(errorText)
+
+  errorText:SetScript('OnTextChanged', function(self)
+    measureText:SetText(self:GetText() or '')
+    self:SetHeight(math.max(330, measureText:GetStringHeight() + 30))
+    scrollFrame:UpdateScrollChildRect()
+  end)
+
+  errorText:SetScript('OnEscapePressed', function() errorViewer:Hide() end)
+
+  local selectAll = StyledButton(errorViewer, 'Select All', 110, 26, false, function()
+    errorText:SetFocus()
+    errorText:HighlightText()
+  end)
+  selectAll:SetPoint('BOTTOMLEFT', 20, 15)
+
+  local copyHint = Label(errorViewer, 'Select All, then press Ctrl+C to copy.', 11, 0.75, 0.74, 0.70)
+  copyHint:SetPoint('BOTTOMLEFT', 145, 22)
+
+  local function ShowErrorDetails(entry)
+    if not entry then return end
+    local details =
+      'Module: ' .. tostring(entry.module) ..
+      '\nOccurrences: ' .. tostring(entry.count) ..
+      '\nFirst Seen: ' .. tostring(entry.firstSeen) ..
+      '\nLast Seen: ' .. tostring(entry.lastSeen) ..
+      '\n\nERROR MESSAGE / STACK TRACE:\n\n' ..
+      tostring(entry.message)
+
+    errorText:SetText(details)
+    errorText:ClearFocus()
+    errorText:SetCursorPosition(0)
+    scrollFrame:SetVerticalScroll(0)
+    errorViewer:Show()
+  end
+
+  errorViewer:Hide()
+  frame:HookScript('OnHide', function() errorViewer:Hide() end)
+
+  -- Appearance preview swatch
+  local previewTitle = Label(frame, '', 12, 0.86, 0.72, 0.42)
+  previewTitle:SetPoint('TOPLEFT', 248, -162)
+  frame.accentPreview = Block(frame, 248, -186, 54, 24, 0.86, 0.67, 0.32, 1)
+  local accentText = Label(frame, 'Active accent preview', 12, 0.86, 0.84, 0.78)
+  accentText:SetPoint('LEFT', frame.accentPreview, 'RIGHT', 12, 0)
+
+  -- Dynamic Widget Pool for Page Content
+  local dynamicWidgets = {}
+  local function RegisterWidget(w)
+    dynamicWidgets[#dynamicWidgets + 1] = w
+    return w
+  end
+
+  local function ClearControls()
+    for _, w in ipairs(dynamicWidgets) do
+      w:Hide()
+      w:SetParent(nil)
+    end
+    wipe(dynamicWidgets)
+  end
+
+  local function AddButton(text, x, y, width, callback, isPrimary)
+local b = RegisterWidget(StyledButton(frame, text, width, 27, isPrimary, callback))
+b:SetPoint('TOPLEFT', x, y)
+return b
+end
+-- ============================================================
+-- STAT PRIORITY PAGE (MODERN ARMORY LAYOUT + DRAG & ARROWS)
+-- ============================================================
+local function RenderStatPriority(subpage, RenderFn)
+previewTitle:SetText('')
+frame.accentPreview:Hide()
+accentText:Hide()
+local specIndex = GetSpecialization()
+local specID, specName, _, specIcon = 0, 'No Specialization', nil, 'Interface\\Icons\\INV_Misc_QuestionMark'
+if specIndex then
+specID, specName, _, specIcon = GetSpecializationInfo(specIndex)
+end
+info:SetText('Choose how secondary stats are ordered on your character sheet.')
+-- 1. Specialization Banner Card
+local specCard = RegisterWidget(CreateCard(frame, 248, -154, 688, 44, 0.095, 0.105, 0.12))
+local iconTex = specCard:CreateTexture(nil, 'ARTWORK')
+iconTex:SetSize(30, 30)
+iconTex:SetPoint('LEFT', 8, 0)
+iconTex:SetTexture(specIcon or 'Interface\\Icons\\INV_Misc_QuestionMark')
+local iconFrame = CreateFrame('Frame', nil, specCard)
+iconFrame:SetAllPoints(iconTex)
+ns.ApplyBorder(iconFrame, 0.55, 0.44, 0.24, 0.9)
+local specLabel = Label(specCard, 'Current specialization: |cffffffff' .. tostring(specName) .. '|r', 13, 0.85, 0.83, 0.78)
+specLabel:SetPoint('LEFT', iconTex, 'RIGHT', 12, 0)
+-- 2. Segmented Mode Switch (Recommended | Custom)
+ArmoryPrototypeDB = ArmoryPrototypeDB or {}
+local priorityMode = ArmoryPrototypeDB.priorityMode or 'recommended'
+local segContainer = RegisterWidget(CreateCard(frame, 482, -210, 222, 30, 0.065, 0.072, 0.082))
+local recBtn = StyledButton(segContainer, 'Recommended', 109, 26, false, function()
+ArmoryPrototypeDB.priorityMode = 'recommended'
+if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+RenderFn('Stat Priority', 'Recommended')
+end)
+recBtn:SetPoint('LEFT', 2, 0)
+recBtn:SetSelected(priorityMode == 'recommended')
+local cusBtn = StyledButton(segContainer, 'Custom', 109, 26, false, function()
+ArmoryPrototypeDB.priorityMode = 'custom'
+ns.CurrentOrder()
+if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+RenderFn('Stat Priority', 'Custom Priority')
+end)
+cusBtn:SetPoint('RIGHT', -2, 0)
+cusBtn:SetSelected(priorityMode == 'custom')
+local modeDivider = RegisterWidget(Block(frame, 248, -248, 688, 1, 0.24, 0.22, 0.18, 0.75))
+-- 3. RECOMMENDED ORDER Card
+local recCard = RegisterWidget(CreateCard(frame, 248, -258, 688, 68, 0.085, 0.095, 0.11))
+local recHeader = Label(recCard, 'RECOMMENDED ORDER', 11, 0.86, 0.72, 0.42)
+recHeader:SetPoint('TOPLEFT', 14, -10)
+local recommended = ns.DefaultOrder()
+local recOrderText = Label(recCard, table.concat(recommended, '  >  '), 13, 0.95, 0.93, 0.88)
+recOrderText:SetPoint('TOPLEFT', 14, -29)
+local recSource = Label(recCard, 'Source: SpecPresets.lua', 10, 0.60, 0.59, 0.56)
+recSource:SetPoint('BOTTOMLEFT', 14, 8)
+local recNote = Label(recCard, 'Specialization preset', 10, 0.60, 0.59, 0.56)
+recNote:SetPoint('BOTTOMRIGHT', -14, 8)
+-- 4. CUSTOM PRIORITY Card (Drag-and-Drop + Up/Down Arrow Buttons)
+local customCard = RegisterWidget(CreateCard(frame, 248, -336, 688, 200, 0.085, 0.095, 0.11))
+local customHeader = Label(customCard, 'CUSTOM PRIORITY', 11, 0.86, 0.72, 0.42)
+customHeader:SetPoint('TOPLEFT', 14, -10)
+local customSub = Label(customCard,
+priorityMode == 'custom'
+and 'Drag rows or use the arrows to reorder.'
+or 'Switch to Custom mode above to drag or reorder stats.',
+11, 0.72, 0.71, 0.67)
+customSub:SetPoint('TOPLEFT', 14, -26)
+local order = ns.CurrentOrder()
+local isCustom = (priorityMode == 'custom')
+local rowFrames = {}
+for i = 1, 4 do
+local index = i
+local rowY = -46 - ((i - 1) * 31)
+local rowFrame = CreateFrame('Button', nil, customCard)
+rowFrame:SetPoint('TOPLEFT', 14, rowY)
+rowFrame:SetSize(660, 27)
+rowFrame.bg = rowFrame:CreateTexture(nil, 'BACKGROUND')
+rowFrame.bg:SetAllPoints()
+rowFrame.bg:SetColorTexture(isCustom and 0.11 or 0.08, isCustom and 0.12 or 0.09, isCustom and 0.14 or 0.10, 0.95)
+ns.ApplyBorder(rowFrame, isCustom and 0.34 or 0.22, isCustom and 0.31 or 0.20, isCustom and 0.24 or 0.17, 0.85)
+rowFrames[i] = rowFrame
+-- Grip dots (::)
+local grip = Label(rowFrame, '::', 12, isCustom and 0.65 or 0.35, isCustom and 0.63 or 0.34, isCustom and 0.58 or 0.32)
+grip:SetPoint('LEFT', 10, 0)
+-- Rank number badge
+local rank = Label(rowFrame, tostring(index), 12, isCustom and 0.90 or 0.50, isCustom and 0.76 or 0.48, isCustom and 0.44 or 0.44)
+rank:SetPoint('LEFT', 34, 0)
+-- Stat name
+local statText = Label(rowFrame, order[index] or '?', 12, isCustom and 0.95 or 0.55, isCustom and 0.93 or 0.54, isCustom and 0.88 or 0.51)
+statText:SetPoint('LEFT', 58, 0)
+-- Drag-and-drop reordering when in Custom mode
+if isCustom then
+rowFrame:RegisterForDrag('LeftButton')
+rowFrame:SetMovable(true)
+rowFrame:SetScript('OnDragStart', function(self)
+self._dragging = true
+self:SetFrameLevel(customCard:GetFrameLevel() + 10)
+ns.ApplyBorder(self, 0.86, 0.67, 0.32, 1)
+self:StartMoving()
+end)
+rowFrame:SetScript('OnDragStop', function(self)
+if not self._dragging then return end
+self._dragging = false
+self:StopMovingOrSizing()
+local _, cy = self:GetCenter()
+local targetIndex = index
+local bestDist = math.huge
+for j, other in ipairs(rowFrames) do
+local _, oy = other:GetCenter()
+if cy and oy then
+local dist = math.abs(cy - oy)
+if dist < bestDist then
+bestDist = dist
+targetIndex = j
+end
+end
+end
+if targetIndex ~= index then
+local moved = table.remove(order, index)
+table.insert(order, targetIndex, moved)
+if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+end
+RenderFn('Stat Priority', 'Custom Priority')
+end)
+end
+-- Compact Up / Down arrow buttons on the right of the row
+local downBtn = StyledButton(rowFrame, 'v', 24, 21, false, function()
+if index < 4 then
+order[index], order[index + 1] = order[index + 1], order[index]
+if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+RenderFn('Stat Priority', 'Custom Priority')
+end
+end)
+downBtn:SetPoint('RIGHT', -6, 0)
+downBtn:SetDisabledState((not isCustom) or index == 4)
+local upBtn = StyledButton(rowFrame, '^', 24, 21, false, function()
+if index > 1 then
+order[index], order[index - 1] = order[index - 1], order[index]
+if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+RenderFn('Stat Priority', 'Custom Priority')
+end
+end)
+upBtn:SetPoint('RIGHT', downBtn, 'LEFT', -4, 0)
+upBtn:SetDisabledState((not isCustom) or index == 1)
+end
+-- Underlined "Reset custom to recommended" link button inside bottom-left of card
+local resetLink = CreateFrame('Button', nil, customCard)
+resetLink:SetPoint('BOTTOMLEFT', 14, 8)
+resetLink:SetSize(185, 18)
+local resetLabel = Label(resetLink, 'Reset custom to recommended', 11,
+isCustom and 0.86 or 0.45,
+isCustom and 0.72 or 0.44,
+isCustom and 0.42 or 0.40)
+resetLabel:SetPoint('LEFT', 0, 0)
+local underline = resetLink:CreateTexture(nil, 'ARTWORK')
+underline:SetPoint('BOTTOMLEFT', resetLabel, 'BOTTOMLEFT', 0, -1)
+underline:SetPoint('BOTTOMRIGHT', resetLabel, 'BOTTOMRIGHT', 0, -1)
+underline:SetHeight(1)
+underline:SetColorTexture(isCustom and 0.86 or 0.45, isCustom and 0.72 or 0.44, isCustom and 0.42 or 0.40, 0.8)
+if isCustom then
+resetLink:SetScript('OnClick', function()
+ArmoryPrototypeDB.orders[specID or 0] = ns.DefaultOrder()
+if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+RenderFn('Stat Priority', 'Custom Priority')
+end)
+else
+resetLink:Disable()
+end
+-- 5. CUSTOM PREVIEW Card & Footer Info Note
+local previewCard = RegisterWidget(CreateCard(frame, 248, -544, 688, 42, 0.085, 0.095, 0.11))
+local prevHeader = Label(previewCard, 'CUSTOM PREVIEW', 10, 0.86, 0.72, 0.42)
+prevHeader:SetPoint('TOPLEFT', 14, -6)
+local prevChain = Label(previewCard, table.concat(order, '  >  '), 12, 0.94, 0.92, 0.86)
+prevChain:SetPoint('TOPLEFT', 14, -21)
+local noteText = RegisterWidget(Label(frame, 'Saved per specialization. Switching modes preserves your custom order.', 10, 0.68, 0.67, 0.63))
+noteText:SetPoint('TOPLEFT', 252, -591)
+end
+local activeCategory = ns.GetSetting('settingsPage') or 'Stat Priority'
+local activeSubpage = nil
+local function Render(category, subpage)
+activeCategory = category
+activeSubpage = subpage
+ns.SetSetting('settingsPage', category)
+ClearControls()
+pageTitle:SetText(category .. (subpage and ('  /  ' .. subpage) or ''))
+info:SetText('Configuration for ' .. category .. '. Additional controls will be added as each module is implemented.')
+previewTitle:SetText('ACTIVE ACCENT')
+frame.accentPreview:Show()
+accentText:Show()
+if category == 'Stat Priority' then
+pageTitle:SetText('Stat Priority')
+RenderStatPriority(subpage, Render)
+elseif category == 'Appearance' then
+info:SetText('Modern Armory base theme. Choose an accent color for this character.')
+for i, choice in ipairs({{'Classic Gold','gold'},{'Faction Color','faction'},{'Character Class Color','class'},{'Custom Color','custom'}}) do
+local isSel = (ns.GetSetting('accentMode') == choice[2])
+local b = AddButton((isSel and '* ' or '') .. choice[1], 248, -230 - (i - 1) * 38, 225, function()
+if choice[2] == 'custom' then
+ns.SetSetting('accentMode', 'custom')
+OpenCustomColorPicker(function() Render('Appearance', subpage or 'Themes') end)
+else
+ns.SetSetting('accentMode', choice[2])
+Render('Appearance', subpage or 'Themes')
+end
+end, isSel)
+b:SetSelected(isSel)
+end
+local embOn = ns.GetSetting('factionEmblem') ~= false
+local embBtn = AddButton('Faction emblem: ' .. (embOn and 'On' or 'Off'), 495, -230, 225, function()
+ns.SetSetting('factionEmblem', not embOn)
+Render('Appearance', subpage or 'Themes')
+end, embOn)
+embBtn:SetSelected(embOn)
+elseif category == 'Developer Tools' then
+frame.accentPreview:Hide()
+accentText:Hide()
+previewTitle:SetText('')
+if subpage == 'Performance' then
+info:SetText('Resource monitoring and developer diagnostics.')
+AddButton('Open Resource Monitor', 248, -175, 220, function()
+if SlashCmdList and SlashCmdList.ARMORYPERF then SlashCmdList.ARMORYPERF() end
+end)
+local devOn = ns.GetSetting('developerMode') == true
+local devBtn = AddButton('Developer Mode: ' .. (devOn and 'On' or 'Off'), 248, -215, 220, function()
+ns.SetSetting('developerMode', not devOn)
+Render('Developer Tools', 'Performance')
+end, devOn)
+devBtn:SetSelected(devOn)
+elseif subpage == 'Module Profiler' then
+info:SetText('Measure execution times for instrumented addon functions.')
+local profiler = ns.ModuleProfiler
+if profiler then
+local profOn = profiler:IsEnabled()
+local pBtn = AddButton('Module Profiling: ' .. (profOn and 'ON' or 'OFF'), 248, -175, 220, function()
+profiler:SetEnabled(not profOn)
+Render('Developer Tools', 'Module Profiler')
+end, profOn)
+pBtn:SetSelected(profOn)
+local allStats = profiler:GetAllStats()
+local orderedModules = {'Character.Refresh', 'Character.Header', 'Character.Equipment', 'Character.GearAudit', 'Character.Attributes', 'Character.Stats'}
+local row = 0
+for _, modName in ipairs(orderedModules) do
+local stats = allStats[modName]
+if stats then
+row = row + 1
+local yPos = -225 - ((row - 1) * 32)
+AddButton(('%s (%d calls)'):format(modName, stats.calls), 248, yPos, 240, function() end):SetDisabledState(true)
+AddButton(('Avg: %.3f ms | Max: %.3f ms'):format(stats.average, stats.maximum), 500, yPos, 245, function() end):SetDisabledState(true)
+end
+end
+if row == 0 then
+AddButton('No profiling data recorded (open Character Sheet while ON)', 248, -225, 440, function() end):SetDisabledState(true)
+end
+AddButton('Reset Profiler Counters', 248, -460, 220, function()
+profiler:Reset()
+Render('Developer Tools', 'Module Profiler')
+end)
+AddButton('Refresh Results', 485, -460, 180, function()
+Render('Developer Tools', 'Module Profiler')
+end)
+else
+info:SetText('Module Profiler is not loaded. Check the TOC.')
+end
+elseif subpage == 'Bug Catcher' then
+local catcher = ns.BugCatcher
+if catcher then
+local errors = catcher:GetErrors()
+info:SetText('Bug Catcher | Recorded errors: ' .. catcher:GetErrorCount())
+AddButton(catcher:IsEnabled() and 'Error Capture: ON' or 'Error Capture: OFF', 248, -175, 220, function() end):SetDisabledState(true)
+local first = math.max(1, #errors - 3)
+local row = 0
+for i = #errors, first, -1 do
+local entry = errors[i]
+row = row + 1
+local errorIndex = i
+AddButton(entry.module .. ' (' .. entry.count .. 'x)', 248, -220 - ((row - 1) * 38), 280, function()
+local selected = errors[errorIndex]
+if selected then ShowErrorDetails(selected) end
+end)
+end
+if #errors == 0 then
+AddButton('No errors recorded', 248, -220, 280, function() end):SetDisabledState(true)
+end
+AddButton('Clear Errors', 248, -410, 180, function()
+catcher:Clear()
+Render('Developer Tools', 'Bug Catcher')
+end)
+AddButton('Refresh Errors', 445, -410, 180, function()
+Render('Developer Tools', 'Bug Catcher')
+end)
+if catcher:IsEnabled() then
+AddButton('Generate Test Error', 248, -455, 220, function()
+catcher:Record('BugCatcher.Test', 'TEST ERROR: Diagnostic system verification')
+Render('Developer Tools', 'Bug Catcher')
+end)
+AddButton('Test Exception Handling', 485, -455, 220, function()
+local passed, message = catcher:TestException()
+Render('Developer Tools', 'Bug Catcher')
+info:SetText((passed and '|cff00ff00PASS|r: ' or '|cffff4444FAIL|r: ') .. message)
+end)
+end
+else
+info:SetText('Bug Catcher is not loaded. Check the TOC.')
+end
+elseif subpage == 'Debug Log' then
+local log = ns.DebugLog
+if log then
+frame.debugLogFilter = frame.debugLogFilter or 'ALL'
+local filter = frame.debugLogFilter
+local entries = log:GetEntries(filter)
+info:SetText('Debug Log | ' .. log:GetCount() .. ' total entries | Filter: ' .. filter)
+local logOn = log:IsEnabled()
+local lBtn = AddButton('Debug Logging: ' .. (logOn and 'ON' or 'OFF'), 248, -175, 220, function()
+log:SetEnabled(not logOn)
+Render('Developer Tools', 'Debug Log')
+end, logOn)
+lBtn:SetSelected(logOn)
+AddButton('Filter: ' .. filter, 485, -175, 180, function()
+local filters = {'ALL', 'INFO', 'WARNING', 'ERROR', 'PERFORMANCE'}
+local nextIndex = 1
+for i, level in ipairs(filters) do
+if level == frame.debugLogFilter then
+nextIndex = (i % #filters) + 1
+break
+end
+end
+frame.debugLogFilter = filters[nextIndex]
+Render('Developer Tools', 'Debug Log')
+end)
+local row = 0
+local first = math.max(1, #entries - 3)
+for i = #entries, first, -1 do
+local entry = entries[i]
+row = row + 1
+local selectedEntry = entry
+AddButton(entry.timestamp .. ' [' .. entry.level .. '] ' .. entry.module, 248, -225 - ((row - 1) * 38), 480, function()
+info:SetText('[' .. selectedEntry.level .. '] ' .. selectedEntry.module .. '\n' .. selectedEntry.message)
+end)
+end
+if #entries == 0 then
+AddButton('No log entries recorded', 248, -225, 300, function() end):SetDisabledState(true)
+end
+AddButton('Clear Log', 248, -415, 180, function()
+log:Clear()
+Render('Developer Tools', 'Debug Log')
+end)
+AddButton('Refresh Log', 445, -415, 180, function()
+Render('Developer Tools', 'Debug Log')
+end)
+else
+info:SetText('Debug Log module not loaded. Check ArmoryPrototype.toc.')
+end
+elseif subpage == 'Garbage Collection' then
+info:SetText('Auto GC controls are currently in the Resource Monitor.')
+AddButton('Open Resource Monitor', 248, -175, 220, function()
+if SlashCmdList and SlashCmdList.ARMORYPERF then SlashCmdList.ARMORYPERF() end
+end)
+end
+end
+ns.ApplyTheme()
+end
+-- ============================================================
+-- LEFT SIDEBAR NAVIGATION WITH TREE CONNECTORS
+-- ============================================================
+local expanded = {}
+local navItems = {}
+local function ClearNav()
+for _, item in ipairs(navItems) do
+item:Hide()
+item:SetParent(nil)
+end
+wipe(navItems)
+end
+local function RebuildNav()
+ClearNav()
+local y = -88
+for _, entry in ipairs(nav) do
+local category = entry[1]
+local isOpen = expanded[category] == true
+local isCatActive = (activeCategory == category)
+local catBtn = CreateFrame('Button', nil, frame)
+catBtn:SetPoint('TOPLEFT', 10, y)
+catBtn:SetSize(206, 28)
+navItems[#navItems + 1] = catBtn
+local hl = catBtn:CreateTexture(nil, 'HIGHLIGHT')
+hl:SetAllPoints()
+hl:SetColorTexture(1, 0.85, 0.45, 0.08)
+local arrow = Label(catBtn, isOpen and 'v' or '>', 11, 0.86, 0.72, 0.42)
+arrow:SetPoint('LEFT', 8, 0)
+local catLabel = Label(catBtn, category, 13, isCatActive and 0.96 or 0.90, isCatActive and 0.94 or 0.88, isCatActive and 0.88 or 0.82)
+catLabel:SetPoint('LEFT', 24, 0)
+catBtn:SetScript('OnClick', function()
+local wasOpen = expanded[category]
+wipe(expanded)
+if not wasOpen then expanded[category] = true end
+Render(category, entry[2][1])
+RebuildNav()
+end)
+y = y - 30
+if isOpen then
+local subs = entry[2]
+local startY = y
+for sIdx, sub in ipairs(subs) do
+local isSubActive = (isCatActive and activeSubpage == sub)
+local subBtn = CreateFrame('Button', nil, frame)
+subBtn:SetPoint('TOPLEFT', 28, y)
+subBtn:SetSize(188, 25)
+navItems[#navItems + 1] = subBtn
+-- Tree branch horizontal tick
+local branch = subBtn:CreateTexture(nil, 'ARTWORK')
+branch:SetPoint('LEFT', -10, 0)
+branch:SetSize(8, 1)
+branch:SetColorTexture(0.32, 0.30, 0.25, 0.85)
+if isSubActive then
+local activeBg = subBtn:CreateTexture(nil, 'BACKGROUND')
+activeBg:SetAllPoints()
+activeBg:SetColorTexture(0.24, 0.19, 0.10, 0.92)
+ns.ApplyBorder(subBtn, 0.65, 0.50, 0.24, 0.90)
+else
+local subHl = subBtn:CreateTexture(nil, 'HIGHLIGHT')
+subHl:SetAllPoints()
+subHl:SetColorTexture(1, 0.85, 0.45, 0.07)
+end
+local subLabel = Label(subBtn, sub, 12,
+isSubActive and 0.98 or 0.78,
+isSubActive and 0.94 or 0.77,
+isSubActive and 0.82 or 0.73)
+subLabel:SetPoint('LEFT', 8, 0)
+subBtn:SetScript('OnClick', function()
+Render(category, sub)
+RebuildNav()
+end)
+y = y - 27
+end
+-- Vertical tree spine connecting all child subpages
+local spineHeight = (#subs * 27) - 13
+if spineHeight > 0 then
+local spineFrame = CreateFrame('Frame', nil, frame)
+spineFrame:SetPoint('TOPLEFT', 18, startY + 2)
+spineFrame:SetSize(1, spineHeight)
+local spineTex = spineFrame:CreateTexture(nil, 'ARTWORK')
+spineTex:SetAllPoints()
+spineTex:SetColorTexture(0.32, 0.30, 0.25, 0.85)
+navItems[#navItems + 1] = spineFrame
+end
+end
+end
+end
+local initialCat = ns.GetSetting('settingsPage') or 'Stat Priority'
+expanded[initialCat] = true
+RebuildNav()
+-- ============================================================
+-- FOOTER ACTION BAR (Reset Page | Apply | Close)
+-- ============================================================
+local footer = Label(frame, 'Armory Prototype  •  Modern Armory', 11, 0.65, 0.64, 0.60)
+footer:SetPoint('BOTTOMLEFT', 18, 18)
+local closeFooter = StyledButton(frame, 'Close', 95, 28, false, function() frame:Hide() end)
+closeFooter:SetPoint('BOTTOMRIGHT', -18, 12)
+local applyFooter = StyledButton(frame, 'Apply', 95, 28, true, function()
+ns.ApplyTheme()
+if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+Render(activeCategory, activeSubpage)
+end)
+applyFooter:SetPoint('RIGHT', closeFooter, 'LEFT', -8, 0)
+local resetPageFooter = StyledButton(frame, 'Reset Page', 105, 28, false, function()
+if activeCategory == 'Stat Priority' then
+local specIndex = GetSpecialization()
+local specID = specIndex and GetSpecializationInfo(specIndex) or 0
+ArmoryPrototypeDB = ArmoryPrototypeDB or {}
+ArmoryPrototypeDB.priorityMode = 'recommended'
+ArmoryPrototypeDB.orders = ArmoryPrototypeDB.orders or {}
+ArmoryPrototypeDB.orders[specID] = ns.DefaultOrder()
+if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+Render('Stat Priority', 'Recommended')
+elseif activeCategory == 'Appearance' then
+ns.SetSetting('accentMode', 'gold')
+ns.SetSetting('factionEmblem', true)
+Render('Appearance', activeSubpage or 'Themes')
+end
+end)
+resetPageFooter:SetPoint('RIGHT', applyFooter, 'LEFT', -8, 0)
+frame:SetScript('OnShow', function()
+local cat = ns.GetSetting('settingsPage') or 'Stat Priority'
+local defaultSub = nil
+for _, entry in ipairs(nav) do
+if entry[1] == cat then
+defaultSub = (activeCategory == cat and activeSubpage) or entry[2][1]
+break
+end
+end
+wipe(expanded)
+expanded[cat] = true
+Render(cat, defaultSub)
+RebuildNav()
+end)
+frame:Hide()
+return frame
+end
+function ns.OpenSettings()
+local frame = Build()
+if frame:IsShown() then frame:Hide() else frame:Show() end
+end
+SLASH_ARMORYSETTINGS1 = '/armorysettings'
+SlashCmdList.ARMORYSETTINGS = function() ns.OpenSettings() end

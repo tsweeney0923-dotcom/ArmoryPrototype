@@ -1,0 +1,23 @@
+## Interface: 120001
+## Title: Armory Prototype (Modular)
+## Notes: Original behavior, separated into Lua modules
+## Author: Timothy
+## Version: 0.1-modular
+## SavedVariables: ArmoryPrototypeDB
+
+Character\SpecPresets.lua
+Core\Shared.lua
+Core\Settings.lua
+UI\Theme.lua
+UI\SettingsPanel.lua
+Character\Stats.lua
+Character\EquipmentData.lua
+Character\Refresh.lua
+Character\CharacterSheet.lua
+UI\Performance.lua
+Debug\ModuleProfiler.lua
+Debug\BugCatcher.lua
+Debug\DebugLog.lua
+UI\MinimapButton.lua
+UI\GameMenuButton.lua
+Core\Events.lua
