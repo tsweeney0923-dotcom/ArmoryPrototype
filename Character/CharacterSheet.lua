@@ -4,6 +4,10 @@ local addonName, ns = ...
 -- Builds the main ArmoryPrototype window, model viewer, gear slots, and stat columns
 function ns.Build()
   ns.panel = CreateFrame('Frame', 'ArmoryPrototypeWindow', UIParent)
+  -- Register the Character Sheet for live scaling.
+if ns.ScaleManager then
+    ns.ScaleManager:RegisterFrame('CharacterSheet', ns.panel)
+end
   table.insert(UISpecialFrames, 'ArmoryPrototypeWindow')
   ns.panel:SetSize(1050, 645)
   ns.panel:SetClampedToScreen(true)
