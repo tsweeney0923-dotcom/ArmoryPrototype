@@ -110,6 +110,10 @@ local function Build()
   local frame = CreateFrame('Frame', 'ArmoryPrototypeSettingsWindow', UIParent)
   table.insert(UISpecialFrames, 'ArmoryPrototypeSettingsWindow')
   ns.settingsWindow = frame
+  -- Register Settings with the Universal Scale Manager.
+if ns.ScaleManager then
+    ns.ScaleManager:RegisterFrame('Settings', frame)
+end
   frame:SetSize(960, 660)
   frame:SetPoint('CENTER', UIParent, 'CENTER', ns.GetSetting('settingsX'), ns.GetSetting('settingsY'))
   frame:SetMovable(true)
@@ -1350,7 +1354,8 @@ ArmoryPrototypeDB.orders[specID] = ns.DefaultOrder()
 if ns.panel and ns.panel:IsShown() then ns.Refresh() end
 Render('Stat Priority', 'Recommended')
 elseif activeCategory == 'General' and activeSubpage == 'Scaling' and ns.ScaleManager then
-  ns.ScaleManager:ResetPreview()
+  -- Reset every scale to 100% and save immediately.
+ns.ScaleManager:ResetAllToDefaults()
   Render('General', 'Scaling')
 elseif activeCategory == 'Appearance' then
 -- Reset the preview to the currently applied settings without writing SavedVariables.
