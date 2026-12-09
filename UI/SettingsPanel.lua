@@ -478,6 +478,7 @@ noteText:SetPoint('TOPLEFT', 252, -591)
 end
 local activeCategory = ns.GetSetting('settingsPage') or 'Stat Priority'
 local activeSubpage = nil
+local applyFooter -- footer button is created below Render
 local function Render(category, subpage)
 activeCategory = category
 activeSubpage = subpage
@@ -490,6 +491,8 @@ pendingNotice:Hide()
 pageTitle:SetText(category .. (subpage and ('  /  ' .. subpage) or ''))
 info:SetText('Configuration for ' .. category .. '. Additional controls will be added as each module is implemented.')
 previewTitle:SetText('ACTIVE ACCENT')
+frame.accentPreview:ClearAllPoints()
+frame.accentPreview:SetPoint('TOPLEFT', frame, 'TOPLEFT', 248, -186)
 frame.accentPreview:Show()
 accentText:Show()
 if category == 'Stat Priority' then
@@ -502,46 +505,107 @@ if not manager then
   info:SetText('Theme Manager not loaded. Check ArmoryPrototype.toc.')
 else
   local p = manager:GetPending()
-  local modes = {
-    {'Modern Armory', 'modernarmory'},
-    {'Auto Faction', 'autofaction'},
-    {'Auto Race', 'autorace'},
+  -- One selection menu for automatic modes and all 12 cities.
+  local choices = {
+    {'Modern Armory','modernarmory'},
+    {'Auto Faction','autofaction'},
+    {'Auto Race','autorace'},
+    {'Stormwind','stormwind'}, {'Ironforge','ironforge'},
+    {'Darnassus','darnassus'}, {'Gnomeregan','gnomeregan'},
+    {'Exodar','exodar'}, {'Gilneas','gilneas'},
+    {'Orgrimmar','orgrimmar'}, {'Darkspear','darkspear'},
+    {'Thunder Bluff','thunderbluff'}, {'Undercity','undercity'},
+    {'Silvermoon','silvermoon'}, {'Bilgewater','bilgewater'},
   }
-  info:SetText('Choose a theme and accent. Preview changes are not applied until you click Apply.')
+  info:SetText('Preview your appearance. Only Apply changes the active theme.')
   previewTitle:SetText('BASE THEME')
   frame.accentPreview:Hide()
   accentText:Hide()
-  for i, mode in ipairs(modes) do
-    local selected = (p.theme == mode[2] or (p.theme == 'Modern Armory' and mode[2] == 'modernarmory'))
-    local btn = AddButton((selected and '* ' or '') .. mode[1], 248, -215 - (i - 1) * 33, 220, function()
-      p.theme = mode[2]
-      Render('Appearance', 'Themes')
-    end, selected)
-    btn:SetSelected(selected)
+  local themeName = 'Modern Armory'
+  for _, choice in ipairs(choices) do
+    if p.theme == choice[2] then themeName = choice[1] break end
   end
-  local cityIDs = {'stormwind','ironforge','darnassus','gnomeregan','exodar','gilneas',
-    'orgrimmar','darkspear','thunderbluff','undercity','silvermoon','bilgewater'}
-  local currentCity = manager.themes[p.theme] and manager.themes[p.theme].name or 'Choose city'
-  AddButton('City: ' .. currentCity, 248, -318, 220, function()
-    local current = 0
-    for i, id in ipairs(cityIDs) do if id == p.theme then current = i break end end
-    p.theme = cityIDs[(current % #cityIDs) + 1]
-    Render('Appearance', 'Themes')
+  local menuButton = AddButton('Theme: ' .. themeName .. '  v', 248, -215, 220, function(owner)
+    if MenuUtil and MenuUtil.CreateContextMenu then
+      MenuUtil.CreateContextMenu(owner, function(_, root)
+        root:CreateTitle('Select Theme')
+        for _, choice in ipairs(choices) do
+          local label, id = choice[1], choice[2]
+          root:CreateButton(label, function()
+            p.theme = id
+            Render('Appearance', 'Themes')
+          end)
+        end
+      end)
+    else
+      -- Safe fallback for clients without the menu API.
+      for i, choice in ipairs(choices) do
+        if choice[2] == p.theme then
+          p.theme = choices[(i % #choices) + 1][2]
+          Render('Appearance', 'Themes')
+          return
+        end
+      end
+      p.theme = 'modernarmory'
+      Render('Appearance', 'Themes')
+    end
   end)
-  AddButton('Accent: ' .. (p.accentMode or 'class'), 248, -359, 220, function()
-    local values = {'gold','faction','class','custom'}
-    local index = 0
-    for i, id in ipairs(values) do if id == p.accentMode then index = i break end end
-    p.accentMode = values[(index % #values) + 1]
-    Render('Appearance', 'Themes')
+  local accentNames = {gold='Classic Gold', faction='Faction Color',
+    class='Character Class Color', custom='Custom Color'}
+  AddButton('Accent: ' .. (accentNames[p.accentMode] or 'Character Class Color') .. '  v',
+    248, -265, 220, function(owner)
+    local accents = {{'Classic Gold','gold'}, {'Faction Color','faction'},
+      {'Character Class Color','class'}, {'Custom Color','custom'}}
+    if MenuUtil and MenuUtil.CreateContextMenu then
+      MenuUtil.CreateContextMenu(owner, function(_, root)
+        root:CreateTitle('Accent Color')
+        for _, choice in ipairs(accents) do
+          local label, id = choice[1], choice[2]
+          root:CreateButton(label, function()
+            p.accentMode = id
+            Render('Appearance', 'Themes')
+          end)
+        end
+      end)
+    else
+      local order = {'gold','faction','class','custom'}
+      for i, id in ipairs(order) do
+        if id == p.accentMode then
+          p.accentMode = order[(i % #order) + 1]
+          break
+        end
+      end
+      Render('Appearance', 'Themes')
+    end
   end)
-  AddButton('Choose Custom Color', 248, -400, 220, function()
+  AddButton('Choose Custom Color', 248, -315, 220, function()
     OpenCustomColorPicker(function() Render('Appearance', 'Themes') end)
   end)
-  AddButton('Faction Emblem: ' .. (p.factionEmblem and 'ON' or 'OFF'), 248, -441, 220, function()
+  AddButton('Faction Emblem: ' .. (p.factionEmblem and 'ON' or 'OFF'), 248, -365, 220, function()
     p.factionEmblem = not p.factionEmblem
     Render('Appearance', 'Themes')
   end)
+  -- Accent swatch is preview-only; do not call ns.ApplyTheme here.
+  local cr, cg, cb = 0.86, 0.67, 0.32
+  if p.accentMode == 'custom' then
+    cr, cg, cb = unpack(p.customColor)
+  elseif p.accentMode == 'faction' then
+    if UnitFactionGroup('player') == 'Alliance' then
+      cr, cg, cb = 0.24, 0.49, 0.90
+    elseif UnitFactionGroup('player') == 'Horde' then
+      cr, cg, cb = 0.82, 0.19, 0.19
+    end
+  elseif p.accentMode == 'class' then
+    local _, class = UnitClass('player')
+    local color = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+    if color then cr, cg, cb = color.r, color.g, color.b end
+  end
+  frame.accentPreview:SetColorTexture(cr, cg, cb, 1)
+  frame.accentPreview:ClearAllPoints()
+  frame.accentPreview:SetPoint('TOPLEFT', frame, 'TOPLEFT', 248, -420)
+  frame.accentPreview:Show()
+  accentText:SetText('Pending accent preview')
+  accentText:Show()
   local resolved = manager:ResolveThemeID(p.theme)
   livePreview:SetTexture(manager:GetTextureFor('Settings', p.theme))
   livePreview:Show()
@@ -698,8 +762,13 @@ if SlashCmdList and SlashCmdList.ARMORYPERF then SlashCmdList.ARMORYPERF() end
 end)
 end
 end
-ns.ApplyTheme()
+if category ~= 'Appearance' then ns.ApplyTheme() end
+if applyFooter then
+  applyFooter:SetDisabledState(category == 'Appearance' and ns.ThemeManager
+    and not ns.ThemeManager:HasPendingChanges())
 end
+end
+-- ============================================================
 -- ============================================================
 -- LEFT SIDEBAR NAVIGATION WITH TREE CONNECTORS
 -- ============================================================
@@ -797,9 +866,9 @@ local footer = Label(frame, 'Armory Prototype  •  Modern Armory', 11, 0.65, 0.
 footer:SetPoint('BOTTOMLEFT', 18, 18)
 local closeFooter = StyledButton(frame, 'Close', 95, 28, false, function() frame:Hide() end)
 closeFooter:SetPoint('BOTTOMRIGHT', -18, 12)
-local applyFooter = StyledButton(frame, 'Apply', 95, 28, true, function()
+applyFooter = StyledButton(frame, 'Apply', 95, 28, true, function()
 if activeCategory == 'Appearance' and ns.ThemeManager then
-  ns.ThemeManager:ApplyPending()
+  if ns.ThemeManager:HasPendingChanges() then ns.ThemeManager:ApplyPending() end
 else
   ns.ApplyTheme()
 end
