@@ -22,6 +22,7 @@ UI\Performance.lua
 Debug\ModuleProfiler.lua
 Debug\BugCatcher.lua
 Debug\DebugLog.lua
+Modules\Minimap\Minimap.lua
 UI\MinimapButton.lua
 UI\GameMenuButton.lua
 Core\Events.lua
