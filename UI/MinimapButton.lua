@@ -55,6 +55,19 @@ else
 end
 end
 
+-- Respect the saved preference without hiding Blizzard's minimap.
+-- This can also be called when a future Settings toggle changes.
+function ns.UpdateMinimapButtonVisibility()
+    if not ns.minimapBtn then return end
+    local visible = true
+    if ns.GetSetting then
+        visible = ns.GetSetting('showMinimap') ~= false
+    elseif ArmoryPrototypeDB and ArmoryPrototypeDB.settings then
+        visible = ArmoryPrototypeDB.settings.showMinimap ~= false
+    end
+    ns.minimapBtn:SetShown(visible)
+end
+
 -- Builds the draggable circular Minimap button
 function ns.BuildMinimapButton()
   if ns.minimapBtn or not Minimap then return end
@@ -122,4 +135,5 @@ function ns.BuildMinimapButton()
   end)
 
   ns.UpdateMinimapButtonPosition()
+  ns.UpdateMinimapButtonVisibility()
 end
