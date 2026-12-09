@@ -281,8 +281,11 @@ local function Build()
   pendingNotice:SetPoint('TOPLEFT', 500, -570)
   pendingNotice:Hide()
 
-  -- Dynamic Widget Pool for Page Content
+  -- Reuse top-level page buttons instead of allocating a new frame on each Render.
+  -- Complex cards and sliders are left unchanged in this focused pass.
   local dynamicWidgets = {}
+  local buttonPool = {}
+  local buttonCount = 0
   local function RegisterWidget(w)
     dynamicWidgets[#dynamicWidgets + 1] = w
     return w
@@ -291,16 +294,36 @@ local function Build()
   local function ClearControls()
     for _, w in ipairs(dynamicWidgets) do
       w:Hide()
+      -- Detach non-pooled page widgets as before. They are not reused yet.
       w:SetParent(nil)
     end
     wipe(dynamicWidgets)
+    for _, button in ipairs(buttonPool) do
+      button:Hide()
+      button:SetScript('OnClick', nil)
+    end
+    buttonCount = 0
   end
 
   local function AddButton(text, x, y, width, callback, isPrimary)
-local b = RegisterWidget(StyledButton(frame, text, width, 27, isPrimary, callback))
-b:SetPoint('TOPLEFT', x, y)
-return b
-end
+    buttonCount = buttonCount + 1
+    local b = buttonPool[buttonCount]
+    if not b then
+      b = StyledButton(frame, text, width, 27, isPrimary, callback)
+      buttonPool[buttonCount] = b
+    end
+    b._isPrimary = isPrimary == true
+    b._selected = false
+    b:SetSize(width or 120, 27)
+    b:ClearAllPoints()
+    b:SetPoint('TOPLEFT', x, y)
+    b.label:SetText(text or '')
+    b:SetScript('OnClick', callback)
+    b:SetSelected(false)
+    b:SetDisabledState(false)
+    b:Show()
+    return b
+  end
 -- ============================================================
 -- STAT PRIORITY PAGE (MODERN ARMORY LAYOUT + DRAG & ARROWS)
 -- ============================================================
@@ -1130,87 +1153,104 @@ end
 -- ============================================================
 local expanded = {}
 local navItems = {}
+local navPool = {}
 local function ClearNav()
-for _, item in ipairs(navItems) do
-item:Hide()
-item:SetParent(nil)
+  for _, item in ipairs(navItems) do item:Hide() end
+  wipe(navItems)
 end
-wipe(navItems)
+local function NavItem(key, kind)
+  local item = navPool[key]
+  if item then return item end
+  item = CreateFrame('Button', nil, frame)
+  if kind == 'category' then
+    item:SetSize(206, 28)
+    local hl = item:CreateTexture(nil, 'HIGHLIGHT')
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 0.85, 0.45, 0.08)
+    item.arrow = Label(item, '', 11, 0.86, 0.72, 0.42)
+    item.arrow:SetPoint('LEFT', 8, 0)
+    item.caption = Label(item, '', 13)
+    item.caption:SetPoint('LEFT', 24, 0)
+  else
+    item:SetSize(188, 25)
+    local branch = item:CreateTexture(nil, 'ARTWORK')
+    branch:SetPoint('LEFT', -10, 0)
+    branch:SetSize(8, 1)
+    branch:SetColorTexture(0.32, 0.30, 0.25, 0.85)
+    item.activeBg = item:CreateTexture(nil, 'BACKGROUND')
+    item.activeBg:SetAllPoints()
+    item.activeBg:SetColorTexture(0.24, 0.19, 0.10, 0.92)
+    item.activeBg:Hide()
+    local subHl = item:CreateTexture(nil, 'HIGHLIGHT')
+    subHl:SetAllPoints()
+    subHl:SetColorTexture(1, 0.85, 0.45, 0.07)
+    item.caption = Label(item, '', 12)
+    item.caption:SetPoint('LEFT', 8, 0)
+    ns.ApplyBorder(item, 0.65, 0.50, 0.24, 0.90)
+  end
+  navPool[key] = item
+  return item
 end
-local function RebuildNav()
-ClearNav()
-local y = -88
-for _, entry in ipairs(nav) do
-local category = entry[1]
-local isOpen = expanded[category] == true
-local isCatActive = (activeCategory == category)
-local catBtn = CreateFrame('Button', nil, frame)
-catBtn:SetPoint('TOPLEFT', 10, y)
-catBtn:SetSize(206, 28)
-navItems[#navItems + 1] = catBtn
-local hl = catBtn:CreateTexture(nil, 'HIGHLIGHT')
-hl:SetAllPoints()
-hl:SetColorTexture(1, 0.85, 0.45, 0.08)
-local arrow = Label(catBtn, isOpen and 'v' or '>', 11, 0.86, 0.72, 0.42)
-arrow:SetPoint('LEFT', 8, 0)
-local catLabel = Label(catBtn, category, 13, isCatActive and 0.96 or 0.90, isCatActive and 0.94 or 0.88, isCatActive and 0.88 or 0.82)
-catLabel:SetPoint('LEFT', 24, 0)
-catBtn:SetScript('OnClick', function()
-local wasOpen = expanded[category]
-wipe(expanded)
-if not wasOpen then expanded[category] = true end
-Render(category, entry[2][1])
-RebuildNav()
-end)
-y = y - 30
-if isOpen then
-local subs = entry[2]
-local startY = y
-for sIdx, sub in ipairs(subs) do
-local isSubActive = (isCatActive and activeSubpage == sub)
-local subBtn = CreateFrame('Button', nil, frame)
-subBtn:SetPoint('TOPLEFT', 28, y)
-subBtn:SetSize(188, 25)
-navItems[#navItems + 1] = subBtn
--- Tree branch horizontal tick
-local branch = subBtn:CreateTexture(nil, 'ARTWORK')
-branch:SetPoint('LEFT', -10, 0)
-branch:SetSize(8, 1)
-branch:SetColorTexture(0.32, 0.30, 0.25, 0.85)
-if isSubActive then
-local activeBg = subBtn:CreateTexture(nil, 'BACKGROUND')
-activeBg:SetAllPoints()
-activeBg:SetColorTexture(0.24, 0.19, 0.10, 0.92)
-ns.ApplyBorder(subBtn, 0.65, 0.50, 0.24, 0.90)
-else
-local subHl = subBtn:CreateTexture(nil, 'HIGHLIGHT')
-subHl:SetAllPoints()
-subHl:SetColorTexture(1, 0.85, 0.45, 0.07)
-end
-local subLabel = Label(subBtn, sub, 12,
-isSubActive and 0.98 or 0.78,
-isSubActive and 0.94 or 0.77,
-isSubActive and 0.82 or 0.73)
-subLabel:SetPoint('LEFT', 8, 0)
-subBtn:SetScript('OnClick', function()
-Render(category, sub)
-RebuildNav()
-end)
-y = y - 27
-end
--- Vertical tree spine connecting all child subpages
-local spineHeight = (#subs * 27) - 13
-if spineHeight > 0 then
-local spineFrame = CreateFrame('Frame', nil, frame)
-spineFrame:SetPoint('TOPLEFT', 18, startY + 2)
-spineFrame:SetSize(1, spineHeight)
-local spineTex = spineFrame:CreateTexture(nil, 'ARTWORK')
+local navSpine = CreateFrame('Frame', nil, frame)
+local spineTex = navSpine:CreateTexture(nil, 'ARTWORK')
 spineTex:SetAllPoints()
 spineTex:SetColorTexture(0.32, 0.30, 0.25, 0.85)
-navItems[#navItems + 1] = spineFrame
-end
-end
-end
+navSpine:Hide()
+local function RebuildNav()
+  ClearNav()
+  navSpine:Hide()
+  local y = -88
+  for _, entry in ipairs(nav) do
+    local category = entry[1]
+    local isOpen = expanded[category] == true
+    local isCatActive = activeCategory == category
+    local catBtn = NavItem('cat:' .. category, 'category')
+    catBtn:ClearAllPoints()
+    catBtn:SetPoint('TOPLEFT', 10, y)
+    catBtn.arrow:SetText(isOpen and 'v' or '>')
+    catBtn.caption:SetText(category)
+    catBtn.caption:SetTextColor(isCatActive and 0.96 or 0.90,
+      isCatActive and 0.94 or 0.88, isCatActive and 0.88 or 0.82)
+    catBtn:SetScript('OnClick', function()
+      local wasOpen = expanded[category]
+      wipe(expanded)
+      if not wasOpen then expanded[category] = true end
+      Render(category, entry[2][1])
+      RebuildNav()
+    end)
+    catBtn:Show()
+    navItems[#navItems + 1] = catBtn
+    y = y - 30
+    if isOpen then
+      local subs = entry[2]
+      local startY = y
+      for _, sub in ipairs(subs) do
+        local isSubActive = isCatActive and activeSubpage == sub
+        local subBtn = NavItem('sub:' .. category .. ':' .. sub, 'sub')
+        subBtn:ClearAllPoints()
+        subBtn:SetPoint('TOPLEFT', 28, y)
+        subBtn.caption:SetText(sub)
+        subBtn.caption:SetTextColor(isSubActive and 0.98 or 0.78,
+          isSubActive and 0.94 or 0.77, isSubActive and 0.82 or 0.73)
+        subBtn.activeBg:SetShown(isSubActive)
+        ns.ApplyBorder(subBtn, 0.65, 0.50, 0.24, isSubActive and 0.90 or 0)
+        subBtn:SetScript('OnClick', function()
+          Render(category, sub)
+          RebuildNav()
+        end)
+        subBtn:Show()
+        navItems[#navItems + 1] = subBtn
+        y = y - 27
+      end
+      local spineHeight = (#subs * 27) - 13
+      if spineHeight > 0 then
+        navSpine:ClearAllPoints()
+        navSpine:SetPoint('TOPLEFT', 18, startY + 2)
+        navSpine:SetSize(1, spineHeight)
+        navSpine:Show()
+      end
+    end
+  end
 end
 local initialCat = ns.GetSetting('settingsPage') or 'Stat Priority'
 expanded[initialCat] = true
