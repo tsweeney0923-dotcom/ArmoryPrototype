@@ -42,12 +42,24 @@ function manager:Initialize()
     system.profiles = system.profiles or {}
     system.characters = system.characters or {}
 
-    -- Never migrate custom data into Default. It is an immutable reset point.
-    -- A fresh copy is used so previous accidental mutations cannot persist.
+    -- ============================================================
+-- DEFAULT PROFILE INITIALIZATION
+--
+-- Create the protected Default profile only when missing.
+-- Avoid unnecessary allocations during repeated initialization.
+--
+-- Default remains read-only through Profile Manager APIs.
+-- ============================================================
+
+if not system.profiles.Default then
+
     system.profiles.Default = {
-        name = 'Default', protected = true,
+        name = 'Default',
+        protected = true,
         settings = DeepCopy(DEFAULT_SETTINGS)
     }
+
+end
     return system
 end
 
