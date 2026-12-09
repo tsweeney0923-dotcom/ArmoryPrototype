@@ -5,6 +5,7 @@ local nav = {
   {'General',{'Window Behavior','Navigation','Scaling','Modules','Profiles'}},
   {'Appearance',{'Themes','Colors','Textures','Character Model'}},
   {'Character Sheet',{'Equipment','Statistics','Gear Audit'}},
+  {'Minimap',{'General','Button Drawer'}},
   {'Stat Priority',{'Recommended','Custom Priority'}},
   {'Gear Evaluation',{'Weight Profiles','Pawn Import','Comparisons'}},
   {'Developer Tools',{'Performance','Module Profiler','Bug Catcher','Debug Log','Garbage Collection'}},
@@ -990,6 +991,67 @@ else
     11, 0.77, 0.73, 0.65))
   note:SetPoint('TOPLEFT', 248, -580)
 end
+elseif category == 'Minimap' then
+  -- ============================================================
+  -- MINIMAP: configuration for the Blizzard-owned minimap.
+  -- The addon shortcut button remains managed by UI/MinimapButton.lua.
+  -- Drawer preferences are saved, but collection is Coming Soon.
+  -- ============================================================
+  frame.accentPreview:Hide()
+  accentText:Hide()
+  previewTitle:SetText('')
+  local mm = ns.MinimapModule
+  if not mm then
+    info:SetText('Minimap module is not loaded. Check ArmoryPrototype.toc.')
+  else
+    local settings = mm:GetSettings()
+    if subpage == 'Button Drawer' then
+      info:SetText('Configure the optional addon-button drawer. Collection is Coming Soon.')
+      local enabled = settings.drawerEnabled ~= false
+      AddButton('Button Drawer: ' .. (enabled and 'ON' or 'OFF'), 248, -190, 280, function()
+        mm:SetDrawerEnabled(not enabled)
+        Render('Minimap', 'Button Drawer')
+      end)
+      local collect = settings.drawerAutoCollect ~= false
+      AddButton('Auto Collect: ' .. (collect and 'ON' or 'OFF'), 248, -235, 280, function()
+        settings.drawerAutoCollect = not collect
+        Render('Minimap', 'Button Drawer')
+      end)
+      AddButton('Collection: Coming Soon', 248, -290, 280, function() end):SetDisabledState(true)
+      local note = RegisterWidget(Label(frame,
+        'No third-party addon buttons are moved yet. Their existing positions are preserved.',
+        11, .80, .76, .69))
+      note:SetPoint('TOPLEFT', 248, -342)
+    else
+      info:SetText('Minimap positioning and preferences. Blizzard map functionality is preserved.')
+      local locked = mm:IsLocked()
+      AddButton('Minimap: ' .. (locked and 'LOCKED' or 'UNLOCKED'), 248, -190, 280, function()
+        mm:SetLocked(not locked)
+        Render('Minimap', 'General')
+      end)
+      AddButton('Reset Minimap Position', 248, -235, 280, function()
+        mm:ResetPosition()
+        Render('Minimap', 'General')
+      end)
+      local scale = ns.ScaleManager and ns.ScaleManager:GetModuleScale('Minimap') or 1
+      AddButton(('Minimap Scale: %d%% (Open Scaling)'):format(math.floor(scale * 100 + .5)),
+        248, -280, 350, function()
+          Render('General', 'Scaling')
+        end)
+      local followTheme = settings.followTheme ~= false
+      AddButton('Follow Active Theme: ' .. (followTheme and 'ON' or 'OFF'),
+        248, -325, 280, function()
+          settings.followTheme = not followTheme
+          Render('Minimap', 'General')
+        end)
+      AddButton('Shape: Circle (other shapes coming later)', 248, -370, 350,
+        function() end):SetDisabledState(true)
+      local note = RegisterWidget(Label(frame,
+        'Scale uses General / Scaling. Theme-aware minimap artwork is not implemented yet.',
+        11, .80, .76, .69))
+      note:SetPoint('TOPLEFT', 248, -425)
+    end
+  end
 elseif category == 'General' and subpage == 'Modules' then
 -- ============================================================
 -- MODULE MANAGER: STAGE 1 (SAVED PREFERENCES ONLY)
