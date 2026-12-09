@@ -52,7 +52,12 @@ local function CheckAutoGC(memKB)
 end
 
 function ns.BuildPerfMonitor()
+  if ns.perfPanel then return ns.perfPanel end
   ns.perfPanel = CreateFrame('Frame', 'ArmoryPrototypePerfWindow', UIParent)
+  -- Register only this addon-owned window for live global/module scaling.
+  if ns.ScaleManager then
+    ns.ScaleManager:RegisterFrame('DeveloperTools', ns.perfPanel)
+  end
   table.insert(UISpecialFrames, 'ArmoryPrototypePerfWindow')
   ns.perfPanel:SetSize(315, 235)
   ns.perfPanel:SetClampedToScreen(true)
