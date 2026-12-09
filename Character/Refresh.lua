@@ -136,13 +136,55 @@ local order = priorityMode == 'custom'
 for i, row in ipairs(ns.rows) do
     local key = order[i] or ns.statNames[i]
 
-    row:SetText(
-        ('%d. %s  %.1f%%'):format(
-            i,
-            key,
-            tonumber(stats[key]) or 0
-        )
-    )
+    local value = stats[key]
+    local data = ns.GetStatBarData and ns.GetStatBarData(key, value)
+    local setting = ArmoryPrototypeDB and ArmoryPrototypeDB.statBars or {}
+    local style = setting.style or 'bars'
+    local pctText = (type(value) == 'number') and ('%.1f%%'):format(value) or '--'
+    local ratingText = data and ('  (%d)'):format(data.rating) or ''
+    row:SetText(('%d. %s  %s%s'):format(i, key, pctText,
+      setting.showRating == false and '' or ratingText))
+    local visual = ns.panel.statBars and ns.panel.statBars[i]
+    if visual then
+      local show = style ~= 'numbers'
+      visual.bar:SetShown(show)
+      visual.marker:SetShown(show and setting.showMarkers ~= false)
+      if show then
+        visual.bar:SetValue(data and data.progress or 0)
+        local mode = setting.colorMode or 'class'
+        local r,g,b = .86,.67,.32
+        if mode == 'class' then
+          local _,class = UnitClass('player')
+          local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+          if c then r,g,b=c.r,c.g,c.b end
+        elseif mode == 'theme' and ns.GetAccentColor then
+          r,g,b = ns.GetAccentColor()
+        elseif mode == 'custom' then
+          local c = setting.customColor or {.4,.7,1}
+          r,g,b=c[1],c[2],c[3]
+        elseif mode == 'proximity' then
+          local p = data and data.progress or 0
+          if p >= .9 then r,g,b=1,.22,.18
+          elseif p >= .7 then r,g,b=1,.57,.12
+          else r,g,b=.25,.78,.4 end
+        end
+        visual.bar:SetStatusBarColor(r,g,b)
+        visual.bar:SetScript('OnEnter',function(self)
+          if setting.tooltips == false then return end
+          GameTooltip:SetOwner(self,'ANCHOR_RIGHT')
+          GameTooltip:AddLine(key)
+          if data then
+            GameTooltip:AddLine(('Rating: %d | Estimated DR loss: %d'):format(data.rating,data.lost),1,1,1)
+            GameTooltip:AddLine(data.nextLimit and
+              ('Estimated %.1f%% toward next raw DR threshold (%.0f%%)'):format(data.progress*100,data.nextLimit)
+              or 'Above configured DR brackets',.9,.8,.55)
+            GameTooltip:AddLine('DR progress is an estimate; validate against game data.',.7,.7,.7)
+          else GameTooltip:AddLine('Rating data unavailable',.8,.8,.8) end
+          GameTooltip:Show()
+        end)
+        visual.bar:SetScript('OnLeave',function() GameTooltip:Hide() end)
+      end
+    end
 end
 
 -- Synchronize the character-sheet priority toggle.
