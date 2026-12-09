@@ -32,7 +32,7 @@ local handle
 local initialized = false
 local deferred = false
 local border
-local CIRCLE_MASK = 'Interface\\Minimap\\UI-Minimap-Background'
+
 -- ============================================================
 -- MINIMAP SHAPE MASKS
 --
