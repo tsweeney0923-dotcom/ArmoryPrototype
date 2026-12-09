@@ -2,7 +2,7 @@
 local addonName, ns = ...
 
 local nav = {
-  {'General',{'Window Behavior','Navigation','Profiles'}},
+  {'General',{'Window Behavior','Navigation','Modules','Profiles'}},
   {'Appearance',{'Themes','Colors','Textures','Character Model'}},
   {'Character Sheet',{'Equipment','Statistics','Gear Audit'}},
   {'Stat Priority',{'Recommended','Custom Priority'}},
@@ -615,6 +615,78 @@ else
   livePreviewCaption:Show()
   pendingNotice:SetText(manager:HasPendingChanges() and 'Unsaved appearance changes' or 'No pending appearance changes')
   pendingNotice:Show()
+end
+elseif category == 'General' and subpage == 'Modules' then
+-- ============================================================
+-- MODULE MANAGER: STAGE 1 (SAVED PREFERENCES ONLY)
+-- Current gameplay modules are NOT enabled/disabled here yet.
+-- ============================================================
+frame.accentPreview:Hide()
+accentText:Hide()
+previewTitle:SetText('')
+local manager = ns.ModuleManager
+if not manager then
+  info:SetText('Module Manager is not loaded. Check ArmoryPrototype.toc.')
+else
+  manager:Initialize()
+  info:SetText('Module preferences. Live enable/disable is not connected yet.')
+  -- Fixed order avoids pairs() rearranging the cards between renders.
+  local moduleOrder = {
+    'CharacterSheet', 'DeveloperTools', 'ActionBars', 'UnitFrames',
+    'Bags', 'QuestTracker', 'WorldMap', 'Minimap',
+    'Tooltips', 'GearEvaluation'
+  }
+  local pageSize = 5
+  frame.modulePage = math.max(1, math.min(frame.modulePage or 1, 2))
+  local startIndex = (frame.modulePage - 1) * pageSize + 1
+  for index = startIndex, math.min(startIndex + pageSize - 1, #moduleOrder) do
+    local moduleID = moduleOrder[index]
+    local module = manager:GetModule(moduleID)
+    if module then
+      local row = index - startIndex
+      local y = -165 - row * 76
+      local card = RegisterWidget(CreateCard(frame, 248, y, 688, 69, 0.085, 0.095, 0.11))
+      local title = Label(card, module.name, 13, 0.95, 0.90, 0.78)
+      title:SetPoint('TOPLEFT', 12, -8)
+      local description = Label(card, module.description, 11, 0.74, 0.73, 0.69)
+      description:SetPoint('TOPLEFT', 12, -30)
+      description:SetWidth(470)
+      description:SetJustifyH('LEFT')
+      if module.implemented then
+        local enabled = manager:IsEnabled(moduleID)
+        local toggle = StyledButton(card,
+          enabled and 'Preference: ON' or 'Preference: OFF', 154, 27, enabled,
+          function()
+            -- Stage 1 stores intent; it does not change live gameplay behavior.
+            manager:SetEnabled(moduleID, not manager:IsEnabled(moduleID))
+            Render('General', 'Modules')
+          end)
+        toggle:SetPoint('RIGHT', -12, 0)
+        RegisterWidget(toggle)
+      else
+        local coming = Label(card, 'COMING SOON', 12, 0.70, 0.61, 0.43)
+        coming:SetPoint('RIGHT', -16, 0)
+      end
+    end
+  end
+  local prev = AddButton('Previous', 248, -558, 120, function()
+    frame.modulePage = math.max(1, frame.modulePage - 1)
+    Render('General', 'Modules')
+  end)
+  prev:SetDisabledState(frame.modulePage == 1)
+  local nextBtn = AddButton('Next', 382, -558, 120, function()
+    frame.modulePage = math.min(2, frame.modulePage + 1)
+    Render('General', 'Modules')
+  end)
+  nextBtn:SetDisabledState(frame.modulePage == 2)
+  local pageLabel = RegisterWidget(Label(frame,
+    ('Page %d of 2'):format(frame.modulePage), 11, 0.80, 0.77, 0.69))
+  pageLabel:SetPoint('TOPLEFT', 520, -565)
+  AddButton('Reset Module Defaults', 695, -558, 230, function()
+    -- Only module preferences are reset; other settings remain unchanged.
+    manager:ResetDefaults()
+    Render('General', 'Modules')
+  end)
 end
 elseif category == 'Developer Tools' then
 frame.accentPreview:Hide()
