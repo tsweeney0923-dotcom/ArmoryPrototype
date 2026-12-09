@@ -33,7 +33,15 @@ local initialized = false
 local deferred = false
 local border
 local CIRCLE_MASK = 'Interface\\Minimap\\UI-Minimap-Background'
-local SQUARE_MASK = 'Interface\\ChatFrame\\ChatFrameBackground'
+-- ============================================================
+-- MINIMAP SHAPE MASKS
+--
+-- Circle: Blizzard's original minimap mask.
+-- Square: Solid white texture used as an opaque square mask.
+-- Decorative city borders are handled separately.
+-- ============================================================
+
+local SQUARE_MASK = 'Interface\\Buttons\\WHITE8X8'
 -- The Blizzard circular mask is restored by the default minimap texture.
 -- Use a known stock minimap mask rather than the decorative frame image.
 local BLIZZARD_CIRCLE_MASK = 'Textures\\MinimapMask'
