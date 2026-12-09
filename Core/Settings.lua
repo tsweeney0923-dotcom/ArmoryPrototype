@@ -31,3 +31,6 @@ function ns.SetSetting(key, value)
   if ns.ApplyTheme then ns.ApplyTheme() end
   return true
 end
+
+-- Theme selections are staged by ThemeManager; normal settings remain immediate.
+-- ApplyPending writes the appearance preferences together and calls ApplyTheme once.
