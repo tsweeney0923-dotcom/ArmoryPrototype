@@ -24,6 +24,8 @@ Debug\BugCatcher.lua
 Debug\DebugLog.lua
 Modules\Minimap\Minimap.lua
 Modules\Minimap\ButtonDrawer.lua
+Modules\Whispers\WhisperManager.lua
+Modules\Whispers\WhisperWindow.lua
 UI\MinimapButton.lua
 UI\GameMenuButton.lua
 Core\Events.lua

@@ -40,6 +40,20 @@ manager.modules = {
         defaultEnabled = true
     },
 
+    Minimap = {
+        name = 'Minimap Enhancements',
+        description = 'Custom minimap styling, shape masks, and button drawer.',
+        implemented = true,
+        defaultEnabled = true
+    },
+
+    Whispers = {
+        name = 'Whisper Windows',
+        description = 'Tabbed or separate Modern Armory instant-messenger whisper windows.',
+        implemented = true,
+        defaultEnabled = true
+    },
+
     ActionBars = {
         name = 'Action Bars',
         description = 'Customizable action bars, keybindings, and cooldowns.',
@@ -71,13 +85,6 @@ manager.modules = {
     WorldMap = {
         name = 'World Map',
         description = 'Themed map interface and navigation enhancements.',
-        implemented = false,
-        defaultEnabled = true
-    },
-
-    Minimap = {
-        name = 'Minimap Enhancements',
-        description = 'Custom minimap styling and tracking controls.',
         implemented = false,
         defaultEnabled = true
     },

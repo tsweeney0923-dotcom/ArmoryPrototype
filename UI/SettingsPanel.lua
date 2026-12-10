@@ -6,6 +6,7 @@ local nav = {
   {'Appearance',{'Themes','Colors','Textures','Character Model'}},
   {'Character Sheet',{'Equipment','Statistics','Gear Audit'}},
   {'Minimap',{'General','Button Drawer'}},
+  {'Whispers',{'General','History & Actions'}},
   {'Stat Priority',{'Recommended','Custom Priority'}},
   {'Gear Evaluation',{'Weight Profiles','Pawn Import','Comparisons'}},
   {'Developer Tools',{'Performance','Module Profiler','Bug Catcher','Debug Log','Garbage Collection'}},
@@ -112,9 +113,9 @@ local function Build()
   table.insert(UISpecialFrames, 'ArmoryPrototypeSettingsWindow')
   ns.settingsWindow = frame
   -- Register Settings with the Universal Scale Manager.
-if ns.ScaleManager then
+  if ns.ScaleManager then
     ns.ScaleManager:RegisterFrame('Settings', frame)
-end
+  end
   frame:SetSize(960, 660)
   frame:SetPoint('CENTER', UIParent, 'CENTER', ns.GetSetting('settingsX'), ns.GetSetting('settingsY'))
   frame:SetMovable(true)
@@ -160,7 +161,7 @@ end
   end
 
   -- Top-Left Header Title
-   frame.title = Label(frame, 'ARMORY SETTINGS', 20, 0.92, 0.82, 0.56)
+  frame.title = Label(frame, 'ARMORY SETTINGS', 20, 0.92, 0.82, 0.56)
   frame.title:SetPoint('TOPLEFT', 84, -18)
 
   local subtitle = Label(frame, 'Armory Prototype', 11, 0.78, 0.76, 0.72)
@@ -287,7 +288,6 @@ end
   pendingNotice:Hide()
 
   -- Reuse top-level page buttons instead of allocating a new frame on each Render.
-  -- Complex cards and sliders are left unchanged in this focused pass.
   local dynamicWidgets = {}
   local buttonPool = {}
   local buttonCount = 0
@@ -299,7 +299,6 @@ end
   local function ClearControls()
     for _, w in ipairs(dynamicWidgets) do
       w:Hide()
-      -- Detach non-pooled page widgets as before. They are not reused yet.
       w:SetParent(nil)
     end
     wipe(dynamicWidgets)
@@ -329,808 +328,900 @@ end
     b:Show()
     return b
   end
--- ============================================================
--- STAT PRIORITY PAGE (MODERN ARMORY LAYOUT + DRAG & ARROWS)
--- ============================================================
-local function RenderStatPriority(subpage, RenderFn)
-previewTitle:SetText('')
-frame.accentPreview:Hide()
-accentText:Hide()
-local specIndex = GetSpecialization()
-local specID, specName, _, specIcon = 0, 'No Specialization', nil, 'Interface\\Icons\\INV_Misc_QuestionMark'
-if specIndex then
-specID, specName, _, specIcon = GetSpecializationInfo(specIndex)
-end
-info:SetText('Choose how secondary stats are ordered on your character sheet.')
--- 1. Specialization Banner Card
-local specCard = RegisterWidget(CreateCard(frame, 248, -154, 688, 44, 0.095, 0.105, 0.12))
-local iconTex = specCard:CreateTexture(nil, 'ARTWORK')
-iconTex:SetSize(30, 30)
-iconTex:SetPoint('LEFT', 8, 0)
-iconTex:SetTexture(specIcon or 'Interface\\Icons\\INV_Misc_QuestionMark')
-local iconFrame = CreateFrame('Frame', nil, specCard)
-iconFrame:SetAllPoints(iconTex)
-ns.ApplyBorder(iconFrame, 0.55, 0.44, 0.24, 0.9)
-local specLabel = Label(specCard, 'Current specialization: |cffffffff' .. tostring(specName) .. '|r', 13, 0.85, 0.83, 0.78)
-specLabel:SetPoint('LEFT', iconTex, 'RIGHT', 12, 0)
--- 2. Segmented Mode Switch (Recommended | Custom)
-ArmoryPrototypeDB = ArmoryPrototypeDB or {}
-local priorityMode = ArmoryPrototypeDB.priorityMode or 'recommended'
-local segContainer = RegisterWidget(CreateCard(frame, 482, -210, 222, 30, 0.065, 0.072, 0.082))
-local recBtn = StyledButton(segContainer, 'Recommended', 109, 26, false, function()
-ArmoryPrototypeDB.priorityMode = 'recommended'
-if ns.panel and ns.panel:IsShown() then ns.Refresh() end
-RenderFn('Stat Priority', 'Recommended')
-end)
-recBtn:SetPoint('LEFT', 2, 0)
-recBtn:SetSelected(priorityMode == 'recommended')
-local cusBtn = StyledButton(segContainer, 'Custom', 109, 26, false, function()
-ArmoryPrototypeDB.priorityMode = 'custom'
-ns.CurrentOrder()
-if ns.panel and ns.panel:IsShown() then ns.Refresh() end
-RenderFn('Stat Priority', 'Custom Priority')
-end)
-cusBtn:SetPoint('RIGHT', -2, 0)
-cusBtn:SetSelected(priorityMode == 'custom')
-local modeDivider = RegisterWidget(Block(frame, 248, -248, 688, 1, 0.24, 0.22, 0.18, 0.75))
--- 3. RECOMMENDED ORDER Card
-local recCard = RegisterWidget(CreateCard(frame, 248, -258, 688, 68, 0.085, 0.095, 0.11))
-local recHeader = Label(recCard, 'RECOMMENDED ORDER', 11, 0.86, 0.72, 0.42)
-recHeader:SetPoint('TOPLEFT', 14, -10)
-local recommended = ns.DefaultOrder()
-local recOrderText = Label(recCard, table.concat(recommended, '  >  '), 13, 0.95, 0.93, 0.88)
-recOrderText:SetPoint('TOPLEFT', 14, -29)
-local recSource = Label(recCard, 'Source: SpecPresets.lua', 10, 0.60, 0.59, 0.56)
-recSource:SetPoint('BOTTOMLEFT', 14, 8)
-local recNote = Label(recCard, 'Specialization preset', 10, 0.60, 0.59, 0.56)
-recNote:SetPoint('BOTTOMRIGHT', -14, 8)
--- 4. CUSTOM PRIORITY Card (Drag-and-Drop + Up/Down Arrow Buttons)
-local customCard = RegisterWidget(CreateCard(frame, 248, -336, 688, 200, 0.085, 0.095, 0.11))
-local customHeader = Label(customCard, 'CUSTOM PRIORITY', 11, 0.86, 0.72, 0.42)
-customHeader:SetPoint('TOPLEFT', 14, -10)
-local customSub = Label(customCard,
-priorityMode == 'custom'
-and 'Drag rows or use the arrows to reorder.'
-or 'Switch to Custom mode above to drag or reorder stats.',
-11, 0.72, 0.71, 0.67)
-customSub:SetPoint('TOPLEFT', 14, -26)
-local order = ns.CurrentOrder()
-local isCustom = (priorityMode == 'custom')
-local rowFrames = {}
-for i = 1, 4 do
-local index = i
-local rowY = -46 - ((i - 1) * 31)
-local rowFrame = CreateFrame('Button', nil, customCard)
-rowFrame:SetPoint('TOPLEFT', 14, rowY)
-rowFrame:SetSize(660, 27)
-rowFrame.bg = rowFrame:CreateTexture(nil, 'BACKGROUND')
-rowFrame.bg:SetAllPoints()
-rowFrame.bg:SetColorTexture(isCustom and 0.11 or 0.08, isCustom and 0.12 or 0.09, isCustom and 0.14 or 0.10, 0.95)
-ns.ApplyBorder(rowFrame, isCustom and 0.34 or 0.22, isCustom and 0.31 or 0.20, isCustom and 0.24 or 0.17, 0.85)
-rowFrames[i] = rowFrame
--- Grip dots (::)
-local grip = Label(rowFrame, '::', 12, isCustom and 0.65 or 0.35, isCustom and 0.63 or 0.34, isCustom and 0.58 or 0.32)
-grip:SetPoint('LEFT', 10, 0)
--- Rank number badge
-local rank = Label(rowFrame, tostring(index), 12, isCustom and 0.90 or 0.50, isCustom and 0.76 or 0.48, isCustom and 0.44 or 0.44)
-rank:SetPoint('LEFT', 34, 0)
--- Stat name
-local statText = Label(rowFrame, order[index] or '?', 12, isCustom and 0.95 or 0.55, isCustom and 0.93 or 0.54, isCustom and 0.88 or 0.51)
-statText:SetPoint('LEFT', 58, 0)
--- Drag-and-drop reordering when in Custom mode
-if isCustom then
-rowFrame:RegisterForDrag('LeftButton')
-rowFrame:SetMovable(true)
-rowFrame:SetScript('OnDragStart', function(self)
-self._dragging = true
-self:SetFrameLevel(customCard:GetFrameLevel() + 10)
-ns.ApplyBorder(self, 0.86, 0.67, 0.32, 1)
-self:StartMoving()
-end)
-rowFrame:SetScript('OnDragStop', function(self)
-if not self._dragging then return end
-self._dragging = false
-self:StopMovingOrSizing()
-local _, cy = self:GetCenter()
-local targetIndex = index
-local bestDist = math.huge
-for j, other in ipairs(rowFrames) do
-local _, oy = other:GetCenter()
-if cy and oy then
-local dist = math.abs(cy - oy)
-if dist < bestDist then
-bestDist = dist
-targetIndex = j
-end
-end
-end
-if targetIndex ~= index then
-local moved = table.remove(order, index)
-table.insert(order, targetIndex, moved)
-if ns.panel and ns.panel:IsShown() then ns.Refresh() end
-end
-RenderFn('Stat Priority', 'Custom Priority')
-end)
-end
--- Compact Up / Down arrow buttons on the right of the row
-local downBtn = StyledButton(rowFrame, 'v', 24, 21, false, function()
-if index < 4 then
-order[index], order[index + 1] = order[index + 1], order[index]
-if ns.panel and ns.panel:IsShown() then ns.Refresh() end
-RenderFn('Stat Priority', 'Custom Priority')
-end
-end)
-downBtn:SetPoint('RIGHT', -6, 0)
-downBtn:SetDisabledState((not isCustom) or index == 4)
-local upBtn = StyledButton(rowFrame, '^', 24, 21, false, function()
-if index > 1 then
-order[index], order[index - 1] = order[index - 1], order[index]
-if ns.panel and ns.panel:IsShown() then ns.Refresh() end
-RenderFn('Stat Priority', 'Custom Priority')
-end
-end)
-upBtn:SetPoint('RIGHT', downBtn, 'LEFT', -4, 0)
-upBtn:SetDisabledState((not isCustom) or index == 1)
-end
--- Underlined "Reset custom to recommended" link button inside bottom-left of card
-local resetLink = CreateFrame('Button', nil, customCard)
-resetLink:SetPoint('BOTTOMLEFT', 14, 8)
-resetLink:SetSize(185, 18)
-local resetLabel = Label(resetLink, 'Reset custom to recommended', 11,
-isCustom and 0.86 or 0.45,
-isCustom and 0.72 or 0.44,
-isCustom and 0.42 or 0.40)
-resetLabel:SetPoint('LEFT', 0, 0)
-local underline = resetLink:CreateTexture(nil, 'ARTWORK')
-underline:SetPoint('BOTTOMLEFT', resetLabel, 'BOTTOMLEFT', 0, -1)
-underline:SetPoint('BOTTOMRIGHT', resetLabel, 'BOTTOMRIGHT', 0, -1)
-underline:SetHeight(1)
-underline:SetColorTexture(isCustom and 0.86 or 0.45, isCustom and 0.72 or 0.44, isCustom and 0.42 or 0.40, 0.8)
-if isCustom then
-resetLink:SetScript('OnClick', function()
-ArmoryPrototypeDB.orders[specID or 0] = ns.DefaultOrder()
-if ns.panel and ns.panel:IsShown() then ns.Refresh() end
-RenderFn('Stat Priority', 'Custom Priority')
-end)
-else
-resetLink:Disable()
-end
--- 5. CUSTOM PREVIEW Card & Footer Info Note
-local previewCard = RegisterWidget(CreateCard(frame, 248, -544, 688, 42, 0.085, 0.095, 0.11))
-local prevHeader = Label(previewCard, 'CUSTOM PREVIEW', 10, 0.86, 0.72, 0.42)
-prevHeader:SetPoint('TOPLEFT', 14, -6)
-local prevChain = Label(previewCard, table.concat(order, '  >  '), 12, 0.94, 0.92, 0.86)
-prevChain:SetPoint('TOPLEFT', 14, -21)
-local noteText = RegisterWidget(Label(frame, 'Saved per specialization. Switching modes preserves your custom order.', 10, 0.68, 0.67, 0.63))
-noteText:SetPoint('TOPLEFT', 252, -591)
-end
-local activeCategory = ns.GetSetting('settingsPage') or 'Stat Priority'
-local activeSubpage = nil
-local applyFooter -- footer button is created below Render
-local function Render(category, subpage)
-activeCategory = category
-activeSubpage = subpage
-ns.SetSetting('settingsPage', category)
-ClearControls()
-livePreview:Hide()
-livePreviewLabel:Hide()
-livePreviewCaption:Hide()
-pendingNotice:Hide()
-pageTitle:SetText(category .. (subpage and ('  /  ' .. subpage) or ''))
-info:SetText('Configuration for ' .. category .. '. Additional controls will be added as each module is implemented.')
-previewTitle:SetText('ACTIVE ACCENT')
-frame.accentPreview:ClearAllPoints()
-frame.accentPreview:SetPoint('TOPLEFT', frame, 'TOPLEFT', 248, -186)
-frame.accentPreview:Show()
-accentText:Show()
-if category == 'Character Sheet' and subpage == 'Statistics' then
-  previewTitle:SetText('STAT DISPLAY')
-  frame.accentPreview:Hide()
-  accentText:Hide()
-  ArmoryPrototypeDB = ArmoryPrototypeDB or {}
-  ArmoryPrototypeDB.statBars = ArmoryPrototypeDB.statBars or {}
-  local cfg = ArmoryPrototypeDB.statBars
-  info:SetText('Configure secondary stat bars. Changes save immediately.')
-  local function Toggle(key, label, default, y)
-    local enabled = cfg[key]
-    if enabled == nil then enabled = default end
-    AddButton(label .. ': ' .. (enabled and 'ON' or 'OFF'), 248, y, 285, function()
-      cfg[key] = not enabled
-      if ns.panel and ns.panel:IsShown() then ns.Refresh() end
-      Render('Character Sheet', 'Statistics')
-    end)
-  end
-  AddButton('Display: ' .. (cfg.style == 'numbers' and 'Numbers Only' or 'Bars'),248,-200,285,function()
-    cfg.style = cfg.style == 'numbers' and 'bars' or 'numbers'
-    if ns.panel and ns.panel:IsShown() then ns.Refresh() end
-    Render('Character Sheet','Statistics')
-  end)
-  local modes = {class='Class Color',theme='Theme Color',proximity='DR Proximity',custom='Custom Color'}
-  AddButton('Bar Color: ' .. (modes[cfg.colorMode or 'class']),248,-243,285,function(owner)
-    if MenuUtil and MenuUtil.CreateContextMenu then
-      MenuUtil.CreateContextMenu(owner,function(_,root)
-        for _,id in ipairs({'class','theme','proximity','custom'}) do
-          root:CreateButton(modes[id],function()
-            cfg.colorMode=id
-            if ns.panel and ns.panel:IsShown() then ns.Refresh() end
-            Render('Character Sheet','Statistics')
-          end)
-        end
-      end)
-    else
-      local ids={'class','theme','proximity','custom'}
-      for i,id in ipairs(ids) do
-        if id==(cfg.colorMode or 'class') then cfg.colorMode=ids[i%#ids+1] break end
-      end
-      if ns.panel and ns.panel:IsShown() then ns.Refresh() end
-      Render('Character Sheet','Statistics')
-    end
-  end)
-  AddButton('Choose Bar Color',248,-286,285,function()
-    if not ColorPickerFrame or not ColorPickerFrame.SetupColorPickerAndShow then return end
-    local c=cfg.customColor or {.4,.7,1}
-    ColorPickerFrame:SetupColorPickerAndShow({r=c[1],g=c[2],b=c[3],hasOpacity=false,
-      swatchFunc=function()
-        local r,g,b=ColorPickerFrame:GetColorRGB()
-        cfg.customColor={r,g,b};cfg.colorMode='custom'
-        if ns.panel and ns.panel:IsShown() then ns.Refresh() end
-      end,
-      cancelFunc=function() cfg.customColor={c[1],c[2],c[3]}
-        if ns.panel and ns.panel:IsShown() then ns.Refresh() end end})
-  end)
-  Toggle('showRating','Show Rating Values',true,-329)
-  Toggle('showMarkers','Show DR Markers',true,-372)
-  Toggle('tooltips','Detailed Tooltips',true,-415)
-  AddButton('Reset Stat Bar Settings',248,-475,285,function()
-    ArmoryPrototypeDB.statBars = nil
-    if ns.panel and ns.panel:IsShown() then ns.Refresh() end
-    Render('Character Sheet','Statistics')
-  end)
-  local note = RegisterWidget(Label(frame,'DR proximity is estimated from Blizzard rating bonus; not a verified raw rating conversion.',11,.8,.75,.65))
-  note:SetPoint('TOPLEFT',248,-530)
-elseif category == 'Stat Priority' then
-pageTitle:SetText('Stat Priority')
-RenderStatPriority(subpage, Render)
-elseif category == 'Appearance' then
--- Appearance is staged; other Settings pages continue saving normally.
-local manager = ns.ThemeManager
-if not manager then
-  info:SetText('Theme Manager not loaded. Check ArmoryPrototype.toc.')
-else
-  local p = manager:GetPending()
-  -- One selection menu for automatic modes and all 12 cities.
-  local choices = {
-    {'Modern Armory','modernarmory'},
-    {'Auto Faction','autofaction'},
-    {'Auto Race','autorace'},
-    {'Stormwind','stormwind'}, {'Ironforge','ironforge'},
-    {'Darnassus','darnassus'}, {'Gnomeregan','gnomeregan'},
-    {'Exodar','exodar'}, {'Gilneas','gilneas'},
-    {'Orgrimmar','orgrimmar'}, {'Darkspear','darkspear'},
-    {'Thunder Bluff','thunderbluff'}, {'Undercity','undercity'},
-    {'Silvermoon','silvermoon'}, {'Bilgewater','bilgewater'},
-  }
-  info:SetText('Preview your appearance. Only Apply changes the active theme.')
-  previewTitle:SetText('BASE THEME')
-  frame.accentPreview:Hide()
-  accentText:Hide()
-  local themeName = 'Modern Armory'
-  for _, choice in ipairs(choices) do
-    if p.theme == choice[2] then themeName = choice[1] break end
-  end
-  local menuButton = AddButton('Theme: ' .. themeName .. '  v', 248, -215, 220, function(owner)
-    if MenuUtil and MenuUtil.CreateContextMenu then
-      MenuUtil.CreateContextMenu(owner, function(_, root)
-        root:CreateTitle('Select Theme')
-        for _, choice in ipairs(choices) do
-          local label, id = choice[1], choice[2]
-          root:CreateButton(label, function()
-            p.theme = id
-            Render('Appearance', 'Themes')
-          end)
-        end
-      end)
-    else
-      -- Safe fallback for clients without the menu API.
-      for i, choice in ipairs(choices) do
-        if choice[2] == p.theme then
-          p.theme = choices[(i % #choices) + 1][2]
-          Render('Appearance', 'Themes')
-          return
-        end
-      end
-      p.theme = 'modernarmory'
-      Render('Appearance', 'Themes')
-    end
-  end)
-  local accentNames = {gold='Classic Gold', faction='Faction Color',
-    class='Character Class Color', custom='Custom Color'}
-  AddButton('Accent: ' .. (accentNames[p.accentMode] or 'Character Class Color') .. '  v',
-    248, -265, 220, function(owner)
-    local accents = {{'Classic Gold','gold'}, {'Faction Color','faction'},
-      {'Character Class Color','class'}, {'Custom Color','custom'}}
-    if MenuUtil and MenuUtil.CreateContextMenu then
-      MenuUtil.CreateContextMenu(owner, function(_, root)
-        root:CreateTitle('Accent Color')
-        for _, choice in ipairs(accents) do
-          local label, id = choice[1], choice[2]
-          root:CreateButton(label, function()
-            p.accentMode = id
-            Render('Appearance', 'Themes')
-          end)
-        end
-      end)
-    else
-      local order = {'gold','faction','class','custom'}
-      for i, id in ipairs(order) do
-        if id == p.accentMode then
-          p.accentMode = order[(i % #order) + 1]
-          break
-        end
-      end
-      Render('Appearance', 'Themes')
-    end
-  end)
-  AddButton('Choose Custom Color', 248, -315, 220, function()
-    OpenCustomColorPicker(function() Render('Appearance', 'Themes') end)
-  end)
-  AddButton('Faction Emblem: ' .. (p.factionEmblem and 'ON' or 'OFF'), 248, -365, 220, function()
-    p.factionEmblem = not p.factionEmblem
-    Render('Appearance', 'Themes')
-  end)
-  -- Accent swatch is preview-only; do not call ns.ApplyTheme here.
-  local cr, cg, cb = 0.86, 0.67, 0.32
-  if p.accentMode == 'custom' then
-    cr, cg, cb = unpack(p.customColor)
-  elseif p.accentMode == 'faction' then
-    if UnitFactionGroup('player') == 'Alliance' then
-      cr, cg, cb = 0.24, 0.49, 0.90
-    elseif UnitFactionGroup('player') == 'Horde' then
-      cr, cg, cb = 0.82, 0.19, 0.19
-    end
-  elseif p.accentMode == 'class' then
-    local _, class = UnitClass('player')
-    local color = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
-    if color then cr, cg, cb = color.r, color.g, color.b end
-  end
-  frame.accentPreview:SetColorTexture(cr, cg, cb, 1)
-  frame.accentPreview:ClearAllPoints()
-  frame.accentPreview:SetPoint('TOPLEFT', frame, 'TOPLEFT', 248, -420)
-  frame.accentPreview:Show()
-  accentText:SetText('Pending accent preview')
-  accentText:Show()
-  local resolved = manager:ResolveThemeID(p.theme)
-  livePreview:SetTexture(manager:GetTextureFor('Settings', p.theme))
-  livePreview:Show()
-  livePreviewLabel:Show()
-  livePreviewCaption:SetText('Preview: ' .. (manager.themes[resolved] and manager.themes[resolved].name or resolved)
-    .. ' | Accent: ' .. p.accentMode)
-  livePreviewCaption:Show()
-  pendingNotice:SetText(manager:HasPendingChanges() and 'Unsaved appearance changes' or 'No pending appearance changes')
-  pendingNotice:Show()
-end
-elseif category == 'General' and subpage == 'Scaling' then
--- ============================================================
--- UNIVERSAL SCALING: STAGE 1 PREVIEW / APPLY
--- Only saves preferences. Frame scaling is connected in Stage 2.
--- ============================================================
-frame.accentPreview:Hide()
-accentText:Hide()
-previewTitle:SetText('')
-local sm = ns.ScaleManager
-if not sm then
-  info:SetText('Scale Manager is not loaded. Check ArmoryPrototype.toc.')
-else
-  local pending = sm:GetPending()
-  info:SetText('Adjust scales, then Apply. No live UI frames are resized yet.')
-  local moduleIDs = sm:GetModuleIDs()
-  local totalPages = math.ceil(#moduleIDs / 5)
-  frame.scalePage = math.max(1, math.min(frame.scalePage or 1, totalPages))
 
-  local function ScaleRow(label, y, moduleID)
-    local current = moduleID and pending.modules[moduleID] or pending.global
-    local row = RegisterWidget(CreateCard(frame, 248, y, 688, 60))
-    local title = Label(row, label, 12, 0.93, 0.88, 0.77)
-    title:SetPoint('TOPLEFT', 12, -8)
-    local number = Label(row, ('%d%%'):format(math.floor(current * 100 + 0.5)),
-      12, 0.96, 0.79, 0.45)
-    number:SetPoint('TOPRIGHT', -15, -8)
-    local slider = CreateFrame('Slider', nil, row, 'OptionsSliderTemplate')
-    slider:SetPoint('TOPLEFT', 20, -33)
-    slider:SetSize(560, 16)
-    slider:SetMinMaxValues(50, 150)
-    slider:SetValueStep(1)
-    if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
-    slider:SetValue(math.floor(current * 100 + 0.5))
-    local lower = slider.Low or _G[slider:GetName() and (slider:GetName() .. 'Low') or '']
-    local upper = slider.High or _G[slider:GetName() and (slider:GetName() .. 'High') or '']
-    if lower then lower:SetText('50%') end
-    if upper then upper:SetText('150%') end
-    slider:SetScript('OnValueChanged', function(self, value)
-      local scale = math.floor(value + 0.5) / 100
-      if moduleID then sm:SetPreviewModule(moduleID, scale)
-      else sm:SetPreviewGlobal(scale) end
-      number:SetText(('%d%%'):format(math.floor(scale * 100 + 0.5)))
-      if frame.scaleNotice then
-        frame.scaleNotice:SetText(sm:HasPendingChanges()
-          and 'Unsaved scale changes' or 'No pending scale changes')
-      end
-      if applyFooter then applyFooter:SetDisabledState(not sm:HasPendingChanges()) end
-    end)
-    -- A native Slider is reused only for its current page lifetime.
-    return row
-  end
-
-  ScaleRow('Global UI Scale', -165, nil)
-  local start = (frame.scalePage - 1) * 5 + 1
-  for i = start, math.min(start + 4, #moduleIDs) do
-    local moduleID = moduleIDs[i]
-    ScaleRow(moduleID, -240 - (i - start) * 66, moduleID)
-  end
-  local prev = AddButton('Previous', 248, -577, 120, function()
-    frame.scalePage = math.max(1, frame.scalePage - 1)
-    Render('General', 'Scaling')
-  end)
-  prev:SetDisabledState(frame.scalePage == 1)
-  local nextBtn = AddButton('Next', 382, -577, 120, function()
-    frame.scalePage = math.min(totalPages, frame.scalePage + 1)
-    Render('General', 'Scaling')
-  end)
-  nextBtn:SetDisabledState(frame.scalePage == totalPages)
-  local pageLabel = RegisterWidget(Label(frame,
-    ('Page %d of %d'):format(frame.scalePage, totalPages), 11, 0.80, 0.77, 0.69))
-  pageLabel:SetPoint('TOPLEFT', 520, -585)
-  frame.scaleNotice = RegisterWidget(Label(frame,
-    sm:HasPendingChanges() and 'Unsaved scale changes' or 'No pending scale changes',
-    11, 0.96, 0.74, 0.47))
-  frame.scaleNotice:SetPoint('TOPLEFT', 690, -585)
-end
-elseif category == 'General' and subpage == 'Profiles' then
--- ============================================================
--- PROFILE MANAGER: STAGE 1
--- Manage saved profiles and specialization assignments only.
--- Profile selection does not yet apply a different UI layout.
--- Default is permanently read-only.
--- ============================================================
-frame.accentPreview:Hide()
-accentText:Hide()
-previewTitle:SetText('')
-local pm = ns.ProfileManager
-if not pm then
-  info:SetText('Profile Manager is not loaded. Check ArmoryPrototype.toc.')
-else
-  pm:Initialize()
-  local character = pm:GetCharacterData()
-  local selected = frame.profileSelection or character.profile or 'Default'
-  if not pm:GetProfile(selected) then selected = 'Default' end
-  frame.profileSelection = selected
-  info:SetText('Account-wide profile library. Assignments are saved; UI switching comes later.')
-
-  local function SortedNames()
-    local names = {}
-    for name in pairs(pm:GetProfiles()) do
-      if name ~= 'Default' then names[#names + 1] = name end
-    end
-    table.sort(names)
-    table.insert(names, 1, 'Default')
-    return names
-  end
-
-  local function ProfileMenu(owner, onChoose, includeInherit, includeNew)
-    local names = SortedNames()
-    if MenuUtil and MenuUtil.CreateContextMenu then
-      MenuUtil.CreateContextMenu(owner, function(_, root)
-        root:CreateTitle('Choose Profile')
-        if includeInherit then
-          root:CreateButton('Use Character Profile', function() onChoose(nil) end)
-        end
-        for _, name in ipairs(names) do
-          local choice = name
-          root:CreateButton(choice .. (choice == 'Default' and ' (Read Only)' or ''),
-            function() onChoose(choice) end)
-        end
-        if includeNew then
-          root:CreateDivider()
-          root:CreateButton('+ New Profile...', function()
-            frame.profileCreateAssign = onChoose
-            frame:ShowProfileNamePrompt('Create', 'Default')
-          end)
-        end
-      end)
-    else
-      -- Cycle existing profiles if the context-menu API is unavailable.
-      local nextName = names[1]
-      for i, name in ipairs(names) do
-        if name == selected then nextName = names[(i % #names) + 1] break end
-      end
-      onChoose(nextName)
-    end
-  end
-
-  local profileCard = RegisterWidget(CreateCard(frame, 248, -165, 688, 132))
-  local libraryLabel = Label(profileCard, 'ACCOUNT-WIDE PROFILES', 12, 0.92, 0.77, 0.47)
-  libraryLabel:SetPoint('TOPLEFT', 14, -12)
-  local profileBtn = StyledButton(profileCard, 'Selected: ' .. selected .. '  v', 300, 28, false,
-    function(owner)
-      ProfileMenu(owner, function(name)
-        frame.profileSelection = name or 'Default'
-        Render('General', 'Profiles')
-      end, false, false)
-    end)
-  profileBtn:SetPoint('TOPLEFT', 14, -40)
-  local activeLabel = Label(profileCard,
-    'Character assignment: ' .. tostring(character.profile or 'Default'), 11, 0.79, 0.77, 0.72)
-  activeLabel:SetPoint('TOPLEFT', 330, -45)
-  local assign = StyledButton(profileCard, 'Assign to Character', 174, 26, false, function()
-    pm:SetCharacterProfile(frame.profileSelection)
-    Render('General', 'Profiles')
-  end)
-  assign:SetPoint('TOPLEFT', 14, -84)
-  local protectedLabel = Label(profileCard,
-    selected == 'Default' and 'Default is a protected, read-only reset point.'
-      or (pm:IsSharedProfile(selected) and 'Shared profile: editing affects multiple assignments.'
-      or 'User-created profile.'), 11, 0.90, 0.72, 0.51)
-  protectedLabel:SetPoint('TOPLEFT', 202, -91)
-
-  -- Name dialog is created once. It only creates/copies/renames profiles.
-  if not frame.profileNameDialog then
-    local dialog = CreateFrame('Frame', nil, frame)
-    dialog:SetSize(420, 180)
-    dialog:SetPoint('CENTER', frame, 'CENTER')
-    dialog:SetFrameStrata('FULLSCREEN_DIALOG')
-    dialog:SetFrameLevel(frame:GetFrameLevel() + 30)
-    dialog:EnableMouse(true)
-    local bg = dialog:CreateTexture(nil, 'BACKGROUND')
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.07, 0.08, 0.10, 0.99)
-    ns.ApplyBorder(dialog, 0.86, 0.67, 0.32, 1)
-    local title = Label(dialog, 'Profile Name', 16)
-    title:SetPoint('TOPLEFT', 18, -16)
-    local input = CreateFrame('EditBox', nil, dialog, 'InputBoxTemplate')
-    input:SetSize(350, 28)
-    input:SetPoint('TOPLEFT', 25, -58)
-    input:SetAutoFocus(false)
-    input:SetMaxLetters(64)
-    local feedback = Label(dialog, '', 11, 1, 0.50, 0.43)
-    feedback:SetPoint('TOPLEFT', 22, -94)
-    local cancel = StyledButton(dialog, 'Cancel', 100, 28, false, function()
-      dialog:Hide()
-      frame.profileCreateAssign = nil
-    end)
-    cancel:SetPoint('BOTTOMRIGHT', -18, 15)
-    local confirm = StyledButton(dialog, 'Save', 100, 28, true, function()
-      local action = dialog.action
-      local old = dialog.source
-      local new = input:GetText()
-      local ok, message
-      if action == 'Rename' then
-        ok, message = pm:RenameProfile(old, new)
-      else
-        ok, message = pm:CreateProfile(new, old)
-      end
-      if not ok then feedback:SetText(message or 'Unable to save.') return end
-      dialog:Hide()
-      frame.profileSelection = new:match('^%s*(.-)%s*$')
-      if frame.profileCreateAssign then
-        frame.profileCreateAssign(frame.profileSelection)
-        frame.profileCreateAssign = nil
-      end
-      Render('General', 'Profiles')
-    end)
-    confirm:SetPoint('RIGHT', cancel, 'LEFT', -8, 0)
-    input:SetScript('OnEnterPressed', function() confirm:Click() end)
-    input:SetScript('OnEscapePressed', function() cancel:Click() end)
-    frame.profileNameDialog = dialog
-    frame.ShowProfileNamePrompt = function(_, action, source)
-      dialog.action = action
-      dialog.source = source
-      title:SetText(action .. ' Profile')
-      input:SetText(action == 'Rename' and source or '')
-      feedback:SetText('')
-      dialog:Show()
-      input:SetFocus()
-      input:HighlightText()
-    end
-    dialog:Hide()
-  end
-
-  AddButton('New Profile', 248, -310, 145, function()
-    frame.profileCreateAssign = nil
-    frame:ShowProfileNamePrompt('Create', 'Default')
-  end)
-  AddButton('Copy Selected', 402, -310, 145, function()
-    frame.profileCreateAssign = nil
-    frame:ShowProfileNamePrompt('Copy', selected)
-  end)
-  local rename = AddButton('Rename', 556, -310, 130, function()
-    frame:ShowProfileNamePrompt('Rename', selected)
-  end)
-  rename:SetDisabledState(selected == 'Default')
-  local delete = AddButton('Delete', 695, -310, 130, function()
-    -- Confirmation is required for any assigned profile.
-    local usage = pm:GetProfileUsage(selected)
-    if #usage > 0 then
-      info:SetText('Profile is assigned to ' .. #usage ..
-        ' character/spec slot(s). Delete requires confirmation; no changes made.')
-      return
-    end
-    local ok, message = pm:DeleteProfile(selected, false)
-    if ok then frame.profileSelection = 'Default'; Render('General', 'Profiles')
-    else info:SetText(message or 'Delete failed.') end
-  end)
-  delete:SetDisabledState(selected == 'Default')
-
-  local enabled = character.specProfilesEnabled == true
-  local specToggle = AddButton((enabled and '[X]' or '[ ]') .. ' Enable Specialization Profiles',
-    248, -365, 290, function()
-      pm:SetSpecProfilesEnabled(not enabled)
-      Render('General', 'Profiles')
-    end)
-  specToggle:SetSelected(enabled)
-  local specIndex = GetSpecialization()
-  local count = GetNumSpecializations and GetNumSpecializations() or 0
-  for i = 1, math.min(count or 0, 4) do
-    local specID, specName = GetSpecializationInfo(i)
-    if specID then
-      local assigned = character.specProfiles[specID]
-      local display = assigned or 'Use Character Profile'
-      local y = -405 - (i - 1) * 41
-      local label = RegisterWidget(Label(frame, specName, 12, 0.93, 0.90, 0.83))
-      label:SetPoint('TOPLEFT', 255, y - 6)
-      local choose = AddButton(display .. '  v', 505, y, 300, function(owner)
-        ProfileMenu(owner, function(name)
-          pm:AssignSpecProfile(specID, name)
-          Render('General', 'Profiles')
-        end, true, true)
-      end)
-      choose:SetDisabledState(not enabled)
-    end
-  end
-  local note = RegisterWidget(Label(frame,
-    'Stage 1: assignments persist, but specialization changes do not yet switch the UI.',
-    11, 0.77, 0.73, 0.65))
-  note:SetPoint('TOPLEFT', 248, -580)
-end
-elseif category == 'Minimap' then
   -- ============================================================
-  -- MINIMAP: configuration for the Blizzard-owned minimap.
-  -- The addon shortcut button remains managed by UI/MinimapButton.lua.
-  -- Drawer preferences are saved, but collection is Coming Soon.
+  -- STAT PRIORITY PAGE (MODERN ARMORY LAYOUT + DRAG & ARROWS)
   -- ============================================================
-  frame.accentPreview:Hide()
-  accentText:Hide()
-  previewTitle:SetText('')
-  local mm = ns.MinimapModule
-  if not mm then
-    info:SetText('Minimap module is not loaded. Check ArmoryPrototype.toc.')
-  else
-    local settings = mm:GetSettings()
-    if subpage == 'Button Drawer' then
-      info:SetText('Configure the optional addon-button drawer. Compatible buttons are collected when enabled.')
-      local enabled = settings.drawerEnabled ~= false
-      AddButton('Button Drawer: ' .. (enabled and 'ON' or 'OFF'), 248, -190, 280, function()
-        mm:SetDrawerEnabled(not enabled)
-        if ns.ButtonDrawer then ns.ButtonDrawer:Refresh() end
-        Render('Minimap', 'Button Drawer')
-      end)
-      local collect = settings.drawerAutoCollect ~= false
-      AddButton('Auto Collect: ' .. (collect and 'ON' or 'OFF'), 248, -235, 280, function()
-        settings.drawerAutoCollect = not collect
-        if ns.ButtonDrawer then ns.ButtonDrawer:Refresh() end
-        Render('Minimap', 'Button Drawer')
-      end)
-      AddButton('Refresh Compatible Buttons', 248, -290, 280, function()
-          if ns.ButtonDrawer then ns.ButtonDrawer:Refresh() end
-          Render('Minimap', 'Button Drawer')
+  local function RenderStatPriority(subpage, RenderFn)
+    previewTitle:SetText('')
+    frame.accentPreview:Hide()
+    accentText:Hide()
+        local specIndex = GetSpecialization()
+    local specID, specName, specIcon
+    if specIndex then
+      specID, specName, _, specIcon = GetSpecializationInfo(specIndex)
+    end
+    specID = specID or 0
+    specName = specName or 'No Specialization'
+
+    info:SetText('Choose how secondary stats are ordered on your character sheet.')
+
+    local specCard = RegisterWidget(CreateCard(frame, 248, -154, 688, 44, 0.095, 0.105, 0.12))
+    local iconTex = specCard:CreateTexture(nil, 'ARTWORK')
+    iconTex:SetSize(30, 30)
+    iconTex:SetPoint('LEFT', 8, 0)
+    iconTex:SetTexture(specIcon or 'Interface\\Icons\\INV_Misc_QuestionMark')
+    local iconFrame = CreateFrame('Frame', nil, specCard)
+    iconFrame:SetAllPoints(iconTex)
+    ns.ApplyBorder(iconFrame, 0.55, 0.44, 0.24, 0.9)
+    local specLabel = Label(specCard, 'Current specialization: |cffffffff' .. tostring(specName) .. '|r', 13, 0.85, 0.83, 0.78)
+    specLabel:SetPoint('LEFT', iconTex, 'RIGHT', 12, 0)
+
+    ArmoryPrototypeDB = ArmoryPrototypeDB or {}
+    local priorityMode = ArmoryPrototypeDB.priorityMode or 'recommended'
+    local segContainer = RegisterWidget(CreateCard(frame, 482, -210, 222, 30, 0.065, 0.072, 0.082))
+    local recBtn = StyledButton(segContainer, 'Recommended', 109, 26, false, function()
+      ArmoryPrototypeDB.priorityMode = 'recommended'
+      if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+      RenderFn('Stat Priority', 'Recommended')
+    end)
+    recBtn:SetPoint('LEFT', 2, 0)
+    recBtn:SetSelected(priorityMode == 'recommended')
+    local cusBtn = StyledButton(segContainer, 'Custom', 109, 26, false, function()
+      ArmoryPrototypeDB.priorityMode = 'custom'
+      ns.CurrentOrder()
+      if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+      RenderFn('Stat Priority', 'Custom Priority')
+    end)
+    cusBtn:SetPoint('RIGHT', -2, 0)
+    cusBtn:SetSelected(priorityMode == 'custom')
+    RegisterWidget(Block(frame, 248, -248, 688, 1, 0.24, 0.22, 0.18, 0.75))
+
+    local recCard = RegisterWidget(CreateCard(frame, 248, -258, 688, 68, 0.085, 0.095, 0.11))
+    local recHeader = Label(recCard, 'RECOMMENDED ORDER', 11, 0.86, 0.72, 0.42)
+    recHeader:SetPoint('TOPLEFT', 14, -10)
+    local recommended = ns.DefaultOrder()
+    local recOrderText = Label(recCard, table.concat(recommended, '  >  '), 13, 0.95, 0.93, 0.88)
+    recOrderText:SetPoint('TOPLEFT', 14, -29)
+    local recSource = Label(recCard, 'Source: SpecPresets.lua', 10, 0.60, 0.59, 0.56)
+    recSource:SetPoint('BOTTOMLEFT', 14, 8)
+    local recNote = Label(recCard, 'Specialization preset', 10, 0.60, 0.59, 0.56)
+    recNote:SetPoint('BOTTOMRIGHT', -14, 8)
+
+    local customCard = RegisterWidget(CreateCard(frame, 248, -336, 688, 200, 0.085, 0.095, 0.11))
+    local customHeader = Label(customCard, 'CUSTOM PRIORITY', 11, 0.86, 0.72, 0.42)
+    customHeader:SetPoint('TOPLEFT', 14, -10)
+    local customSub = Label(customCard,
+      priorityMode == 'custom'
+        and 'Drag rows or use the arrows to reorder.'
+        or 'Switch to Custom mode above to drag or reorder stats.',
+      11, 0.72, 0.71, 0.67)
+    customSub:SetPoint('TOPLEFT', 14, -26)
+    local order = ns.CurrentOrder()
+    local isCustom = (priorityMode == 'custom')
+    local rowFrames = {}
+    for i = 1, 4 do
+      local index = i
+      local rowY = -46 - ((i - 1) * 31)
+      local rowFrame = CreateFrame('Button', nil, customCard)
+      rowFrame:SetPoint('TOPLEFT', 14, rowY)
+      rowFrame:SetSize(660, 27)
+      rowFrame.bg = rowFrame:CreateTexture(nil, 'BACKGROUND')
+      rowFrame.bg:SetAllPoints()
+      rowFrame.bg:SetColorTexture(isCustom and 0.11 or 0.08, isCustom and 0.12 or 0.09, isCustom and 0.14 or 0.10, 0.95)
+      ns.ApplyBorder(rowFrame, isCustom and 0.34 or 0.22, isCustom and 0.31 or 0.20, isCustom and 0.24 or 0.17, 0.85)
+      rowFrames[i] = rowFrame
+
+      local grip = Label(rowFrame, '::', 12, isCustom and 0.65 or 0.35, isCustom and 0.63 or 0.34, isCustom and 0.58 or 0.32)
+      grip:SetPoint('LEFT', 10, 0)
+
+      local rank = Label(rowFrame, tostring(index), 12, isCustom and 0.90 or 0.50, isCustom and 0.76 or 0.48, isCustom and 0.44 or 0.44)
+      rank:SetPoint('LEFT', 34, 0)
+
+      local statText = Label(rowFrame, order[index] or '?', 12, isCustom and 0.95 or 0.55, isCustom and 0.93 or 0.54, isCustom and 0.88 or 0.51)
+      statText:SetPoint('LEFT', 58, 0)
+
+      if isCustom then
+        rowFrame:RegisterForDrag('LeftButton')
+        rowFrame:SetMovable(true)
+        rowFrame:SetScript('OnDragStart', function(self)
+          self._dragging = true
+          self:SetFrameLevel(customCard:GetFrameLevel() + 10)
+          ns.ApplyBorder(self, 0.86, 0.67, 0.32, 1)
+          self:StartMoving()
         end)
-      local note = RegisterWidget(Label(frame,
-        'Only compatible unprotected buttons are collected. Disabling restores original positions.',
-        11, .80, .76, .69))
-      note:SetPoint('TOPLEFT', 248, -342)
+        rowFrame:SetScript('OnDragStop', function(self)
+          if not self._dragging then return end
+          self._dragging = false
+          self:StopMovingOrSizing()
+          local _, cy = self:GetCenter()
+          local targetIndex = index
+          local bestDist = math.huge
+          for j, other in ipairs(rowFrames) do
+            local _, oy = other:GetCenter()
+            if cy and oy then
+              local dist = math.abs(cy - oy)
+              if dist < bestDist then
+                bestDist = dist
+                targetIndex = j
+              end
+            end
+          end
+          if targetIndex ~= index then
+            local moved = table.remove(order, index)
+            table.insert(order, targetIndex, moved)
+            if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+          end
+          RenderFn('Stat Priority', 'Custom Priority')
+        end)
+      end
+
+      local downBtn = StyledButton(rowFrame, 'v', 24, 21, false, function()
+        if index < 4 then
+          order[index], order[index + 1] = order[index + 1], order[index]
+          if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+          RenderFn('Stat Priority', 'Custom Priority')
+        end
+      end)
+      downBtn:SetPoint('RIGHT', -6, 0)
+      downBtn:SetDisabledState((not isCustom) or index == 4)
+
+      local upBtn = StyledButton(rowFrame, '^', 24, 21, false, function()
+        if index > 1 then
+          order[index], order[index - 1] = order[index - 1], order[index]
+          if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+          RenderFn('Stat Priority', 'Custom Priority')
+        end
+      end)
+      upBtn:SetPoint('RIGHT', downBtn, 'LEFT', -4, 0)
+      upBtn:SetDisabledState((not isCustom) or index == 1)
+    end
+
+    local resetLink = CreateFrame('Button', nil, customCard)
+    resetLink:SetPoint('BOTTOMLEFT', 14, 8)
+    resetLink:SetSize(185, 18)
+    local resetLabel = Label(resetLink, 'Reset custom to recommended', 11,
+      isCustom and 0.86 or 0.45,
+      isCustom and 0.72 or 0.44,
+      isCustom and 0.42 or 0.40)
+    resetLabel:SetPoint('LEFT', 0, 0)
+    local underline = resetLink:CreateTexture(nil, 'ARTWORK')
+    underline:SetPoint('BOTTOMLEFT', resetLabel, 'BOTTOMLEFT', 0, -1)
+    underline:SetPoint('BOTTOMRIGHT', resetLabel, 'BOTTOMRIGHT', 0, -1)
+    underline:SetHeight(1)
+    underline:SetColorTexture(isCustom and 0.86 or 0.45, isCustom and 0.72 or 0.44, isCustom and 0.42 or 0.40, 0.8)
+    if isCustom then
+      resetLink:SetScript('OnClick', function()
+        ArmoryPrototypeDB.orders[specID or 0] = ns.DefaultOrder()
+        if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+        RenderFn('Stat Priority', 'Custom Priority')
+      end)
     else
-      info:SetText('Minimap positioning and preferences. Blizzard map functionality is preserved.')
-      local locked = mm:IsLocked()
-      AddButton('Minimap: ' .. (locked and 'LOCKED' or 'UNLOCKED'), 248, -190, 280, function()
-        mm:SetLocked(not locked)
-        Render('Minimap', 'General')
+      resetLink:Disable()
+    end
+
+    local previewCard = RegisterWidget(CreateCard(frame, 248, -544, 688, 42, 0.085, 0.095, 0.11))
+    local prevHeader = Label(previewCard, 'CUSTOM PREVIEW', 10, 0.86, 0.72, 0.42)
+    prevHeader:SetPoint('TOPLEFT', 14, -6)
+    local prevChain = Label(previewCard, table.concat(order, '  >  '), 12, 0.94, 0.92, 0.86)
+    prevChain:SetPoint('TOPLEFT', 14, -21)
+    local noteText = RegisterWidget(Label(frame, 'Saved per specialization. Switching modes preserves your custom order.', 10, 0.68, 0.67, 0.63))
+    noteText:SetPoint('TOPLEFT', 252, -591)
+  end
+
+  local activeCategory = ns.GetSetting('settingsPage') or 'Stat Priority'
+  local activeSubpage = nil
+  local applyFooter
+
+  local function Render(category, subpage)
+    activeCategory = category
+    activeSubpage = subpage
+    ns.SetSetting('settingsPage', category)
+    ClearControls()
+    livePreview:Hide()
+    livePreviewLabel:Hide()
+    livePreviewCaption:Hide()
+    pendingNotice:Hide()
+
+    pageTitle:SetText(category .. (subpage and ('  /  ' .. subpage) or ''))
+    info:SetText('Configuration for ' .. category .. '. Additional controls will be added as each module is implemented.')
+    previewTitle:SetText('ACTIVE ACCENT')
+    frame.accentPreview:ClearAllPoints()
+    frame.accentPreview:SetPoint('TOPLEFT', frame, 'TOPLEFT', 248, -186)
+    frame.accentPreview:Show()
+    accentText:Show()
+
+    if category == 'Whispers' then
+      -- ============================================================
+      -- WHISPERS MODULE (STAGE 1: TABBED & SEPARATE POPUP WINDOWS)
+      -- ============================================================
+      frame.accentPreview:Hide()
+      accentText:Hide()
+      previewTitle:SetText('')
+
+      local wm = ns.WhisperManager
+      if not wm then
+        info:SetText('Whisper Manager module is not loaded. Check ArmoryPrototype.toc.')
+      else
+        local s = wm:GetSettings()
+        if subpage == 'History & Actions' then
+          info:SetText('Test whisper windows, manage saved history, or open the whisper frame (/armorywhispers).')
+
+          AddButton('Send Test Whisper', 248, -180, 260, function()
+            wm:SimulateTestWhisper()
+            Render('Whispers', 'History & Actions')
+          end, true)
+
+          AddButton('Toggle Whisper Window (/armorywhispers)', 248, -225, 290, function()
+            if ns.WhisperWindow then
+              ns.WhisperWindow:Toggle()
+            end
+          end)
+
+          AddButton('Clear All Saved Whisper History', 248, -280, 260, function()
+            wm:ClearHistory(nil)
+            info:SetText('|cff1eff00All saved whisper history cleared.|r')
+          end)
+
+          local histNote = RegisterWidget(Label(frame,
+            'History is bounded to 100 messages per contact in SavedVariables.',
+            11, 0.80, 0.76, 0.69))
+          histNote:SetPoint('TOPLEFT', 248, -335)
+        else
+          info:SetText('Configure Modern Armory whisper pop-up windows and layout mode. Changes save immediately.')
+
+          local enabled = s.enabled ~= false
+          local enBtn = AddButton('Whisper Windows: ' .. (enabled and 'ON' or 'OFF'), 248, -180, 280, function()
+            s.enabled = not enabled
+            Render('Whispers', 'General')
+          end, enabled)
+          enBtn:SetSelected(enabled)
+
+          local modeLabel = (s.displayMode == 'separate') and 'Separate Popups' or 'Tabbed Window'
+          AddButton('Window Layout: ' .. modeLabel, 248, -225, 280, function()
+            s.displayMode = (s.displayMode == 'separate') and 'tabbed' or 'separate'
+            if ns.WhisperWindow and #wm:GetConversations() > 0 then
+              ns.WhisperWindow:RefreshAll()
+            end
+            Render('Whispers', 'General')
+          end, true)
+
+          local autoOpen = s.autoOpen ~= false
+          local aoBtn = AddButton('Auto-Open on Whisper: ' .. (autoOpen and 'ON' or 'OFF'), 248, -270, 280, function()
+            s.autoOpen = not autoOpen
+            Render('Whispers', 'General')
+          end, autoOpen)
+          aoBtn:SetSelected(autoOpen)
+
+          local playSound = s.playSound ~= false
+          local sndBtn = AddButton('Play Whisper Sound: ' .. (playSound and 'ON' or 'OFF'), 248, -315, 280, function()
+            s.playSound = not playSound
+            Render('Whispers', 'General')
+          end, playSound)
+          sndBtn:SetSelected(playSound)
+
+          local hideChat = s.hideFromChat == true
+          local hcBtn = AddButton('Hide Whispers from Main Chat: ' .. (hideChat and 'ON' or 'OFF'), 248, -360, 280, function()
+            s.hideFromChat = not hideChat
+            Render('Whispers', 'General')
+          end, hideChat)
+          hcBtn:SetSelected(hideChat)
+
+          AddButton('Send Test Whisper', 248, -415, 220, function()
+            wm:SimulateTestWhisper()
+          end)
+
+          local scale = ns.ScaleManager and ns.ScaleManager:GetModuleScale('Whispers') or 1
+          AddButton(('Whisper Scale: %d%% (Open Scaling)'):format(math.floor(scale * 100 + 0.5)), 480, -415, 260, function()
+            Render('General', 'Scaling')
+          end)
+
+          local note = RegisterWidget(Label(frame,
+            'Supports character and Battle.net whispers in both Tabbed and Separate Popup modes.',
+            11, 0.80, 0.76, 0.69))
+          note:SetPoint('TOPLEFT', 248, -468)
+        end
+      end
+
+    elseif category == 'Character Sheet' and subpage == 'Statistics' then
+      previewTitle:SetText('STAT DISPLAY')
+      frame.accentPreview:Hide()
+      accentText:Hide()
+      ArmoryPrototypeDB = ArmoryPrototypeDB or {}
+      ArmoryPrototypeDB.statBars = ArmoryPrototypeDB.statBars or {}
+      local cfg = ArmoryPrototypeDB.statBars
+      info:SetText('Configure secondary stat bars. Changes save immediately.')
+      local function Toggle(key, label, default, y)
+        local enabled = cfg[key]
+        if enabled == nil then enabled = default end
+        AddButton(label .. ': ' .. (enabled and 'ON' or 'OFF'), 248, y, 285, function()
+          cfg[key] = not enabled
+          if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+          Render('Character Sheet', 'Statistics')
+        end)
+      end
+      AddButton('Display: ' .. (cfg.style == 'numbers' and 'Numbers Only' or 'Bars'), 248, -200, 285, function()
+        cfg.style = cfg.style == 'numbers' and 'bars' or 'numbers'
+        if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+        Render('Character Sheet', 'Statistics')
       end)
-      AddButton('Reset Minimap Position', 248, -235, 280, function()
-        mm:ResetPosition()
-        Render('Minimap', 'General')
+      local modes = {class='Class Color',theme='Theme Color',proximity='DR Proximity',custom='Custom Color'}
+      AddButton('Bar Color: ' .. (modes[cfg.colorMode or 'class']), 248, -243, 285, function(owner)
+        if MenuUtil and MenuUtil.CreateContextMenu then
+          MenuUtil.CreateContextMenu(owner, function(_, root)
+            for _, id in ipairs({'class','theme','proximity','custom'}) do
+              root:CreateButton(modes[id], function()
+                cfg.colorMode = id
+                if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+                Render('Character Sheet', 'Statistics')
+              end)
+            end
+          end)
+        else
+          local ids = {'class','theme','proximity','custom'}
+          for i, id in ipairs(ids) do
+            if id == (cfg.colorMode or 'class') then cfg.colorMode = ids[i % #ids + 1] break end
+          end
+          if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+          Render('Character Sheet', 'Statistics')
+        end
       end)
-      local scale = ns.ScaleManager and ns.ScaleManager:GetModuleScale('Minimap') or 1
-      AddButton(('Minimap Scale: %d%% (Open Scaling)'):format(math.floor(scale * 100 + .5)),
-        248, -280, 350, function()
+      AddButton('Choose Bar Color', 248, -286, 285, function()
+        if not ColorPickerFrame or not ColorPickerFrame.SetupColorPickerAndShow then return end
+        local c = cfg.customColor or {.4,.7,1}
+        ColorPickerFrame:SetupColorPickerAndShow({r=c[1],g=c[2],b=c[3],hasOpacity=false,
+          swatchFunc=function()
+            local r,g,b = ColorPickerFrame:GetColorRGB()
+            cfg.customColor = {r,g,b}; cfg.colorMode = 'custom'
+            if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+          end,
+          cancelFunc=function() cfg.customColor = {c[1],c[2],c[3]}
+            if ns.panel and ns.panel:IsShown() then ns.Refresh() end end})
+      end)
+      Toggle('showRating','Show Rating Values',true,-329)
+      Toggle('showMarkers','Show DR Markers',true,-372)
+      Toggle('tooltips','Detailed Tooltips',true,-415)
+      AddButton('Reset Stat Bar Settings', 248, -475, 285, function()
+        ArmoryPrototypeDB.statBars = nil
+        if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+        Render('Character Sheet', 'Statistics')
+      end)
+      local note = RegisterWidget(Label(frame,'DR proximity is estimated from Blizzard rating bonus; not a verified raw rating conversion.',11,.8,.75,.65))
+      note:SetPoint('TOPLEFT', 248, -530)
+
+    elseif category == 'Stat Priority' then
+      pageTitle:SetText('Stat Priority')
+      RenderStatPriority(subpage, Render)
+
+    elseif category == 'Appearance' then
+      local manager = ns.ThemeManager
+      if not manager then
+        info:SetText('Theme Manager not loaded. Check ArmoryPrototype.toc.')
+      else
+        local p = manager:GetPending()
+        local choices = {
+          {'Modern Armory','modernarmory'},
+          {'Auto Faction','autofaction'},
+          {'Auto Race','autorace'},
+          {'Stormwind','stormwind'}, {'Ironforge','ironforge'},
+          {'Darnassus','darnassus'}, {'Gnomeregan','gnomeregan'},
+          {'Exodar','exodar'}, {'Gilneas','gilneas'},
+          {'Orgrimmar','orgrimmar'}, {'Darkspear','darkspear'},
+          {'Thunder Bluff','thunderbluff'}, {'Undercity','undercity'},
+          {'Silvermoon','silvermoon'}, {'Bilgewater','bilgewater'},
+        }
+        info:SetText('Preview your appearance. Only Apply changes the active theme.')
+        previewTitle:SetText('BASE THEME')
+        frame.accentPreview:Hide()
+        accentText:Hide()
+        local themeName = 'Modern Armory'
+        for _, choice in ipairs(choices) do
+          if p.theme == choice[2] then themeName = choice[1] break end
+        end
+        AddButton('Theme: ' .. themeName .. '  v', 248, -215, 220, function(owner)
+          if MenuUtil and MenuUtil.CreateContextMenu then
+            MenuUtil.CreateContextMenu(owner, function(_, root)
+              root:CreateTitle('Select Theme')
+              for _, choice in ipairs(choices) do
+                local label, id = choice[1], choice[2]
+                root:CreateButton(label, function()
+                  p.theme = id
+                  Render('Appearance', 'Themes')
+                end)
+              end
+            end)
+          else
+            for i, choice in ipairs(choices) do
+              if choice[2] == p.theme then
+                p.theme = choices[(i % #choices) + 1][2]
+                Render('Appearance', 'Themes')
+                return
+              end
+            end
+            p.theme = 'modernarmory'
+            Render('Appearance', 'Themes')
+          end
+        end)
+        local accentNames = {gold='Classic Gold', faction='Faction Color',
+          class='Character Class Color', custom='Custom Color'}
+        AddButton('Accent: ' .. (accentNames[p.accentMode] or 'Character Class Color') .. '  v',
+          248, -265, 220, function(owner)
+          local accents = {{'Classic Gold','gold'}, {'Faction Color','faction'},
+            {'Character Class Color','class'}, {'Custom Color','custom'}}
+          if MenuUtil and MenuUtil.CreateContextMenu then
+            MenuUtil.CreateContextMenu(owner, function(_, root)
+              root:CreateTitle('Accent Color')
+              for _, choice in ipairs(accents) do
+                local label, id = choice[1], choice[2]
+                root:CreateButton(label, function()
+                  p.accentMode = id
+                  Render('Appearance', 'Themes')
+                end)
+              end
+            end)
+          else
+            local order = {'gold','faction','class','custom'}
+            for i, id in ipairs(order) do
+              if id == p.accentMode then
+                p.accentMode = order[(i % #order) + 1]
+                break
+              end
+            end
+            Render('Appearance', 'Themes')
+          end
+        end)
+        AddButton('Choose Custom Color', 248, -315, 220, function()
+          OpenCustomColorPicker(function() Render('Appearance', 'Themes') end)
+        end)
+        AddButton('Faction Emblem: ' .. (p.factionEmblem and 'ON' or 'OFF'), 248, -365, 220, function()
+          p.factionEmblem = not p.factionEmblem
+          Render('Appearance', 'Themes')
+        end)
+        local cr, cg, cb = 0.86, 0.67, 0.32
+        if p.accentMode == 'custom' then
+          cr, cg, cb = unpack(p.customColor)
+        elseif p.accentMode == 'faction' then
+          if UnitFactionGroup('player') == 'Alliance' then
+            cr, cg, cb = 0.24, 0.49, 0.90
+          elseif UnitFactionGroup('player') == 'Horde' then
+            cr, cg, cb = 0.82, 0.19, 0.19
+          end
+        elseif p.accentMode == 'class' then
+          local _, class = UnitClass('player')
+          local color = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+          if color then cr, cg, cb = color.r, color.g, color.b end
+        end
+        frame.accentPreview:SetColorTexture(cr, cg, cb, 1)
+        frame.accentPreview:ClearAllPoints()
+        frame.accentPreview:SetPoint('TOPLEFT', frame, 'TOPLEFT', 248, -420)
+        frame.accentPreview:Show()
+        accentText:SetText('Pending accent preview')
+        accentText:Show()
+        local resolved = manager:ResolveThemeID(p.theme)
+        livePreview:SetTexture(manager:GetTextureFor('Settings', p.theme))
+        livePreview:Show()
+        livePreviewLabel:Show()
+        livePreviewCaption:SetText('Preview: ' .. (manager.themes[resolved] and manager.themes[resolved].name or resolved)
+          .. ' | Accent: ' .. p.accentMode)
+        livePreviewCaption:Show()
+        pendingNotice:SetText(manager:HasPendingChanges() and 'Unsaved appearance changes' or 'No pending appearance changes')
+        pendingNotice:Show()
+      end
+
+    elseif category == 'General' and subpage == 'Scaling' then
+      frame.accentPreview:Hide()
+      accentText:Hide()
+      previewTitle:SetText('')
+      local sm = ns.ScaleManager
+      if not sm then
+        info:SetText('Scale Manager is not loaded. Check ArmoryPrototype.toc.')
+      else
+        local pending = sm:GetPending()
+        info:SetText('Adjust scales, then Apply. Live frames resize when registered.')
+        local moduleIDs = sm:GetModuleIDs()
+        local totalPages = math.ceil(#moduleIDs / 5)
+        frame.scalePage = math.max(1, math.min(frame.scalePage or 1, totalPages))
+
+        local moduleRows = {}
+        local function ScaleRow(label, y, moduleID)
+          local current = moduleID and pending.modules[moduleID] or pending.global
+          local row = RegisterWidget(CreateCard(frame, 248, y, 688, 60))
+          local title = Label(row, label, 12, 0.93, 0.88, 0.77)
+          title:SetPoint('TOPLEFT', 12, -8)
+          local number = Label(row, ('%d%%'):format(math.floor(current * 100 + 0.5)),
+            12, 0.96, 0.79, 0.45)
+          number:SetPoint('TOPRIGHT', -15, -8)
+          local slider = CreateFrame('Slider', nil, row, 'OptionsSliderTemplate')
+          slider:SetPoint('TOPLEFT', 20, -33)
+          slider:SetSize(560, 16)
+          slider:SetMinMaxValues(50, 150)
+          slider:SetValueStep(1)
+          if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
+          slider:SetValue(math.floor(current * 100 + 0.5))
+          local lower = slider.Low or _G[slider:GetName() and (slider:GetName() .. 'Low') or '']
+          local upper = slider.High or _G[slider:GetName() and (slider:GetName() .. 'High') or '']
+          if lower then lower:SetText('50%') end
+          if upper then upper:SetText('150%') end
+          if moduleID then
+            moduleRows[moduleID] = { slider = slider, number = number }
+          end
+          slider:SetScript('OnValueChanged', function(self, value)
+            if self._syncing then return end
+            local scale = math.floor(value + 0.5) / 100
+            if moduleID then
+              sm:SetPreviewModule(moduleID, scale)
+            else
+              sm:SetPreviewGlobal(scale)
+              for id, entry in pairs(moduleRows) do
+                local mVal = pending.modules[id] or scale
+                entry.slider._syncing = true
+                entry.slider:SetValue(math.floor(mVal * 100 + 0.5))
+                entry.slider._syncing = nil
+                entry.number:SetText(('%d%%'):format(math.floor(mVal * 100 + 0.5)))
+              end
+            end
+            number:SetText(('%d%%'):format(math.floor(scale * 100 + 0.5)))
+            if frame.scaleNotice then
+              frame.scaleNotice:SetText(sm:HasPendingChanges()
+                and 'Unsaved scale changes' or 'No pending scale changes')
+            end
+            if applyFooter then applyFooter:SetDisabledState(not sm:HasPendingChanges()) end
+          end)
+          return row
+        end
+
+        ScaleRow('Global UI Scale', -165, nil)
+        local start = (frame.scalePage - 1) * 5 + 1
+        for i = start, math.min(start + 4, #moduleIDs) do
+          local moduleID = moduleIDs[i]
+          ScaleRow(moduleID, -240 - (i - start) * 66, moduleID)
+        end
+        local prev = AddButton('Previous', 248, -577, 120, function()
+          frame.scalePage = math.max(1, frame.scalePage - 1)
           Render('General', 'Scaling')
         end)
-      local followTheme = settings.followTheme ~= false
-      AddButton('Follow Active Theme: ' .. (followTheme and 'ON' or 'OFF'),
-        248, -325, 280, function()
-          mm:SetFollowTheme(not followTheme)
-          Render('Minimap', 'General')
+        prev:SetDisabledState(frame.scalePage == 1)
+        local nextBtn = AddButton('Next', 382, -577, 120, function()
+          frame.scalePage = math.min(totalPages, frame.scalePage + 1)
+          Render('General', 'Scaling')
         end)
-      AddButton('Shape: ' .. mm:GetShape() .. ' (Circle / Square)', 248, -370, 350,
-        function()
-          mm:SetShape(mm:GetShape() == 'Circle' and 'Square' or 'Circle')
-          Render('Minimap', 'General')
-        end)
-      local note = RegisterWidget(Label(frame,
-        'Scale uses General / Scaling. City borders follow the applied theme.',
-        11, .80, .76, .69))
-      note:SetPoint('TOPLEFT', 248, -425)
-    end
-  end
-elseif category == 'General' and subpage == 'Modules' then
--- ============================================================
--- MODULE MANAGER: STAGE 1 (SAVED PREFERENCES ONLY)
--- Current gameplay modules are NOT enabled/disabled here yet.
--- ============================================================
-frame.accentPreview:Hide()
-accentText:Hide()
-previewTitle:SetText('')
-local manager = ns.ModuleManager
-if not manager then
-  info:SetText('Module Manager is not loaded. Check ArmoryPrototype.toc.')
-else
-  manager:Initialize()
-  info:SetText('Module preferences. Live enable/disable is not connected yet.')
-  -- Fixed order avoids pairs() rearranging the cards between renders.
-  local moduleOrder = {
-    'CharacterSheet', 'DeveloperTools', 'ActionBars', 'UnitFrames',
-    'Bags', 'QuestTracker', 'WorldMap', 'Minimap',
-    'Tooltips', 'GearEvaluation'
-  }
-  local pageSize = 5
-  frame.modulePage = math.max(1, math.min(frame.modulePage or 1, 2))
-  local startIndex = (frame.modulePage - 1) * pageSize + 1
-  for index = startIndex, math.min(startIndex + pageSize - 1, #moduleOrder) do
-    local moduleID = moduleOrder[index]
-    local module = manager:GetModule(moduleID)
-    if module then
-      local row = index - startIndex
-      local y = -165 - row * 76
-      local card = RegisterWidget(CreateCard(frame, 248, y, 688, 69, 0.085, 0.095, 0.11))
-      local title = Label(card, module.name, 13, 0.95, 0.90, 0.78)
-      title:SetPoint('TOPLEFT', 12, -8)
-      local description = Label(card, module.description, 11, 0.74, 0.73, 0.69)
-      description:SetPoint('TOPLEFT', 12, -30)
-      description:SetWidth(470)
-      description:SetJustifyH('LEFT')
-      if module.implemented then
-        local enabled = manager:IsEnabled(moduleID)
-        local toggle = StyledButton(card,
-          enabled and 'Preference: ON' or 'Preference: OFF', 154, 27, enabled,
-          function()
-            -- Stage 1 stores intent; it does not change live gameplay behavior.
-            manager:SetEnabled(moduleID, not manager:IsEnabled(moduleID))
-            Render('General', 'Modules')
-          end)
-        toggle:SetPoint('RIGHT', -12, 0)
-        RegisterWidget(toggle)
-      else
-        local coming = Label(card, 'COMING SOON', 12, 0.70, 0.61, 0.43)
-        coming:SetPoint('RIGHT', -16, 0)
+        nextBtn:SetDisabledState(frame.scalePage == totalPages)
+        local pageLabel = RegisterWidget(Label(frame,
+          ('Page %d of %d'):format(frame.scalePage, totalPages), 11, 0.80, 0.77, 0.69))
+        pageLabel:SetPoint('TOPLEFT', 520, -585)
+        frame.scaleNotice = RegisterWidget(Label(frame,
+          sm:HasPendingChanges() and 'Unsaved scale changes' or 'No pending scale changes',
+          11, 0.96, 0.74, 0.47))
+        frame.scaleNotice:SetPoint('TOPLEFT', 690, -585)
       end
-    end
-  end
-  local prev = AddButton('Previous', 248, -558, 120, function()
-    frame.modulePage = math.max(1, frame.modulePage - 1)
-    Render('General', 'Modules')
-  end)
-  prev:SetDisabledState(frame.modulePage == 1)
-  local nextBtn = AddButton('Next', 382, -558, 120, function()
-    frame.modulePage = math.min(2, frame.modulePage + 1)
-    Render('General', 'Modules')
-  end)
-  nextBtn:SetDisabledState(frame.modulePage == 2)
-  local pageLabel = RegisterWidget(Label(frame,
-    ('Page %d of 2'):format(frame.modulePage), 11, 0.80, 0.77, 0.69))
-  pageLabel:SetPoint('TOPLEFT', 520, -565)
-  AddButton('Reset Module Defaults', 695, -558, 230, function()
-    -- Only module preferences are reset; other settings remain unchanged.
-    manager:ResetDefaults()
-    Render('General', 'Modules')
-  end)
+
+    elseif category == 'General' and subpage == 'Profiles' then
+      frame.accentPreview:Hide()
+      accentText:Hide()
+      previewTitle:SetText('')
+      local pm = ns.ProfileManager
+      if not pm then
+        info:SetText('Profile Manager is not loaded. Check ArmoryPrototype.toc.')
+      else
+        pm:Initialize()
+        local character = pm:GetCharacterData()
+        local selected = frame.profileSelection or character.profile or 'Default'
+        if not pm:GetProfile(selected) then selected = 'Default' end
+        frame.profileSelection = selected
+        info:SetText('Account-wide profile library. Assignments are saved; UI switching comes later.')
+
+        local function SortedNames()
+          local names = {}
+          for name in pairs(pm:GetProfiles()) do
+            if name ~= 'Default' then names[#names + 1] = name end
+          end
+          table.sort(names)
+          table.insert(names, 1, 'Default')
+          return names
+        end
+
+        local function ProfileMenu(owner, onChoose, includeInherit, includeNew)
+          local names = SortedNames()
+          if MenuUtil and MenuUtil.CreateContextMenu then
+            MenuUtil.CreateContextMenu(owner, function(_, root)
+              root:CreateTitle('Choose Profile')
+              if includeInherit then
+                root:CreateButton('Use Character Profile', function() onChoose(nil) end)
+              end
+              for _, name in ipairs(names) do
+                local choice = name
+                root:CreateButton(choice .. (choice == 'Default' and ' (Read Only)' or ''),
+                  function() onChoose(choice) end)
+              end
+              if includeNew then
+                root:CreateDivider()
+                root:CreateButton('+ New Profile...', function()
+                  frame.profileCreateAssign = onChoose
+                  frame:ShowProfileNamePrompt('Create', 'Default')
+                end)
+              end
+            end)
+          else
+            local nextName = names[1]
+            for i, name in ipairs(names) do
+              if name == selected then nextName = names[(i % #names) + 1] break end
+            end
+            onChoose(nextName)
+          end
+        end
+
+        local profileCard = RegisterWidget(CreateCard(frame, 248, -165, 688, 132))
+        local libraryLabel = Label(profileCard, 'ACCOUNT-WIDE PROFILES', 12, 0.92, 0.77, 0.47)
+        libraryLabel:SetPoint('TOPLEFT', 14, -12)
+        local profileBtn = StyledButton(profileCard, 'Selected: ' .. selected .. '  v', 300, 28, false,
+          function(owner)
+            ProfileMenu(owner, function(name)
+              frame.profileSelection = name or 'Default'
+              Render('General', 'Profiles')
+            end, false, false)
+          end)
+        profileBtn:SetPoint('TOPLEFT', 14, -40)
+        local activeLabel = Label(profileCard,
+          'Character assignment: ' .. tostring(character.profile or 'Default'), 11, 0.79, 0.77, 0.72)
+        activeLabel:SetPoint('TOPLEFT', 330, -45)
+        local assign = StyledButton(profileCard, 'Assign to Character', 174, 26, false, function()
+          pm:SetCharacterProfile(frame.profileSelection)
+          Render('General', 'Profiles')
+        end)
+        assign:SetPoint('TOPLEFT', 14, -84)
+        local protectedLabel = Label(profileCard,
+          selected == 'Default' and 'Default is a protected, read-only reset point.'
+            or (pm:IsSharedProfile(selected) and 'Shared profile: editing affects multiple assignments.'
+            or 'User-created profile.'), 11, 0.90, 0.72, 0.51)
+        protectedLabel:SetPoint('TOPLEFT', 202, -91)
+
+        if not frame.profileNameDialog then
+          local dialog = CreateFrame('Frame', nil, frame)
+          dialog:SetSize(420, 180)
+          dialog:SetPoint('CENTER', frame, 'CENTER')
+          dialog:SetFrameStrata('FULLSCREEN_DIALOG')
+          dialog:SetFrameLevel(frame:GetFrameLevel() + 30)
+          dialog:EnableMouse(true)
+          local bg = dialog:CreateTexture(nil, 'BACKGROUND')
+          bg:SetAllPoints()
+          bg:SetColorTexture(0.07, 0.08, 0.10, 0.99)
+          ns.ApplyBorder(dialog, 0.86, 0.67, 0.32, 1)
+          local title = Label(dialog, 'Profile Name', 16)
+          title:SetPoint('TOPLEFT', 18, -16)
+          local input = CreateFrame('EditBox', nil, dialog, 'InputBoxTemplate')
+          input:SetSize(350, 28)
+          input:SetPoint('TOPLEFT', 25, -58)
+          input:SetAutoFocus(false)
+          input:SetMaxLetters(64)
+          local feedback = Label(dialog, '', 11, 1, 0.50, 0.43)
+          feedback:SetPoint('TOPLEFT', 22, -94)
+          local cancel = StyledButton(dialog, 'Cancel', 100, 28, false, function()
+            dialog:Hide()
+            frame.profileCreateAssign = nil
+          end)
+          cancel:SetPoint('BOTTOMRIGHT', -18, 15)
+          local confirm = StyledButton(dialog, 'Save', 100, 28, true, function()
+            local action = dialog.action
+            local old = dialog.source
+            local new = input:GetText()
+            local ok, message
+            if action == 'Rename' then
+              ok, message = pm:RenameProfile(old, new)
+            else
+              ok, message = pm:CreateProfile(new, old)
+            end
+            if not ok then feedback:SetText(message or 'Unable to save.') return end
+            dialog:Hide()
+            frame.profileSelection = new:match('^%s*(.-)%s*$')
+            if frame.profileCreateAssign then
+              frame.profileCreateAssign(frame.profileSelection)
+              frame.profileCreateAssign = nil
+            end
+            Render('General', 'Profiles')
+          end)
+          confirm:SetPoint('RIGHT', cancel, 'LEFT', -8, 0)
+          input:SetScript('OnEnterPressed', function() confirm:Click() end)
+          input:SetScript('OnEscapePressed', function() cancel:Click() end)
+          frame.profileNameDialog = dialog
+          frame.ShowProfileNamePrompt = function(_, action, source)
+            dialog.action = action
+            dialog.source = source
+            title:SetText(action .. ' Profile')
+            input:SetText(action == 'Rename' and source or '')
+            feedback:SetText('')
+            dialog:Show()
+            input:SetFocus()
+            input:HighlightText()
+          end
+          dialog:Hide()
+        end
+
+        AddButton('New Profile', 248, -310, 145, function()
+          frame.profileCreateAssign = nil
+          frame:ShowProfileNamePrompt('Create', 'Default')
+        end)
+        AddButton('Copy Selected', 402, -310, 145, function()
+          frame.profileCreateAssign = nil
+          frame:ShowProfileNamePrompt('Copy', selected)
+        end)
+        local rename = AddButton('Rename', 556, -310, 130, function()
+          frame:ShowProfileNamePrompt('Rename', selected)
+        end)
+        rename:SetDisabledState(selected == 'Default')
+        local delete = AddButton('Delete', 695, -310, 130, function()
+          local usage = pm:GetProfileUsage(selected)
+          if #usage > 0 then
+            info:SetText('Profile is assigned to ' .. #usage ..
+              ' character/spec slot(s). Delete requires confirmation; no changes made.')
+            return
+          end
+          local ok, message = pm:DeleteProfile(selected, false)
+          if ok then frame.profileSelection = 'Default'; Render('General', 'Profiles')
+          else info:SetText(message or 'Delete failed.') end
+        end)
+        delete:SetDisabledState(selected == 'Default')
+
+        local enabled = character.specProfilesEnabled == true
+        local specToggle = AddButton((enabled and '[X]' or '[ ]') .. ' Enable Specialization Profiles',
+          248, -365, 290, function()
+            pm:SetSpecProfilesEnabled(not enabled)
+            Render('General', 'Profiles')
+          end)
+        specToggle:SetSelected(enabled)
+        local count = GetNumSpecializations and GetNumSpecializations() or 0
+        for i = 1, math.min(count or 0, 4) do
+          local specID, specName = GetSpecializationInfo(i)
+          if specID then
+            local assigned = character.specProfiles[specID]
+            local display = assigned or 'Use Character Profile'
+            local y = -405 - (i - 1) * 41
+            local label = RegisterWidget(Label(frame, specName, 12, 0.93, 0.90, 0.83))
+            label:SetPoint('TOPLEFT', 255, y - 6)
+            local choose = AddButton(display .. '  v', 505, y, 300, function(owner)
+              ProfileMenu(owner, function(name)
+                pm:AssignSpecProfile(specID, name)
+                Render('General', 'Profiles')
+              end, true, true)
+            end)
+            choose:SetDisabledState(not enabled)
+          end
+        end
+        local note = RegisterWidget(Label(frame,
+          'Stage 1: assignments persist, but specialization changes do not yet switch the UI.',
+          11, 0.77, 0.73, 0.65))
+        note:SetPoint('TOPLEFT', 248, -580)
+      end
+
+    elseif category == 'Minimap' then
+      frame.accentPreview:Hide()
+      accentText:Hide()
+      previewTitle:SetText('')
+      local mm = ns.MinimapModule
+      if not mm then
+        info:SetText('Minimap module is not loaded. Check ArmoryPrototype.toc.')
+      else
+        local settings = mm:GetSettings()
+        if subpage == 'Button Drawer' then
+          info:SetText('Configure the optional addon-button drawer. Compatible buttons are collected when enabled.')
+          local enabled = settings.drawerEnabled ~= false
+          AddButton('Button Drawer: ' .. (enabled and 'ON' or 'OFF'), 248, -190, 280, function()
+            mm:SetDrawerEnabled(not enabled)
+            if ns.ButtonDrawer then ns.ButtonDrawer:Refresh() end
+            Render('Minimap', 'Button Drawer')
+          end)
+          local collect = settings.drawerAutoCollect ~= false
+          AddButton('Auto Collect: ' .. (collect and 'ON' or 'OFF'), 248, -235, 280, function()
+            settings.drawerAutoCollect = not collect
+            if ns.ButtonDrawer then ns.ButtonDrawer:Refresh() end
+            Render('Minimap', 'Button Drawer')
+          end)
+          AddButton('Refresh Compatible Buttons', 248, -290, 280, function()
+            if ns.ButtonDrawer then ns.ButtonDrawer:Refresh() end
+            Render('Minimap', 'Button Drawer')
+          end)
+          local note = RegisterWidget(Label(frame,
+            'Only compatible unprotected buttons are collected. Disabling restores original positions.',
+            11, .80, .76, .69))
+          note:SetPoint('TOPLEFT', 248, -342)
+        else
+          info:SetText('Minimap positioning and preferences. Blizzard map functionality is preserved.')
+          local locked = mm:IsLocked()
+          AddButton('Minimap: ' .. (locked and 'LOCKED' or 'UNLOCKED'), 248, -190, 280, function()
+            mm:SetLocked(not locked)
+            Render('Minimap', 'General')
+          end)
+          AddButton('Reset Minimap Position', 248, -235, 280, function()
+            mm:ResetPosition()
+            Render('Minimap', 'General')
+          end)
+          local scale = ns.ScaleManager and ns.ScaleManager:GetModuleScale('Minimap') or 1
+          AddButton(('Minimap Scale: %d%% (Open Scaling)'):format(math.floor(scale * 100 + .5)),
+            248, -280, 350, function()
+              Render('General', 'Scaling')
+            end)
+          local followTheme = settings.followTheme ~= false
+          AddButton('Follow Active Theme: ' .. (followTheme and 'ON' or 'OFF'),
+            248, -325, 280, function()
+              mm:SetFollowTheme(not followTheme)
+              Render('Minimap', 'General')
+            end)
+          AddButton('Shape: ' .. mm:GetShape() .. ' (Circle / Square)', 248, -370, 350,
+            function()
+              mm:SetShape(mm:GetShape() == 'Circle' and 'Square' or 'Circle')
+              Render('Minimap', 'General')
+            end)
+          local note = RegisterWidget(Label(frame,
+            'Scale uses General / Scaling. City borders follow the applied theme.',
+            11, .80, .76, .69))
+          note:SetPoint('TOPLEFT', 248, -425)
+        end
+      end
+
+    elseif category == 'General' and subpage == 'Modules' then
+      frame.accentPreview:Hide()
+      accentText:Hide()
+      previewTitle:SetText('')
+      local manager = ns.ModuleManager
+      if not manager then
+        info:SetText('Module Manager is not loaded. Check ArmoryPrototype.toc.')
+      else
+        manager:Initialize()
+        info:SetText('Module preferences. Live enable/disable is not connected yet.')
+        local moduleOrder = {
+          'CharacterSheet', 'DeveloperTools', 'Minimap', 'Whispers',
+          'ActionBars', 'UnitFrames', 'Bags', 'QuestTracker',
+          'WorldMap', 'Tooltips', 'GearEvaluation'
+        }
+        local pageSize = 5
+        local totalPages = math.ceil(#moduleOrder / pageSize)
+        frame.modulePage = math.max(1, math.min(frame.modulePage or 1, totalPages))
+        local startIndex = (frame.modulePage - 1) * pageSize + 1
+        for index = startIndex, math.min(startIndex + pageSize - 1, #moduleOrder) do
+          local moduleID = moduleOrder[index]
+          local module = manager:GetModule(moduleID)
+          if module then
+            local row = index - startIndex
+            local y = -165 - row * 76
+            local card = RegisterWidget(CreateCard(frame, 248, y, 688, 69, 0.085, 0.095, 0.11))
+            local title = Label(card, module.name, 13, 0.95, 0.90, 0.78)
+            title:SetPoint('TOPLEFT', 12, -8)
+            local description = Label(card, module.description, 11, 0.74, 0.73, 0.69)
+            description:SetPoint('TOPLEFT', 12, -30)
+            description:SetWidth(470)
+            description:SetJustifyH('LEFT')
+if module.implemented then
+local enabled = manager:IsEnabled(moduleID)
+local toggle = StyledButton(card,
+enabled and 'Preference: ON' or 'Preference: OFF', 154, 27, enabled,
+function()
+manager:SetEnabled(moduleID, not manager:IsEnabled(moduleID))
+Render('General', 'Modules')
+end)
+toggle:SetPoint('RIGHT', -12, 0)
+RegisterWidget(toggle)
+else
+local coming = Label(card, 'COMING SOON', 12, 0.70, 0.61, 0.43)
+coming:SetPoint('RIGHT', -16, 0)
+end
+end
+end
+local prev = AddButton('Previous', 248, -558, 120, function()
+frame.modulePage = math.max(1, frame.modulePage - 1)
+Render('General', 'Modules')
+end)
+prev:SetDisabledState(frame.modulePage == 1)
+local nextBtn = AddButton('Next', 382, -558, 120, function()
+frame.modulePage = math.min(totalPages, frame.modulePage + 1)
+Render('General', 'Modules')
+end)
+nextBtn:SetDisabledState(frame.modulePage == totalPages)
+local pageLabel = RegisterWidget(Label(frame,
+('Page %d of %d'):format(frame.modulePage, totalPages), 11, 0.80, 0.77, 0.69))
+pageLabel:SetPoint('TOPLEFT', 520, -565)
+AddButton('Reset Module Defaults', 695, -558, 230, function()
+manager:ResetDefaults()
+Render('General', 'Modules')
+end)
 end
 elseif category == 'Developer Tools' then
 frame.accentPreview:Hide()
@@ -1280,13 +1371,12 @@ end
 end
 if category ~= 'Appearance' then ns.ApplyTheme() end
 if applyFooter then
-  applyFooter:SetDisabledState((category == 'Appearance' and ns.ThemeManager
-    and not ns.ThemeManager:HasPendingChanges())
-    or (category == 'General' and subpage == 'Scaling' and ns.ScaleManager
-    and not ns.ScaleManager:HasPendingChanges()))
+applyFooter:SetDisabledState((category == 'Appearance' and ns.ThemeManager
+and not ns.ThemeManager:HasPendingChanges())
+or (category == 'General' and subpage == 'Scaling' and ns.ScaleManager
+and not ns.ScaleManager:HasPendingChanges()))
 end
 end
--- ============================================================
 -- ============================================================
 -- LEFT SIDEBAR NAVIGATION WITH TREE CONNECTORS
 -- ============================================================
@@ -1294,41 +1384,41 @@ local expanded = {}
 local navItems = {}
 local navPool = {}
 local function ClearNav()
-  for _, item in ipairs(navItems) do item:Hide() end
-  wipe(navItems)
+for _, item in ipairs(navItems) do item:Hide() end
+wipe(navItems)
 end
 local function NavItem(key, kind)
-  local item = navPool[key]
-  if item then return item end
-  item = CreateFrame('Button', nil, frame)
-  if kind == 'category' then
-    item:SetSize(206, 28)
-    local hl = item:CreateTexture(nil, 'HIGHLIGHT')
-    hl:SetAllPoints()
-    hl:SetColorTexture(1, 0.85, 0.45, 0.08)
-    item.arrow = Label(item, '', 11, 0.86, 0.72, 0.42)
-    item.arrow:SetPoint('LEFT', 8, 0)
-    item.caption = Label(item, '', 13)
-    item.caption:SetPoint('LEFT', 24, 0)
-  else
-    item:SetSize(188, 25)
-    local branch = item:CreateTexture(nil, 'ARTWORK')
-    branch:SetPoint('LEFT', -10, 0)
-    branch:SetSize(8, 1)
-    branch:SetColorTexture(0.32, 0.30, 0.25, 0.85)
-    item.activeBg = item:CreateTexture(nil, 'BACKGROUND')
-    item.activeBg:SetAllPoints()
-    item.activeBg:SetColorTexture(0.24, 0.19, 0.10, 0.92)
-    item.activeBg:Hide()
-    local subHl = item:CreateTexture(nil, 'HIGHLIGHT')
-    subHl:SetAllPoints()
-    subHl:SetColorTexture(1, 0.85, 0.45, 0.07)
-    item.caption = Label(item, '', 12)
-    item.caption:SetPoint('LEFT', 8, 0)
-    ns.ApplyBorder(item, 0.65, 0.50, 0.24, 0.90)
-  end
-  navPool[key] = item
-  return item
+local item = navPool[key]
+if item then return item end
+item = CreateFrame('Button', nil, frame)
+if kind == 'category' then
+item:SetSize(206, 28)
+local hl = item:CreateTexture(nil, 'HIGHLIGHT')
+hl:SetAllPoints()
+hl:SetColorTexture(1, 0.85, 0.45, 0.08)
+item.arrow = Label(item, '', 11, 0.86, 0.72, 0.42)
+item.arrow:SetPoint('LEFT', 8, 0)
+item.caption = Label(item, '', 13)
+item.caption:SetPoint('LEFT', 24, 0)
+else
+item:SetSize(188, 25)
+local branch = item:CreateTexture(nil, 'ARTWORK')
+branch:SetPoint('LEFT', -10, 0)
+branch:SetSize(8, 1)
+branch:SetColorTexture(0.32, 0.30, 0.25, 0.85)
+item.activeBg = item:CreateTexture(nil, 'BACKGROUND')
+item.activeBg:SetAllPoints()
+item.activeBg:SetColorTexture(0.24, 0.19, 0.10, 0.92)
+item.activeBg:Hide()
+local subHl = item:CreateTexture(nil, 'HIGHLIGHT')
+subHl:SetAllPoints()
+subHl:SetColorTexture(1, 0.85, 0.45, 0.07)
+item.caption = Label(item, '', 12)
+item.caption:SetPoint('LEFT', 8, 0)
+ns.ApplyBorder(item, 0.65, 0.50, 0.24, 0.90)
+end
+navPool[key] = item
+return item
 end
 local navSpine = CreateFrame('Frame', nil, frame)
 local spineTex = navSpine:CreateTexture(nil, 'ARTWORK')
@@ -1336,60 +1426,60 @@ spineTex:SetAllPoints()
 spineTex:SetColorTexture(0.32, 0.30, 0.25, 0.85)
 navSpine:Hide()
 local function RebuildNav()
-  ClearNav()
-  navSpine:Hide()
-  local y = -88
-  for _, entry in ipairs(nav) do
-    local category = entry[1]
-    local isOpen = expanded[category] == true
-    local isCatActive = activeCategory == category
-    local catBtn = NavItem('cat:' .. category, 'category')
-    catBtn:ClearAllPoints()
-    catBtn:SetPoint('TOPLEFT', 10, y)
-    catBtn.arrow:SetText(isOpen and 'v' or '>')
-    catBtn.caption:SetText(category)
-    catBtn.caption:SetTextColor(isCatActive and 0.96 or 0.90,
-      isCatActive and 0.94 or 0.88, isCatActive and 0.88 or 0.82)
-    catBtn:SetScript('OnClick', function()
-      local wasOpen = expanded[category]
-      wipe(expanded)
-      if not wasOpen then expanded[category] = true end
-      Render(category, entry[2][1])
-      RebuildNav()
-    end)
-    catBtn:Show()
-    navItems[#navItems + 1] = catBtn
-    y = y - 30
-    if isOpen then
-      local subs = entry[2]
-      local startY = y
-      for _, sub in ipairs(subs) do
-        local isSubActive = isCatActive and activeSubpage == sub
-        local subBtn = NavItem('sub:' .. category .. ':' .. sub, 'sub')
-        subBtn:ClearAllPoints()
-        subBtn:SetPoint('TOPLEFT', 28, y)
-        subBtn.caption:SetText(sub)
-        subBtn.caption:SetTextColor(isSubActive and 0.98 or 0.78,
-          isSubActive and 0.94 or 0.77, isSubActive and 0.82 or 0.73)
-        subBtn.activeBg:SetShown(isSubActive)
-        ns.ApplyBorder(subBtn, 0.65, 0.50, 0.24, isSubActive and 0.90 or 0)
-        subBtn:SetScript('OnClick', function()
-          Render(category, sub)
-          RebuildNav()
-        end)
-        subBtn:Show()
-        navItems[#navItems + 1] = subBtn
-        y = y - 27
-      end
-      local spineHeight = (#subs * 27) - 13
-      if spineHeight > 0 then
-        navSpine:ClearAllPoints()
-        navSpine:SetPoint('TOPLEFT', 18, startY + 2)
-        navSpine:SetSize(1, spineHeight)
-        navSpine:Show()
-      end
-    end
-  end
+ClearNav()
+navSpine:Hide()
+local y = -88
+for _, entry in ipairs(nav) do
+local category = entry [1]
+local isOpen = expanded[category] == true
+local isCatActive = activeCategory == category
+local catBtn = NavItem('cat:' .. category, 'category')
+catBtn:ClearAllPoints()
+catBtn:SetPoint('TOPLEFT', 10, y)
+catBtn.arrow:SetText(isOpen and 'v' or '>')
+catBtn.caption:SetText(category)
+catBtn.caption:SetTextColor(isCatActive and 0.96 or 0.90,
+isCatActive and 0.94 or 0.88, isCatActive and 0.88 or 0.82)
+catBtn:SetScript('OnClick', function()
+local wasOpen = expanded[category]
+wipe(expanded)
+if not wasOpen then expanded[category] = true end
+Render(category, entry [2] [1])
+RebuildNav()
+end)
+catBtn:Show()
+navItems[#navItems + 1] = catBtn
+y = y - 30
+if isOpen then
+local subs = entry [2]
+local startY = y
+for _, sub in ipairs(subs) do
+local isSubActive = isCatActive and activeSubpage == sub
+local subBtn = NavItem('sub:' .. category .. ':' .. sub, 'sub')
+subBtn:ClearAllPoints()
+subBtn:SetPoint('TOPLEFT', 28, y)
+subBtn.caption:SetText(sub)
+subBtn.caption:SetTextColor(isSubActive and 0.98 or 0.78,
+isSubActive and 0.94 or 0.77, isSubActive and 0.82 or 0.73)
+subBtn.activeBg:SetShown(isSubActive)
+ns.ApplyBorder(subBtn, 0.65, 0.50, 0.24, isSubActive and 0.90 or 0)
+subBtn:SetScript('OnClick', function()
+Render(category, sub)
+RebuildNav()
+end)
+subBtn:Show()
+navItems[#navItems + 1] = subBtn
+y = y - 27
+end
+local spineHeight = (#subs * 27) - 13
+if spineHeight > 0 then
+navSpine:ClearAllPoints()
+navSpine:SetPoint('TOPLEFT', 18, startY + 2)
+navSpine:SetSize(1, spineHeight)
+navSpine:Show()
+end
+end
+end
 end
 local initialCat = ns.GetSetting('settingsPage') or 'Stat Priority'
 expanded[initialCat] = true
@@ -1403,11 +1493,11 @@ local closeFooter = StyledButton(frame, 'Close', 95, 28, false, function() frame
 closeFooter:SetPoint('BOTTOMRIGHT', -18, 12)
 applyFooter = StyledButton(frame, 'Apply', 95, 28, true, function()
 if activeCategory == 'General' and activeSubpage == 'Scaling' and ns.ScaleManager then
-  ns.ScaleManager:ApplyPending()
+ns.ScaleManager:ApplyPending()
 elseif activeCategory == 'Appearance' and ns.ThemeManager then
-  if ns.ThemeManager:HasPendingChanges() then ns.ThemeManager:ApplyPending() end
+if ns.ThemeManager:HasPendingChanges() then ns.ThemeManager:ApplyPending() end
 else
-  ns.ApplyTheme()
+ns.ApplyTheme()
 end
 if ns.panel and ns.panel:IsShown() then ns.Refresh() end
 Render(activeCategory, activeSubpage)
@@ -1424,20 +1514,23 @@ ArmoryPrototypeDB.orders[specID] = ns.DefaultOrder()
 if ns.panel and ns.panel:IsShown() then ns.Refresh() end
 Render('Stat Priority', 'Recommended')
 elseif activeCategory == 'General' and activeSubpage == 'Scaling' and ns.ScaleManager then
-  -- Reset every scale to 100% and save immediately.
 ns.ScaleManager:ResetAllToDefaults()
-  Render('General', 'Scaling')
+Render('General', 'Scaling')
 elseif activeCategory == 'Appearance' then
--- Reset the preview to the currently applied settings without writing SavedVariables.
 if ns.ThemeManager then ns.ThemeManager:ResetPreview() end
 Render('Appearance', activeSubpage or 'Themes')
+elseif activeCategory == 'Whispers' and ns.WhisperManager then
+ArmoryPrototypeDB.whispers = nil
+ns.WhisperManager:GetSettings()
+if ns.WhisperWindow then ns.WhisperWindow:RefreshAll() end
+Render('Whispers', activeSubpage or 'General')
 end
 end)
 resetPageFooter:SetPoint('RIGHT', applyFooter, 'LEFT', -8, 0)
 frame:HookScript('OnHide', function()
-  if frame.profileNameDialog then frame.profileNameDialog:Hide() end
-  if ns.ScaleManager then ns.ScaleManager:DiscardPreview() end
-  if ns.ThemeManager then ns.ThemeManager:DiscardPreview() end
+if frame.profileNameDialog then frame.profileNameDialog:Hide() end
+if ns.ScaleManager then ns.ScaleManager:DiscardPreview() end
+if ns.ThemeManager then ns.ThemeManager:DiscardPreview() end
 end)
 frame:SetScript('OnShow', function()
 if ns.ScaleManager then ns.ScaleManager:BeginPreview() end
@@ -1445,8 +1538,8 @@ if ns.ThemeManager then ns.ThemeManager:BeginPreview() end
 local cat = ns.GetSetting('settingsPage') or 'Stat Priority'
 local defaultSub = nil
 for _, entry in ipairs(nav) do
-if entry[1] == cat then
-defaultSub = (activeCategory == cat and activeSubpage) or entry[2][1]
+if entry [1] == cat then
+defaultSub = (activeCategory == cat and activeSubpage) or entry [2] [1]
 break
 end
 end

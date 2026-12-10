@@ -65,7 +65,14 @@
     "GarrisonLandingPageMinimapButton",
     "C_Timer",
     "HideUIPanel",
-    "LOGOUT", "LOG_OUT", "EXIT_GAME", "RETURN_TO_GAME", "MACROS"
-
+    "LOGOUT", 
+    "LOG_OUT", 
+    "EXIT_GAME", 
+    "RETURN_TO_GAME", 
+    "MACROS",
+    "BNSendWhisper", 
+    "ChatFrame_AddMessageEventFilter", 
+    "GetPlayerInfoByGUID", 
+    "C_PartyInfo"
   ]
 }

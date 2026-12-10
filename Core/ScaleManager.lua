@@ -5,7 +5,7 @@ ns.ScaleManager = ns.ScaleManager or {}
 local manager = ns.ScaleManager
 manager.minScale, manager.maxScale, manager.defaultScale = .5, 1.5, 1
 manager.moduleIDs = {'CharacterSheet','Settings','ActionBars','UnitFrames','Bags',
- 'QuestTracker','WorldMap','Minimap','Tooltips','DeveloperTools','GearEvaluation'}
+ 'QuestTracker','WorldMap','Minimap','Whispers','Tooltips','DeveloperTools','GearEvaluation'}
 manager.frames = manager.frames or {}
 
 local function Known(id)

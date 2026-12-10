@@ -28,7 +28,9 @@
         "LOGOUT",
         "LOG_OUT",
         "EXIT_GAME",
-        "RETURN_TO_GAME"
+        "RETURN_TO_GAME",
+        "ChatFrame_AddMessageEventFilter",
+        "ChatFrameUtil"
     ],
     "Lua.runtime.version": "Lua 5.1",
     "Lua.runtime.builtin": {
