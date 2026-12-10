@@ -23,7 +23,12 @@
         "HideUIPanel",
         "MinimapCompassTexture",
         "MinimapBackdrop",
-        "ExpansionLandingPageMinimapButton"
+        "ExpansionLandingPageMinimapButton",
+        "MACROS",
+        "LOGOUT",
+        "LOG_OUT",
+        "EXIT_GAME",
+        "RETURN_TO_GAME"
     ],
     "Lua.runtime.version": "Lua 5.1",
     "Lua.runtime.builtin": {

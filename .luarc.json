@@ -64,7 +64,8 @@
     "ExpansionLandingPageMinimapButton", 
     "GarrisonLandingPageMinimapButton",
     "C_Timer",
-    "HideUIPanel"
+    "HideUIPanel",
+    "LOGOUT", "LOG_OUT", "EXIT_GAME", "RETURN_TO_GAME", "MACROS"
 
   ]
 }
