@@ -1,7 +1,5 @@
 -- Armory Prototype: Minimap foundation
 -- Controls Blizzard's existing minimap without replacing its map functionality.
--- Stage 1: upper-right default, lock/unlock, drag handle, reset position.
--- Drawer settings are reserved; no third-party buttons are collected yet.
 local addonName, ns = ...
 ns.MinimapModule = ns.MinimapModule or {}
 local module = ns.MinimapModule
@@ -26,7 +24,6 @@ local function Clamp(value, minimum, maximum)
     return math.max(minimum, math.min(maximum, value))
 end
 
--- Preserve the initial Blizzard anchor so Reset Position can restore it.
 local originalAnchor
 local handle
 local initialized = false
@@ -35,20 +32,29 @@ local border
 
 -- ============================================================
 -- MINIMAP SHAPE MASKS
---
--- Circle: Blizzard's original minimap mask.
--- Square: Solid white texture used as an opaque square mask.
--- Decorative city borders are handled separately.
 -- ============================================================
-
 local SQUARE_MASK = 'Interface\\Buttons\\WHITE8X8'
--- The Blizzard circular mask is restored by the default minimap texture.
--- Use a known stock minimap mask rather than the decorative frame image.
-local BLIZZARD_CIRCLE_MASK = 'Textures\\MinimapMask'
+local BLIZZARD_CIRCLE_MASK = 'Interface\\CharacterFrame\\TempPortraitAlphaMask'
+
+local function HideBlizzardRings()
+    if MinimapCompassTexture then
+        MinimapCompassTexture:Hide()
+    end
+    if MinimapBackdrop then
+        for _, region in ipairs({MinimapBackdrop:GetRegions()}) do
+            if region and region.GetObjectType and region:GetObjectType() == 'Texture' then
+                region:Hide()
+            end
+        end
+    end
+end
+
 local function ApplyAppearance()
     if not Minimap then return end
     if InCombat() then deferred = true return end
     local s = Settings()
+    HideBlizzardRings()
+
     if type(Minimap.SetMaskTexture) == 'function' then
         Minimap:SetMaskTexture(s.shape == 'Square' and SQUARE_MASK or BLIZZARD_CIRCLE_MASK)
     end
@@ -64,23 +70,26 @@ local function ApplyAppearance()
     end
     if ns.UpdateMinimapButtonPosition then ns.UpdateMinimapButtonPosition() end
 end
+
 function module:GetShape()
     return Settings().shape
 end
+
 function module:SetShape(shape)
     if shape ~= 'Circle' and shape ~= 'Square' then return false end
     Settings().shape = shape
     ApplyAppearance()
     return true
 end
+
 function module:RefreshAppearance()
     ApplyAppearance()
 end
+
 function module:SetFollowTheme(enabled)
     Settings().followTheme = enabled == true
     ApplyAppearance()
 end
-
 
 local function SavePosition()
     if not Minimap or not UIParent then return end
@@ -135,7 +144,6 @@ function module:GetSettings()
 end
 
 function module:SetDrawerEnabled(enabled)
-    -- Preference only. ButtonDrawer.lua will implement collection later.
     Settings().drawerEnabled = enabled == true
 end
 
@@ -144,7 +152,7 @@ function module:Initialize()
     initialized = true
     Settings()
     originalAnchor = {Minimap:GetPoint(1)}
-    -- A small dedicated drag handle avoids replacing Blizzard minimap scripts.
+
     handle = CreateFrame('Button', nil, Minimap)
     handle:SetSize(72, 20)
     handle:SetPoint('TOP', Minimap, 'TOP', 0, 5)
@@ -167,18 +175,19 @@ function module:Initialize()
         if ns.UpdateMinimapButtonPosition then ns.UpdateMinimapButtonPosition() end
     end)
     handle:SetShown(not Settings().locked)
-    -- Reuse one decorative texture rather than recreating it on each theme change.
+
+    HideBlizzardRings()
+
     border = Minimap:CreateTexture(nil, 'OVERLAY', nil, 7)
     border:SetPoint('CENTER', Minimap, 'CENTER', 0, 0)
     border:SetSize(Minimap:GetWidth() * 1.12, Minimap:GetHeight() * 1.12)
     ApplyPosition()
     ApplyAppearance()
-    -- Scale only the minimap itself; do not scale Blizzard's entire UIParent.
+
     if ns.ScaleManager then ns.ScaleManager:RegisterFrame('Minimap', Minimap) end
     return true
 end
 
--- Load after the standard minimap has been positioned by Blizzard.
 local events = CreateFrame('Frame')
 events:RegisterEvent('PLAYER_ENTERING_WORLD')
 events:RegisterEvent('PLAYER_REGEN_ENABLED')

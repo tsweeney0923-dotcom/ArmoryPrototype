@@ -1,19 +1,7 @@
 -- ============================================================================
 -- ARMORY PROTOTYPE: UNIVERSAL THEME MANAGER
 --
--- Central theme selection for the entire addon.
---
--- Supports:
---   Modern Armory (Default)
---   Manual City Themes
---   Automatic Faction Themes
---   Automatic Race Themes
---
--- Theme selection is independent of class-color accents.
---
--- Future modules:
---   Character Sheet, Action Bars, Unit Frames, Bags,
---   Quest Tracker, Map, Minimap, and Developer Tools.
+-- Central theme selection and staged live preview for the entire addon.
 -- ============================================================================
 
 local addonName, ns = ...
@@ -21,299 +9,203 @@ local addonName, ns = ...
 ns.ThemeManager = {}
 
 local manager = ns.ThemeManager
+local pendingState = nil
 
 -- ============================================================================
 -- THEME REGISTRY
 -- ============================================================================
 
 manager.themes = {
-
-    modernarmory = {
-        name = 'Modern Armory',
-        faction = 'Neutral'
-    },
+    modernarmory = { name = 'Modern Armory', faction = 'Neutral' },
 
     -- ALLIANCE CITIES
-
-    stormwind = {
-        name = 'Stormwind',
-        faction = 'Alliance'
-    },
-
-    ironforge = {
-        name = 'Ironforge',
-        faction = 'Alliance'
-    },
-
-    darnassus = {
-        name = 'Darnassus',
-        faction = 'Alliance'
-    },
-
-    gnomeregan = {
-        name = 'Gnomeregan',
-        faction = 'Alliance'
-    },
-
-    exodar = {
-        name = 'Exodar',
-        faction = 'Alliance'
-    },
-
-    gilneas = {
-        name = 'Gilneas',
-        faction = 'Alliance'
-    },
+    stormwind    = { name = 'Stormwind',     faction = 'Alliance' },
+    ironforge    = { name = 'Ironforge',     faction = 'Alliance' },
+    darnassus    = { name = 'Darnassus',     faction = 'Alliance' },
+    gnomeregan   = { name = 'Gnomeregan',    faction = 'Alliance' },
+    exodar       = { name = 'Exodar',        faction = 'Alliance' },
+    gilneas      = { name = 'Gilneas',       faction = 'Alliance' },
 
     -- HORDE CITIES
-
-    orgrimmar = {
-        name = 'Orgrimmar',
-        faction = 'Horde'
-    },
-
-    darkspear = {
-        name = 'Darkspear',
-        faction = 'Horde'
-    },
-
-    thunderbluff = {
-        name = 'Thunder Bluff',
-        faction = 'Horde'
-    },
-
-    undercity = {
-        name = 'Undercity',
-        faction = 'Horde'
-    },
-
-    silvermoon = {
-        name = 'Silvermoon',
-        faction = 'Horde'
-    },
-
-    bilgewater = {
-        name = 'Bilgewater',
-        faction = 'Horde'
-    }
-
+    orgrimmar    = { name = 'Orgrimmar',     faction = 'Horde' },
+    darkspear    = { name = 'Darkspear',     faction = 'Horde' },
+    thunderbluff = { name = 'Thunder Bluff', faction = 'Horde' },
+    undercity    = { name = 'Undercity',     faction = 'Horde' },
+    silvermoon   = { name = 'Silvermoon',    faction = 'Horde' },
+    bilgewater   = { name = 'Bilgewater',    faction = 'Horde' },
 }
 
 -- ============================================================================
 -- RACE TO CITY MAPPING
---
--- Uses the nonlocalized race identifier from UnitRace().
--- Races without a dedicated theme use their faction theme.
 -- ============================================================================
 
 manager.raceThemes = {
-
-    Human = 'stormwind',
-    Dwarf = 'ironforge',
+    Human    = 'stormwind',
+    Dwarf    = 'ironforge',
     NightElf = 'darnassus',
-    Gnome = 'gnomeregan',
-    Draenei = 'exodar',
-    Worgen = 'gilneas',
+    Gnome    = 'gnomeregan',
+    Draenei  = 'exodar',
+    Worgen   = 'gilneas',
 
-    Orc = 'orgrimmar',
-    Troll = 'darkspear',
-    Tauren = 'thunderbluff',
-    Scourge = 'undercity',
+    Orc      = 'orgrimmar',
+    Troll    = 'darkspear',
+    Tauren   = 'thunderbluff',
+    Scourge  = 'undercity',
     BloodElf = 'silvermoon',
-    Goblin = 'bilgewater'
-
+    Goblin   = 'bilgewater',
 }
 
--- ============================================================================
--- THEME TEXTURE DIRECTORY
--- ============================================================================
-
-manager.textureRoot =
-    'Interface\\AddOns\\ArmoryPrototype\\Textures\\Themes\\'
+manager.textureRoot = 'Interface\\AddOns\\ArmoryPrototype\\Textures\\Themes\\'
 
 -- ============================================================================
--- GET FACTION DEFAULT
---
--- Alliance defaults to Stormwind.
--- Horde defaults to Orgrimmar.
--- Neutral defaults to Modern Armory.
+-- THEME RESOLUTION HELPERS
 -- ============================================================================
 
 function manager:GetFactionTheme()
-
     local faction = UnitFactionGroup('player')
-
-    if faction == 'Alliance' then
-        return 'stormwind'
-    end
-
-    if faction == 'Horde' then
-        return 'orgrimmar'
-    end
-
+    if faction == 'Alliance' then return 'stormwind' end
+    if faction == 'Horde' then return 'orgrimmar' end
     return 'modernarmory'
-
 end
 
--- ============================================================================
--- GET RACE DEFAULT
---
--- Detects the character's race and selects its city theme.
--- Falls back to the faction default.
--- ============================================================================
-
 function manager:GetRaceTheme()
-
     local _, raceFile = UnitRace('player')
-
     if raceFile then
-
         local themeID = self.raceThemes[raceFile]
-
         if themeID and self.themes[themeID] then
             return themeID
         end
-
     end
-
     return self:GetFactionTheme()
-
 end
 
--- ============================================================================
--- GET ACTIVE THEME
---
--- Theme selection modes:
---
--- modernarmory = Default
--- autofaction   = Automatically select by faction
--- autorace      = Automatically select by race
--- city ID       = Manually selected city
--- ============================================================================
-
-function manager:GetActiveThemeID()
-
-    local selected = ns.GetSetting('theme')
-
-    if selected == 'autofaction' then
+function manager:ResolveThemeID(selection)
+    if selection == 'autofaction' then
         return self:GetFactionTheme()
     end
-
-    if selected == 'autorace' then
+    if selection == 'autorace' then
         return self:GetRaceTheme()
     end
-
-    -- Compatibility with our existing saved theme name.
-    if selected == 'Modern Armory' then
+    if selection == 'Modern Armory' then
         return 'modernarmory'
     end
-
-    if selected and self.themes[selected] then
-        return selected
+    if selection and self.themes[selection] then
+        return selection
     end
-
-    -- Safe fallback for unknown or missing preferences.
     return 'modernarmory'
-
 end
 
--- ============================================================================
--- GET ACTIVE THEME INFORMATION
--- ============================================================================
+function manager:GetActiveThemeID()
+    return self:ResolveThemeID(ns.GetSetting('theme'))
+end
 
 function manager:GetActiveTheme()
-
-    local themeID = self:GetActiveThemeID()
-
-    return self.themes[themeID]
-
+    return self.themes[self:GetActiveThemeID()]
 end
 
--- ============================================================================
--- GET THEME TEXTURE
---
--- Each UI component requests its own theme artwork.
---
--- Example:
---   manager:GetTexture('Settings')
---
--- Future:
---   manager:GetTexture('Character')
---   manager:GetTexture('ActionBars')
---   manager:GetTexture('Bags')
--- ============================================================================
-
-function manager:GetTexture(component)
-
-    local themeID = self:GetActiveThemeID()
-
-    -- Currently only Settings artwork exists.
+function manager:GetTextureFor(component, themeSelection)
+    local themeID = self:ResolveThemeID(themeSelection or ns.GetSetting('theme'))
     if component == 'Settings' then
-
-        return self.textureRoot ..
-            'Settings\\' ..
-            themeID ..
-            '.png'
-
+        return self.textureRoot .. 'Settings\\' .. themeID .. '.png'
     end
-
     if component == 'Minimap' then
         local shape = ns.MinimapModule and ns.MinimapModule:GetShape() or 'Circle'
         return self.textureRoot .. 'Minimap\\' .. shape .. '\\' .. themeID .. '.png'
     end
-
-    -- Other component textures will be added later.
     return nil
-
 end
 
--- ============================================================================
--- GET AVAILABLE THEMES
---
--- Returns the theme registry for Settings menus.
--- ============================================================================
+function manager:GetTexture(component)
+    return self:GetTextureFor(component, ns.GetSetting('theme'))
+end
 
 function manager:GetThemes()
-
     return self.themes
-
 end
 
--- ============================================================================
--- SET SELECTED THEME
---
--- Validates the selection before saving.
--- Does not modify class-color accent preferences.
--- ============================================================================
-
 function manager:SetTheme(themeID)
-
     if themeID ~= 'autofaction'
         and themeID ~= 'autorace'
         and not self.themes[themeID] then
-
         return false
-
     end
-
     ns.SetSetting('theme', themeID)
-
     return true
-
 end
 
 -- ============================================================================
--- REFRESH THEME
---
--- Future UI modules will register theme update callbacks.
--- For now, preserve the existing theme application logic.
+-- STAGED PREVIEW LIFECYCLE (SettingsPanel Appearance / Themes)
 -- ============================================================================
 
-function manager:Refresh()
+local function SnapshotSaved()
+    local savedColor = ns.GetSetting('customColor') or {0.86, 0.67, 0.32}
+    return {
+        theme         = ns.GetSetting('theme') or 'modernarmory',
+        accentMode    = ns.GetSetting('accentMode') or 'gold',
+        customColor   = {savedColor[1], savedColor[2], savedColor[3]},
+        factionEmblem = ns.GetSetting('factionEmblem') ~= false,
+    }
+end
 
+function manager:BeginPreview()
+    pendingState = SnapshotSaved()
+    return pendingState
+end
+
+function manager:GetPending()
+    if not pendingState then
+        pendingState = SnapshotSaved()
+    end
+    return pendingState
+end
+
+function manager:HasPendingChanges()
+    if not pendingState then return false end
+    local saved = SnapshotSaved()
+    if pendingState.theme ~= saved.theme then return true end
+    if pendingState.accentMode ~= saved.accentMode then return true end
+    if pendingState.factionEmblem ~= saved.factionEmblem then return true end
+    local pc, sc = pendingState.customColor, saved.customColor
+    if math.abs((pc[1] or 0) - (sc[1] or 0)) > 0.001
+        or math.abs((pc[2] or 0) - (sc[2] or 0)) > 0.001
+        or math.abs((pc[3] or 0) - (sc[3] or 0)) > 0.001 then
+        return true
+    end
+    return false
+end
+
+function manager:ApplyPending()
+    if not pendingState then return false end
+    self:SetTheme(pendingState.theme)
+    ns.SetSetting('accentMode', pendingState.accentMode)
+    ns.SetSetting('customColor', {
+        pendingState.customColor[1],
+        pendingState.customColor[2],
+        pendingState.customColor[3],
+    })
+    ns.SetSetting('factionEmblem', pendingState.factionEmblem)
+    pendingState = SnapshotSaved()
+    self:Refresh()
+    return true
+end
+
+function manager:ResetPreview()
+    pendingState = SnapshotSaved()
+    return pendingState
+end
+
+function manager:DiscardPreview()
+    pendingState = nil
+end
+
+function manager:Refresh()
+    if ns.settingsWindow and ns.settingsWindow.themeBackground then
+        ns.settingsWindow.themeBackground:SetTexture(self:GetTexture('Settings'))
+    end
     if ns.ApplyTheme then
         ns.ApplyTheme()
     end
-    if ns.MinimapModule then ns.MinimapModule:RefreshAppearance() end
-
+    if ns.MinimapModule then
+        ns.MinimapModule:RefreshAppearance()
+    end
 end

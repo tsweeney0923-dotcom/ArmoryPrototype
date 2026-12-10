@@ -5,9 +5,9 @@ local addonName, ns = ...
 function ns.Build()
   ns.panel = CreateFrame('Frame', 'ArmoryPrototypeWindow', UIParent)
   -- Register the Character Sheet for live scaling.
-if ns.ScaleManager then
+  if ns.ScaleManager then
     ns.ScaleManager:RegisterFrame('CharacterSheet', ns.panel)
-end
+  end
   table.insert(UISpecialFrames, 'ArmoryPrototypeWindow')
   ns.panel:SetSize(1050, 645)
   ns.panel:SetClampedToScreen(true)
@@ -149,7 +149,7 @@ end
   ns.panel.attrText:SetWidth(255)
   ns.panel.attrText:SetJustifyH('LEFT')
 
-  -- Right Column Section 2: SECONDARY STATS & Priority Controls
+  -- Right Column Section 2: SECONDARY STATS, Bars, Priority & True Stat Values Toggles
   local statsTitle = ns.Text(ns.panel, 17, {.94, .78, .47})
   statsTitle:SetPoint('TOPLEFT', 770, -195)
   statsTitle:SetText('SECONDARY STATS')
@@ -164,11 +164,11 @@ end
   for i = 1, 4 do
     local row = ns.rows[i]
     row:ClearAllPoints()
-    row:SetPoint('TOPLEFT', 775, -224 - (i - 1) * 23)
-    row:SetWidth(246)
+    row:SetPoint('TOPLEFT', 775, -224 - (i - 1) * 25)
+    row:SetWidth(252)
     local bar = CreateFrame('StatusBar', nil, ns.panel)
-    bar:SetSize(246, 8)
-    bar:SetPoint('TOPLEFT', 775, -239 - (i - 1) * 23)
+    bar:SetSize(252, 8)
+    bar:SetPoint('TOPLEFT', 775, -240 - (i - 1) * 25)
     bar:SetStatusBarTexture('Interface\\TargetingFrame\\UI-StatusBar')
     bar:SetMinMaxValues(0, 1)
     bar:SetValue(0)
@@ -181,53 +181,49 @@ end
     marker:SetColorTexture(1,.72,.32,.9)
     ns.panel.statBars[i] = {bar=bar,marker=marker}
   end
-  -- ============================================================
-  -- STAT PRIORITY MODE TOGGLE
-  -- Switches between specialization presets and custom ordering.
-  -- Manual priority editing is handled in the Settings window.
-  -- ============================================================
+
+  -- Priority Mode Toggle (Recommended vs Custom)
   local priorityToggle = ns.Button(
     ns.panel,
     'Priority: Recommended',
-    190,
-    29
+    132,
+    27
   )
-
-  priorityToggle:SetPoint('TOPLEFT', 775, -322)
-
+  priorityToggle:SetPoint('TOPLEFT', 775, -330)
   priorityToggle:SetScript('OnClick', function()
     ArmoryPrototypeDB = ArmoryPrototypeDB or {}
     local currentMode = ArmoryPrototypeDB.priorityMode or 'recommended'
     ArmoryPrototypeDB.priorityMode = currentMode == 'recommended' and 'custom' or 'recommended'
     ns.Refresh()
   end)
-
   ns.panel.priorityToggle = priorityToggle
+
+  -- True Stat Values (Diminishing Returns) Inline Toggle
+  local trueStatsToggle = ns.Button(
+    ns.panel,
+    'True Stats: Off',
+    114,
+    27
+  )
+  trueStatsToggle:SetPoint('LEFT', priorityToggle, 'RIGHT', 6, 0)
+  trueStatsToggle:SetScript('OnClick', function()
+    ArmoryPrototypeDB = ArmoryPrototypeDB or {}
+    ArmoryPrototypeDB.showTrueStats = not ArmoryPrototypeDB.showTrueStats
+    ns.Refresh()
+  end)
+  ns.panel.trueStatsToggle = trueStatsToggle
 
   -- Right Column Section 3: GEAR AUDIT (Missing Enchants & Empty Sockets)
   local auditTitle = ns.Text(ns.panel, 17, {.94, .78, .47})
-  auditTitle:SetPoint('TOPLEFT', 770, -372)
+  auditTitle:SetPoint('TOPLEFT', 770, -378)
   auditTitle:SetText('GEAR AUDIT')
   ns.panel.auditText = ns.Text(ns.panel, 12)
-  ns.panel.auditText:SetPoint('TOPLEFT', 775, -404)
-  ns.panel.auditText:SetWidth(240)
+  ns.panel.auditText:SetPoint('TOPLEFT', 775, -410)
+  ns.panel.auditText:SetWidth(245)
   ns.panel.auditText:SetJustifyH('LEFT')
-
-  -- Right Column Section 4: TRUE STAT VALUES (Diminishing Returns Breakdown)
-  local tsvTitle = ns.Text(ns.panel, 17, {.94, .78, .47})
-  tsvTitle:SetPoint('TOPLEFT', 770, -462)
-  tsvTitle:SetText('TRUE STAT VALUES')
-  ns.panel.tsvText = ns.Text(ns.panel, 11)
-  ns.panel.tsvText:SetPoint('TOPLEFT', 775, -494)
-  ns.panel.tsvText:SetWidth(240)
-  ns.panel.tsvText:SetJustifyH('LEFT')
 
   -- ============================================================
   -- CHARACTER SHEET INITIALIZATION
-  -- Priority configuration is now managed by Settings.
   -- ============================================================
-  -- Do not refresh while building the initially hidden character sheet.
-  -- Core/Events.lua refreshes immediately before the first Show(),
-  -- and refreshes again when the character sheet is reopened.
   ns.panel:Hide()
 end
