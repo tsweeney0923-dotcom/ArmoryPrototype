@@ -1,109 +1,234 @@
--- Armory Prototype: accent-colored drag overlays for registered frames.
+-- Armory Prototype: accent-colored drag overlays + floating Edit Mode bar.
 local _,ns=...
 ns.LayoutEditor=ns.LayoutEditor or {}
 local E=ns.LayoutEditor
 E.overlays=E.overlays or {}
 E.gridLines=E.gridLines or {}
-E.gridParent=E.gridParent or nil
+
 local function combat() return InCombatLockdown and InCombatLockdown() end
+
 local function accent()
- if ns.GetAccentColor then return ns.GetAccentColor() end
- return .86,.67,.32
+  if ns.GetAccentColor then return ns.GetAccentColor() end
+  return .86,.67,.32
 end
+
 local function DrawGrid(self)
- if not self.gridParent then
-  self.gridParent=CreateFrame('Frame',nil,UIParent)
-  self.gridParent:SetAllPoints(UIParent)
-  self.gridParent:SetFrameStrata('HIGH')
-  self.gridParent:SetFrameLevel(1)
-  self.gridParent:EnableMouse(false)
- end
- local parent=self.gridParent
- local g=ns.LayoutManager:GetGridSettings()
- for _,line in ipairs(self.gridLines) do line:Hide() end
- if not g.show and not g.centerlines then parent:Hide();return end
- parent:Show()
- local w,h=UIParent:GetWidth(),UIParent:GetHeight()
- local r,gg,b=accent()
- local index=0
- local function line(vertical,offset,center)
-  index=index+1
-  local t=self.gridLines[index]
-  if not t then t=parent:CreateTexture(nil,'ARTWORK');self.gridLines[index]=t end
-  t:ClearAllPoints()
-  if vertical then t:SetPoint('LEFT',parent,'LEFT',offset,0);t:SetSize(center and 2 or 1,h)
-  else t:SetPoint('BOTTOM',parent,'BOTTOM',0,offset);t:SetSize(w,center and 2 or 1) end
-  t:SetColorTexture(r,gg,b,center and math.min(1,g.opacity*2) or g.opacity)
-  t:Show()
- end
- if g.show then
-  for x=g.size,w-g.size,g.size do line(true,x,false) end
-  for y=g.size,h-g.size,g.size do line(false,y,false) end
- end
- if g.centerlines then line(true,w/2,true);line(false,h/2,true) end
-end
-function E:Refresh()
- if not self.active then return end
- DrawGrid(self)
- for id,frame in pairs(ns.LayoutManager.frames) do
-  local o=self.overlays[id]
-  if not o then
-   o=CreateFrame('Button',nil,UIParent)
-   o:SetFrameStrata('FULLSCREEN_DIALOG')
-   o:EnableMouse(true)
-   o:RegisterForDrag('LeftButton')
-   local bg=o:CreateTexture(nil,'BACKGROUND');bg:SetAllPoints();bg:SetColorTexture(.04,.05,.07,.48)
-   local border={}
-   for i=1,4 do border[i]=o:CreateTexture(nil,'OVERLAY') end
-   o.border=border
-   local label=o:CreateFontString(nil,'OVERLAY','GameFontNormal')
-   label:SetPoint('CENTER');label:SetText(id)
-   o:SetScript('OnDragStart',function(self)
-    if combat() or (frame.IsProtected and frame:IsProtected()) then return end
-    self.moving=true
-    frame:SetMovable(true);frame:StartMoving()
-   end)
-   o:SetScript('OnDragStop',function(self)
-    if not self.moving then return end
-    self.moving=false;frame:StopMovingOrSizing()
-    ns.LayoutManager:SnapPosition(id,IsShiftKeyDown and IsShiftKeyDown())
-    ns.LayoutManager:Preview(id)
-    E:Refresh()
-   end)
-   self.overlays[id]=o
+  if not self.gridParent then
+    self.gridParent=CreateFrame('Frame',nil,UIParent)
+    self.gridParent:SetAllPoints(UIParent)
+    self.gridParent:SetFrameStrata('HIGH')
+    self.gridParent:SetFrameLevel(1)
+    self.gridParent:EnableMouse(false)
   end
-  o:ClearAllPoints();o:SetPoint('CENTER',frame,'CENTER')
-  o:SetSize(math.max(60,frame:GetWidth()*frame:GetEffectiveScale()/UIParent:GetEffectiveScale()),
-    math.max(28,frame:GetHeight()*frame:GetEffectiveScale()/UIParent:GetEffectiveScale()))
-  local r,g,b=accent()
-  for _,t in ipairs(o.border) do t:SetColorTexture(r,g,b,1) end
-  local a,b,c,d=o.border[1],o.border[2],o.border[3],o.border[4]
-  a:ClearAllPoints();a:SetPoint('TOPLEFT');a:SetPoint('TOPRIGHT');a:SetHeight(2)
-  b:ClearAllPoints();b:SetPoint('BOTTOMLEFT');b:SetPoint('BOTTOMRIGHT');b:SetHeight(2)
-  c:ClearAllPoints();c:SetPoint('TOPLEFT');c:SetPoint('BOTTOMLEFT');c:SetWidth(2)
-  d:ClearAllPoints();d:SetPoint('TOPRIGHT');d:SetPoint('BOTTOMRIGHT');d:SetWidth(2)
-  o:SetShown(not (frame.IsProtected and frame:IsProtected()))
- end
+  local parent=self.gridParent
+  local g=ns.LayoutManager:GetGridSettings()
+  for _,line in ipairs(self.gridLines) do line:Hide() end
+  if not g.show and not g.centerlines then parent:Hide();return end
+  parent:Show()
+  local w,h=UIParent:GetWidth(),UIParent:GetHeight()
+  local r,gg,b=accent()
+  local index=0
+  local function line(vertical,offset,center)
+    index=index+1
+    local t=self.gridLines[index]
+    if not t then t=parent:CreateTexture(nil,'ARTWORK');self.gridLines[index]=t end
+    t:ClearAllPoints()
+    if vertical then
+      t:SetPoint('LEFT',parent,'LEFT',offset,0)
+      t:SetSize(center and 2 or 1,h)
+    else
+      t:SetPoint('BOTTOM',parent,'BOTTOM',0,offset)
+      t:SetSize(w,center and 2 or 1)
+    end
+    t:SetColorTexture(r,gg,b,center and math.min(1,g.opacity*2) or g.opacity)
+    t:Show()
+  end
+  if g.show then
+    for x=g.size,w-g.size,g.size do line(true,x,false) end
+    for y=g.size,h-g.size,g.size do line(false,y,false) end
+  end
+  if g.centerlines then line(true,w/2,true);line(false,h/2,true) end
 end
+
+local function EnsureControlBar(self)
+  if self.controlBar then return self.controlBar end
+
+  local bar = CreateFrame('Frame', 'ArmoryPrototypeLayoutBar', UIParent)
+  bar:SetSize(460, 74)
+  bar:SetPoint('TOP', UIParent, 'TOP', 0, -48)
+  bar:SetFrameStrata('FULLSCREEN_DIALOG')
+  bar:SetFrameLevel(250)
+  bar:SetClampedToScreen(true)
+  bar:SetMovable(true)
+  bar:EnableMouse(true)
+  bar:RegisterForDrag('LeftButton')
+  bar:SetScript('OnDragStart', bar.StartMoving)
+  bar:SetScript('OnDragStop', bar.StopMovingOrSizing)
+
+  local bg = bar:CreateTexture(nil, 'BACKGROUND')
+  bg:SetAllPoints()
+  bg:SetColorTexture(0.055, 0.062, 0.072, 0.97)
+  if ns.ApplyBorder then
+    ns.ApplyBorder(bar, 0.86, 0.67, 0.32, 0.95)
+  end
+
+  local title = bar:CreateFontString(nil, 'OVERLAY', 'GameFontNormal')
+  title:SetFont(STANDARD_TEXT_FONT, 13, 'OUTLINE')
+  title:SetPoint('TOP', bar, 'TOP', 0, -10)
+  title:SetTextColor(0.96, 0.80, 0.45)
+  title:SetText('ARMORY LAYOUT EDIT MODE')
+
+  local hint = bar:CreateFontString(nil, 'OVERLAY', 'GameFontNormalSmall')
+  hint:SetFont(STANDARD_TEXT_FONT, 10, 'OUTLINE')
+  hint:SetPoint('TOP', title, 'BOTTOM', 0, -3)
+  hint:SetTextColor(0.82, 0.80, 0.75)
+  hint:SetText('Drag highlighted frames (hold Shift to bypass grid snap)')
+
+  local function MakeBarBtn(text, width, isPrimary, onClick)
+    local b = CreateFrame('Button', nil, bar)
+    b:SetSize(width, 24)
+    b:SetFrameLevel(bar:GetFrameLevel() + 5)
+    b:RegisterForClicks('LeftButtonUp')
+    local bBg = b:CreateTexture(nil, 'BACKGROUND')
+    bBg:SetAllPoints()
+    if isPrimary then
+      bBg:SetColorTexture(0.28, 0.22, 0.11, 0.96)
+      if ns.ApplyBorder then ns.ApplyBorder(b, 0.86, 0.67, 0.32, 0.95) end
+    else
+      bBg:SetColorTexture(0.11, 0.12, 0.14, 0.95)
+      if ns.ApplyBorder then ns.ApplyBorder(b, 0.35, 0.32, 0.25, 0.90) end
+    end
+    local hl = b:CreateTexture(nil, 'HIGHLIGHT')
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 0.85, 0.45, 0.14)
+    local lbl = b:CreateFontString(nil, 'OVERLAY', 'GameFontNormal')
+    lbl:SetFont(STANDARD_TEXT_FONT, 11, 'OUTLINE')
+    lbl:SetPoint('CENTER', 0, 0)
+    lbl:SetTextColor(isPrimary and 1 or 0.90, isPrimary and 0.92 or 0.88, isPrimary and 0.65 or 0.82)
+    lbl:SetText(text)
+    b.label = lbl
+    b:SetScript('OnClick', onClick)
+    return b
+  end
+
+  local applyBtn = MakeBarBtn('Apply Moves', 120, true, function()
+    E:Close(true)
+  end)
+  applyBtn:SetPoint('BOTTOMLEFT', bar, 'BOTTOMLEFT', 18, 10)
+
+  local gridBtn = MakeBarBtn('Grid: OFF', 110, false, function()
+    if ns.LayoutManager then
+      local g = ns.LayoutManager:GetGridSettings()
+      ns.LayoutManager:SetGridOption('show', not g.show)
+    end
+  end)
+  gridBtn:SetPoint('LEFT', applyBtn, 'RIGHT', 10, 0)
+  bar.gridBtn = gridBtn
+
+  local snapBtn = MakeBarBtn('Snap: OFF', 100, false, function()
+    if ns.LayoutManager then
+      local g = ns.LayoutManager:GetGridSettings()
+      ns.LayoutManager:SetGridOption('snap', not g.snap)
+    end
+  end)
+  snapBtn:SetPoint('LEFT', gridBtn, 'RIGHT', 10, 0)
+  bar.snapBtn = snapBtn
+
+  local cancelBtn = MakeBarBtn('Cancel', 84, false, function()
+    E:Close(false)
+  end)
+  cancelBtn:SetPoint('LEFT', snapBtn, 'RIGHT', 10, 0)
+
+  bar:Hide()
+  self.controlBar = bar
+  return bar
+end
+
+function E:Refresh()
+  if not self.active then return end
+  DrawGrid(self)
+
+  local bar = EnsureControlBar(self)
+  if ns.LayoutManager then
+    local g = ns.LayoutManager:GetGridSettings()
+    bar.gridBtn.label:SetText('Grid: ' .. (g.show and 'ON' or 'OFF'))
+    bar.snapBtn.label:SetText('Snap: ' .. (g.snap and 'ON' or 'OFF'))
+  end
+  bar:Show()
+
+  for id,frame in pairs(ns.LayoutManager.frames) do
+    local o=self.overlays[id]
+    if not o then
+      o=CreateFrame('Button',nil,UIParent)
+      o:SetFrameStrata('FULLSCREEN_DIALOG')
+      o:EnableMouse(true)
+      o:RegisterForDrag('LeftButton')
+      local bg=o:CreateTexture(nil,'BACKGROUND');bg:SetAllPoints();bg:SetColorTexture(.04,.05,.07,.48)
+      local border={}
+      for i=1,4 do border[i]=o:CreateTexture(nil,'OVERLAY') end
+      o.border=border
+      local label=o:CreateFontString(nil,'OVERLAY','GameFontNormal')
+      label:SetPoint('CENTER');label:SetText(id)
+      o:SetScript('OnDragStart',function(self)
+        if combat() or frame == Minimap then return end
+        self.moving=true
+        frame:SetMovable(true);frame:StartMoving()
+      end)
+      o:SetScript('OnDragStop',function(self)
+        if not self.moving then return end
+        self.moving=false;frame:StopMovingOrSizing()
+        ns.LayoutManager:SnapPosition(id,IsShiftKeyDown and IsShiftKeyDown())
+        ns.LayoutManager:Preview(id)
+        E:Refresh()
+      end)
+      self.overlays[id]=o
+    end
+    o:ClearAllPoints();o:SetPoint('CENTER',frame,'CENTER')
+    o:SetSize(math.max(60,frame:GetWidth()*frame:GetEffectiveScale()/UIParent:GetEffectiveScale()),
+      math.max(28,frame:GetHeight()*frame:GetEffectiveScale()/UIParent:GetEffectiveScale()))
+    local r,g,b=accent()
+    for _,t in ipairs(o.border) do t:SetColorTexture(r,g,b,1) end
+    local a,b,c,d=o.border[1],o.border[2],o.border[3],o.border[4]
+    a:ClearAllPoints();a:SetPoint('TOPLEFT');a:SetPoint('TOPRIGHT');a:SetHeight(2)
+    b:ClearAllPoints();b:SetPoint('BOTTOMLEFT');b:SetPoint('BOTTOMRIGHT');b:SetHeight(2)
+    c:ClearAllPoints();c:SetPoint('TOPLEFT');c:SetPoint('BOTTOMLEFT');c:SetWidth(2)
+    d:ClearAllPoints();d:SetPoint('TOPRIGHT');d:SetPoint('BOTTOMRIGHT');d:SetWidth(2)
+    o:SetShown(frame:IsShown() and frame ~= Minimap)
+  end
+end
+
 function E:Open()
- if combat() then print('Armory: Exit combat before editing layouts.');return end
- if self.active then return end
- local ok=ns.LayoutManager:Begin();if not ok then return end
- self.active=true;self:Refresh()
- print('Armory Layout Edit: drag outlines. /armoryedit apply or /armoryedit cancel')
+  if combat() then print('Armory: Exit combat before editing layouts.');return end
+  if self.active then return end
+  if not ns.panel and type(ns.Build) == 'function' then
+    ns.Build()
+  end
+  local ok=ns.LayoutManager:Begin();if not ok then return end
+  self.active=true;self:Refresh()
 end
+
 function E:Close(save)
- if not self.active or combat() then return end
- if save then ns.LayoutManager:Apply() else ns.LayoutManager:Cancel() end
- self.active=false
- for _,o in pairs(self.overlays) do o:Hide() end
- if self.gridParent then self.gridParent:Hide() end
+  if not self.active or combat() then return end
+  if save then
+    ns.LayoutManager:Apply()
+    print('Armory Layout: Positions saved.')
+  else
+    ns.LayoutManager:Cancel()
+    print('Armory Layout: Changes canceled.')
+  end
+  self.active=false
+  for _,o in pairs(self.overlays) do o:Hide() end
+  local gp = self.gridParent
+  if gp then gp:Hide() end
+  local cb = self.controlBar
+  if cb then cb:Hide() end
 end
+
 SLASH_ARMORYLAYOUT1='/armoryedit'
 SlashCmdList.ARMORYLAYOUT=function(msg)
- msg=(msg or ''):lower():match('^%s*(.-)%s*$')
- if msg=='apply' then E:Close(true)
- elseif msg=='cancel' then E:Close(false)
- elseif E.active then E:Close(false)
- else E:Open() end
+  msg=(msg or ''):lower():match('^%s*(.-)%s*$')
+  if msg=='apply' then E:Close(true)
+  elseif msg=='cancel' then E:Close(false)
+  elseif E.active then E:Close(false)
+  else E:Open() end
 end

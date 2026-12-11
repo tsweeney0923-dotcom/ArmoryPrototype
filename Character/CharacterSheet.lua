@@ -9,6 +9,10 @@ function ns.Build()
   -- Register the Character Sheet for live scaling.
   if ns.ScaleManager then
     ns.ScaleManager:RegisterFrame('CharacterSheet', ns.panel)
+    if ns.LayoutManager then
+    ns.LayoutManager:Register('CharacterSheet', ns.panel)
+  end
+
   end
   table.insert(UISpecialFrames, 'ArmoryPrototypeWindow')
   ns.panel:SetSize(1050, 645)

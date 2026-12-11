@@ -97,7 +97,11 @@ function M:RequestReload()
   print('Armory: module changes saved. UI will reload when combat ends.')
   return false
  end
- ReloadUI()
+ if type(C_UI) == 'table' and type(C_UI.Reload) == 'function' then
+  C_UI.Reload()
+ elseif type(ReloadUI) == 'function' then
+  ReloadUI()
+ end
  return true
 end
 local events=CreateFrame('Frame')

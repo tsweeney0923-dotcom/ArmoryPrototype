@@ -1,18 +1,17 @@
 -- ============================================================================
--- ARMORY PROTOTYPE: PROFILE MANAGER (FOUNDATION)
+-- ARMORY PROTOTYPE: PROFILE MANAGER (STAGE 2 + AUTO SPEC SWITCHING)
 -- Account-wide user-created profiles and per-character/spec assignments.
--- Only Default is created automatically. Default is read-only and protected.
--- Stage 1 stores data and assignments; it does not apply UI layouts yet.
+-- Automatically switches profiles on specialization change when enabled.
 -- ============================================================================
 
 local addonName, ns = ...
 ns.ProfileManager = ns.ProfileManager or {}
 local manager = ns.ProfileManager
-manager.schemaVersion = 1
+manager.schemaVersion = 2
 
--- The built-in recovery baseline. Do not write to this table at runtime.
--- Actual module defaults will be expanded as those systems are integrated.
 local DEFAULT_SETTINGS = {}
+local lastAppliedProfile = nil
+local pendingSpecApply = false
 
 local function DeepCopy(value, seen)
     if type(value) ~= 'table' then return value end
@@ -33,6 +32,10 @@ local function ValidName(name)
     return name
 end
 
+local function InCombat()
+    return type(InCombatLockdown) == 'function' and InCombatLockdown()
+end
+
 function manager:Initialize()
     ArmoryPrototypeDB = ArmoryPrototypeDB or {}
     local db = ArmoryPrototypeDB
@@ -42,24 +45,13 @@ function manager:Initialize()
     system.profiles = system.profiles or {}
     system.characters = system.characters or {}
 
-    -- ============================================================
--- DEFAULT PROFILE INITIALIZATION
---
--- Create the protected Default profile only when missing.
--- Avoid unnecessary allocations during repeated initialization.
---
--- Default remains read-only through Profile Manager APIs.
--- ============================================================
-
-if not system.profiles.Default then
-
-    system.profiles.Default = {
-        name = 'Default',
-        protected = true,
-        settings = DeepCopy(DEFAULT_SETTINGS)
-    }
-
-end
+    if not system.profiles.Default then
+        system.profiles.Default = {
+            name = 'Default',
+            protected = true,
+            settings = DeepCopy(DEFAULT_SETTINGS)
+        }
+    end
     return system
 end
 
@@ -70,7 +62,6 @@ function manager:GetCharacterKey()
         (GetRealmName() or 'Unknown')
 end
 
--- Read APIs return copies, preventing callers from modifying saved profiles.
 function manager:GetProfiles()
     return DeepCopy(self:Initialize().profiles)
 end
@@ -92,13 +83,13 @@ function manager:CreateProfile(name, sourceName)
     local source = profiles[sourceName or 'Default']
     if not source then return false, 'Source profile not found.' end
     profiles[name] = {
-        name = name, protected = false,
+        name = name,
+        protected = false,
         settings = DeepCopy(source.settings)
     }
     return true, name
 end
 
--- Only user-created profiles may be edited. Replace their settings atomically.
 function manager:UpdateProfileSettings(name, settings)
     if name == 'Default' then
         return false, 'Default is read-only. Create a copy to customize.'
@@ -126,6 +117,9 @@ function manager:RenameProfile(oldName, newName)
     profiles[oldName] = nil
     profiles[newName] = profile
     profile.name = newName
+    if lastAppliedProfile == oldName then
+        lastAppliedProfile = newName
+    end
     for _, character in pairs(system.characters) do
         if character.profile == oldName then character.profile = newName end
         for specID, assigned in pairs(character.specProfiles or {}) do
@@ -140,7 +134,8 @@ function manager:GetCharacterData()
     local key = self:GetCharacterKey()
     if not system.characters[key] then
         system.characters[key] = {
-            profile = 'Default', specProfilesEnabled = false,
+            profile = 'Default',
+            specProfilesEnabled = false,
             specProfiles = {}
         }
     end
@@ -155,15 +150,18 @@ end
 
 function manager:SetSpecProfilesEnabled(enabled)
     self:GetCharacterData().specProfilesEnabled = enabled == true
+    self:SyncSpecializationProfile(true)
 end
 
--- nil means 'Use Character Profile'.
 function manager:AssignSpecProfile(specID, name)
     if type(specID) ~= 'number' then return false end
     if name ~= nil and not self:Initialize().profiles[name] then
         return false
     end
     self:GetCharacterData().specProfiles[specID] = name
+    if self:GetCharacterData().specProfilesEnabled then
+        self:SyncSpecializationProfile(true)
+    end
     return true
 end
 
@@ -171,10 +169,10 @@ function manager:GetActiveProfileName()
     local character = self:GetCharacterData()
     local profiles = self:Initialize().profiles
     if character.specProfilesEnabled then
-        local specIndex = GetSpecialization()
+        local specIndex = GetSpecialization and GetSpecialization()
         if specIndex then
             local specID = GetSpecializationInfo(specIndex)
-            local assigned = character.specProfiles[specID]
+            local assigned = specID and character.specProfiles[specID]
             if assigned and profiles[assigned] then return assigned end
         end
     end
@@ -221,21 +219,31 @@ function manager:DeleteProfile(name, confirmed)
 end
 
 -- ============================================================================
--- STAGE 2: MANUAL PROFILE SNAPSHOTS AND APPLICATION
--- No automatic switching on specialization change yet.
--- Protected Default is resolved from canonical addon defaults, not edited.
+-- FULL CONFIGURATION SNAPSHOTS & APPLICATION
 -- ============================================================================
+local function CaptureWhisperPrefs(whispersDB)
+    if type(whispersDB) ~= 'table' then return {} end
+    local prefs = DeepCopy(whispersDB)
+    prefs.history = nil
+    return prefs
+end
+
 local function CaptureConfiguration()
     local db = ArmoryPrototypeDB or {}
-    local snapshot = {
+    return {
         settings = ns.GetSettingsSnapshot and ns.GetSettingsSnapshot() or {},
         scales = DeepCopy(db.scales or {}),
         modules = DeepCopy(db.modules or {}),
         statBars = DeepCopy(db.statBars or {}),
         minimapModule = DeepCopy(db.minimapModule or {}),
+        layouts = DeepCopy(db.layouts or {}),
+        layoutGrid = DeepCopy(db.layoutGrid or {}),
+        actionBars = DeepCopy(db.actionBars or {}),
+        whispers = CaptureWhisperPrefs(db.whispers),
+        priorityMode = db.priorityMode or 'recommended',
+        orders = DeepCopy(db.orders or {}),
+        showTrueStats = db.showTrueStats == true,
     }
-    -- Window positions currently stored in other sections are not copied.
-    return snapshot
 end
 
 function manager:CaptureCurrentConfiguration()
@@ -261,30 +269,57 @@ local function CopyInto(target, source)
     end
 end
 
+local function ApplySavedLayouts()
+    if not ns.LayoutManager or not ns.LayoutManager.frames then return end
+    if InCombat() then return end
+    local saved = ArmoryPrototypeDB and ArmoryPrototypeDB.layouts or {}
+    for id, f in pairs(ns.LayoutManager.frames) do
+        if f and not (f.IsProtected and f:IsProtected()) then
+            local pos = saved[id]
+            f:ClearAllPoints()
+            if pos and pos[4] and pos[5] then
+                f:SetPoint('CENTER', UIParent, 'CENTER', pos[4], pos[5])
+            else
+                f:SetPoint('CENTER', UIParent, 'CENTER', 0, 0)
+            end
+        end
+    end
+end
+
 function manager:ApplyProfile(name)
+    if InCombat() then
+        pendingSpecApply = true
+        return false, 'Cannot apply profile during combat.'
+    end
     local profile = self:Initialize().profiles[name]
     if not profile then return false, 'Profile not found.' end
     local cfg = profile.settings
+    local db = ArmoryPrototypeDB or {}
+    ArmoryPrototypeDB = db
+
     if name == 'Default' then
-        -- Reset point: use canonical defaults, not mutable stored profile data.
-        -- Actual reset values for modules and scaling are delegated to managers.
         if ns.ScaleManager and ns.ScaleManager.ResetAllToDefaults then
             ns.ScaleManager:ResetAllToDefaults()
         end
         if ns.ModuleManager and ns.ModuleManager.ResetDefaults then
             ns.ModuleManager:ResetDefaults()
         end
+        db.layouts = {}
+        db.statBars = nil
+        db.priorityMode = 'recommended'
+        db.showTrueStats = false
         if ns.ApplySettingsSnapshot then
             ns.ApplySettingsSnapshot({
-                theme='Modern Armory', accentMode='class',
-                customColor={0.85,0.67,0.32}, factionEmblem=true,
-                showMinimap=true, showGameMenu=true,
+                theme = 'modernarmory',
+                accentMode = 'class',
+                customColor = {0.85, 0.67, 0.32},
+                factionEmblem = true,
+                showMinimap = true,
+                showGameMenu = true,
             })
         end
     else
         if type(cfg) ~= 'table' then return false, 'Invalid profile settings.' end
-        local db = ArmoryPrototypeDB or {}
-        -- Legacy profiles may have an empty settings table. Never wipe current UI.
         if type(cfg.settings) == 'table' and ns.ApplySettingsSnapshot then
             ns.ApplySettingsSnapshot(cfg.settings)
         end
@@ -292,12 +327,32 @@ function manager:ApplyProfile(name)
         db.modules = db.modules or {}
         db.statBars = db.statBars or {}
         db.minimapModule = db.minimapModule or {}
+        db.layouts = {}
+        db.layoutGrid = db.layoutGrid or {}
+        db.actionBars = db.actionBars or {}
+        db.orders = db.orders or {}
+
         CopyInto(db.scales, cfg.scales)
         CopyInto(db.modules, cfg.modules)
         CopyInto(db.statBars, cfg.statBars)
         CopyInto(db.minimapModule, cfg.minimapModule)
-        ArmoryPrototypeDB = db
+        CopyInto(db.layouts, cfg.layouts)
+        CopyInto(db.layoutGrid, cfg.layoutGrid)
+        CopyInto(db.actionBars, cfg.actionBars)
+        CopyInto(db.orders, cfg.orders)
+
+        if type(cfg.whispers) == 'table' then
+            local preservedHistory = db.whispers and db.whispers.history or {}
+            db.whispers = DeepCopy(cfg.whispers)
+            db.whispers.history = preservedHistory
+        end
+        if cfg.priorityMode ~= nil then db.priorityMode = cfg.priorityMode end
+        if cfg.showTrueStats ~= nil then db.showTrueStats = cfg.showTrueStats == true end
     end
+
+    lastAppliedProfile = name
+    ApplySavedLayouts()
+
     if ns.ScaleManager then
         ns.ScaleManager:DiscardPreview()
         ns.ScaleManager:RefreshFrames(false)
@@ -308,13 +363,13 @@ function manager:ApplyProfile(name)
     end
     if ns.MinimapModule then ns.MinimapModule:RefreshAppearance() end
     if ns.ButtonDrawer then ns.ButtonDrawer:Refresh() end
+    if ns.ActionBars and ns.ActionBars.Refresh then ns.ActionBars:Refresh() end
+    if ns.WhisperWindow and ns.WhisperWindow.RefreshAll then ns.WhisperWindow:RefreshAll() end
     if ns.UpdateMinimapButtonVisibility then ns.UpdateMinimapButtonVisibility() end
     if ns.panel and ns.panel:IsShown() and ns.Refresh then ns.Refresh() end
     return true
 end
 
--- Explicitly assign and apply. Separate from SetCharacterProfile to preserve
--- Stage 1 callers and prevent surprising UI changes during setup.
 function manager:SelectAndApplyCharacterProfile(name)
     if not self:Initialize().profiles[name] then return false, 'Profile not found.' end
     local ok, message = self:ApplyProfile(name)
@@ -322,3 +377,41 @@ function manager:SelectAndApplyCharacterProfile(name)
     self:SetCharacterProfile(name)
     return true
 end
+
+-- Automatically applies the active specialization's assigned profile
+function manager:SyncSpecializationProfile(announce)
+    local character = self:GetCharacterData()
+    if not character.specProfilesEnabled then return false end
+    if InCombat() then
+        pendingSpecApply = true
+        return false
+    end
+    local target = self:GetActiveProfileName()
+    if not target or target == lastAppliedProfile then return false end
+    local ok = self:ApplyProfile(target)
+    if ok and announce then
+        print(('Armory Profiles: Switched to "%s" for current specialization.'):format(target))
+    end
+    return ok
+end
+
+local specEvents = CreateFrame('Frame')
+specEvents:RegisterEvent('PLAYER_ENTERING_WORLD')
+specEvents:RegisterEvent('PLAYER_SPECIALIZATION_CHANGED')
+specEvents:RegisterEvent('PLAYER_REGEN_ENABLED')
+specEvents:SetScript('OnEvent', function(_, event, unit)
+    if event == 'PLAYER_ENTERING_WORLD' then
+        manager:Initialize()
+        lastAppliedProfile = manager:GetActiveProfileName()
+        if manager:GetCharacterData().specProfilesEnabled then
+            manager:SyncSpecializationProfile(false)
+        end
+    elseif event == 'PLAYER_SPECIALIZATION_CHANGED' then
+        if unit == nil or unit == 'player' then
+            manager:SyncSpecializationProfile(true)
+        end
+    elseif event == 'PLAYER_REGEN_ENABLED' and pendingSpecApply then
+        pendingSpecApply = false
+        manager:SyncSpecializationProfile(true)
+    end
+end)

@@ -30,7 +30,8 @@
         "EXIT_GAME",
         "RETURN_TO_GAME",
         "ChatFrame_AddMessageEventFilter",
-        "ChatFrameUtil"
+        "ChatFrameUtil",
+        "RegisterStateDriver"
     ],
     "Lua.runtime.version": "Lua 5.1",
     "Lua.runtime.builtin": {
