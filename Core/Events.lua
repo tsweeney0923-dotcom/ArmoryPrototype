@@ -110,7 +110,9 @@ ns.A:SetScript('OnEvent', function(_, event)
         ns.InitSettings()
 
         -- Build the main character sheet.
-        ns.Build()
+        if not ns.ModuleManager or ns.ModuleManager:IsEnabled('CharacterSheet') then
+            ns.Build()
+        end
 
         -- Initialize minimap access.
         ns.BuildMinimapButton()
@@ -139,7 +141,8 @@ ns.A:SetScript('OnEvent', function(_, event)
             'Settings: /armorysettings'
         )
 
-    elseif ns.panel and ns.panel:IsShown() then
+    elseif (not ns.ModuleManager or ns.ModuleManager:IsEnabled('CharacterSheet'))
+        and ns.panel and ns.panel:IsShown() then
 
         -- ========================================================
         -- CHARACTER SHEET REFRESH

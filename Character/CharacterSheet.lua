@@ -3,6 +3,8 @@ local addonName, ns = ...
 
 -- Builds the main ArmoryPrototype window, model viewer, gear slots, and stat columns
 function ns.Build()
+  if ns.ModuleManager and not ns.ModuleManager:IsEnabled('CharacterSheet') then return end
+  if ns.panel then return end
   ns.panel = CreateFrame('Frame', 'ArmoryPrototypeWindow', UIParent)
   -- Register the Character Sheet for live scaling.
   if ns.ScaleManager then

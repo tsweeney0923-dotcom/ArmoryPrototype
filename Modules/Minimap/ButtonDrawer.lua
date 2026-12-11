@@ -35,6 +35,10 @@ local excluded = {
     MiniMapChallengeMode = true,
 }
 
+local function ModuleEnabled()
+    return not ns.ModuleManager or ns.ModuleManager:IsEnabled('Minimap')
+end
+
 local function Preferences()
     ArmoryPrototypeDB = ArmoryPrototypeDB or {}
     ArmoryPrototypeDB.minimapModule = ArmoryPrototypeDB.minimapModule or {}
@@ -168,6 +172,7 @@ function drawer:RestoreAll()
 end
 
 function drawer:Collect()
+    if not ModuleEnabled() then return self:RestoreAll() end
     if not frame or not Minimap then return false end
     if InCombat() then pending = true return false end
     local s = Preferences()
@@ -199,6 +204,7 @@ function drawer:Collect()
 end
 
 function drawer:Refresh()
+    if not ModuleEnabled() then return self:RestoreAll() end
     local s = Preferences()
     if not s.drawerEnabled or not s.drawerAutoCollect then
         return self:RestoreAll()
@@ -207,6 +213,7 @@ function drawer:Refresh()
 end
 
 function drawer:Initialize()
+    if not ModuleEnabled() then return end
     if frame or not Minimap then return end
     frame = CreateFrame('Frame', 'ArmoryPrototypeButtonDrawer', UIParent)
     frame:SetFrameStrata('MEDIUM')
@@ -237,10 +244,10 @@ events:RegisterEvent('PLAYER_ENTERING_WORLD')
 events:RegisterEvent('PLAYER_REGEN_ENABLED')
 events:SetScript('OnEvent', function(_, event)
     if event == 'PLAYER_ENTERING_WORLD' then
-        drawer:Initialize()
+        if ModuleEnabled() then drawer:Initialize() end
         if C_Timer and C_Timer.After then
             C_Timer.After(1.5, function()
-                if not InCombat() then
+                if ModuleEnabled() and not InCombat() then
                     drawer:Refresh()
                 end
             end)
@@ -250,3 +257,94 @@ events:SetScript('OnEvent', function(_, event)
         drawer:Refresh()
     end
 end)
+-- ============================================================
+-- BUTTON DRAWER: TEMPORARY ALPHA DIAGNOSTICS
+--
+-- Read-only inspection of collected addon buttons.
+-- Does not change button appearance or positioning.
+--
+-- Command: /armorydrawerdebug
+-- ============================================================
+
+local function SafeAlpha(object, method)
+
+    if not object or type(object[method]) ~= 'function' then
+        return 'N/A'
+    end
+
+    local ok, value = pcall(object[method], object)
+
+    if not ok then return 'Restricted' end
+
+    if type(issecretvalue) == 'function'
+        and issecretvalue(value) then
+        return 'Secret'
+    end
+
+    if type(value) ~= 'number' then return 'N/A' end
+
+    return ('%.2f'):format(value)
+
+end
+
+SLASH_ARMORYDRAWERDEBUG1 = '/armorydrawerdebug'
+
+SlashCmdList.ARMORYDRAWERDEBUG = function()
+
+    print('|cffffcc00Armory Button Drawer Diagnostics|r')
+
+    if #buttons == 0 then
+        print('No buttons currently collected.')
+        return
+    end
+
+    for _, button in ipairs(buttons) do
+
+        local name = button:GetName() or 'Unnamed'
+
+        print('-----------------------------')
+        print('Button: ' .. name)
+
+        print('Button Alpha: ' ..
+            SafeAlpha(button, 'GetAlpha'))
+
+        print('Effective Alpha: ' ..
+            SafeAlpha(button, 'GetEffectiveAlpha'))
+
+        local parent = button:GetParent()
+
+        if parent then
+
+            print('Parent Alpha: ' ..
+                SafeAlpha(parent, 'GetAlpha'))
+
+            print('Parent Effective Alpha: ' ..
+                SafeAlpha(parent, 'GetEffectiveAlpha'))
+
+        end
+
+        if button.GetRegions then
+
+            for i, region in ipairs({button:GetRegions()}) do
+
+                if region
+                    and region.GetObjectType
+                    and region:GetObjectType() == 'Texture' then
+
+                    print(
+                        'Texture ' .. i ..
+                        ' Alpha: ' ..
+                        SafeAlpha(region, 'GetAlpha')
+                    )
+
+                end
+
+            end
+
+        end
+
+    end
+
+    print('|cff00ff00Diagnostic complete.|r')
+
+end

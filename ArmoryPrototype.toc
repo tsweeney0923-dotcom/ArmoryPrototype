@@ -11,8 +11,10 @@ Core\Settings.lua
 Core\ModuleManager.lua
 Core\ProfileManager.lua
 Core\ScaleManager.lua
+Core\LayoutManager.lua
 Core\ThemeManager.lua
 UI\Theme.lua
+UI\LayoutEditor.lua
 UI\SettingsPanel.lua
 Character\Stats.lua
 Character\EquipmentData.lua
@@ -28,4 +30,6 @@ Modules\Whispers\WhisperManager.lua
 Modules\Whispers\WhisperWindow.lua
 UI\MinimapButton.lua
 UI\GameMenuButton.lua
+Modules\ActionBars\ActionBars.lua
+Modules\ActionBars\HotkeyMode.lua
 Core\Events.lua

@@ -1,226 +1,107 @@
--- ============================================================================
--- ARMORY PROTOTYPE: MODULE MANAGER
---
--- Central registry for existing and future addon modules.
---
--- Stage 1:
---   Register available modules
---   Track enabled/disabled preferences
---   Preserve existing SavedVariables
---   Identify modules that are not yet implemented
---
--- IMPORTANT:
--- This foundation does not enable or disable live functionality yet.
--- Module lifecycle integration will be implemented separately.
--- ============================================================================
-
-local addonName, ns = ...
-
-ns.ModuleManager = {}
-
-local manager = ns.ModuleManager
-
--- ============================================================================
--- MODULE REGISTRY
--- ============================================================================
-
-manager.modules = {
-
-    CharacterSheet = {
-        name = 'Character Sheet',
-        description = 'Custom character, equipment, and statistics interface.',
-        implemented = true,
-        defaultEnabled = true
-    },
-
-    DeveloperTools = {
-        name = 'Developer Tools',
-        description = 'Resource Monitor, Module Profiler, Bug Catcher, and Debug Log.',
-        implemented = true,
-        defaultEnabled = true
-    },
-
-    Minimap = {
-        name = 'Minimap Enhancements',
-        description = 'Custom minimap styling, shape masks, and button drawer.',
-        implemented = true,
-        defaultEnabled = true
-    },
-
-    Whispers = {
-        name = 'Whisper Windows',
-        description = 'Tabbed or separate Modern Armory instant-messenger whisper windows.',
-        implemented = true,
-        defaultEnabled = true
-    },
-
-    ActionBars = {
-        name = 'Action Bars',
-        description = 'Customizable action bars, keybindings, and cooldowns.',
-        implemented = false,
-        defaultEnabled = true
-    },
-
-    UnitFrames = {
-        name = 'Unit Frames',
-        description = 'Player, target, focus, party, and raid frames.',
-        implemented = false,
-        defaultEnabled = true
-    },
-
-    Bags = {
-        name = 'Bags / Inventory',
-        description = 'Unified inventory, categories, sorting, and search.',
-        implemented = false,
-        defaultEnabled = true
-    },
-
-    QuestTracker = {
-        name = 'Quest Tracker',
-        description = 'Custom quest objectives and progress tracking.',
-        implemented = false,
-        defaultEnabled = true
-    },
-
-    WorldMap = {
-        name = 'World Map',
-        description = 'Themed map interface and navigation enhancements.',
-        implemented = false,
-        defaultEnabled = true
-    },
-
-    Tooltips = {
-        name = 'Tooltips',
-        description = 'Enhanced item, spell, and player tooltips.',
-        implemented = false,
-        defaultEnabled = true
-    },
-
-    GearEvaluation = {
-        name = 'Gear Evaluation',
-        description = 'Pawn weight import, equipment scoring, and comparisons.',
-        implemented = false,
-        defaultEnabled = true
-    }
-
+-- Armory Prototype Module Manager: staged preferences and reload decisions.
+-- NOTE: Actual module lifecycle gating is a separate integration milestone.
+local _,ns=...
+ns.ModuleManager=ns.ModuleManager or {}
+local M=ns.ModuleManager
+M.modules={
+ CharacterSheet={name='Character Sheet',description='Character, equipment and statistics interface.',implemented=true,defaultEnabled=true},
+ DeveloperTools={name='Developer Tools',description='Resource Monitor, profiler, Bug Catcher and Debug Log.',implemented=true,defaultEnabled=true},
+ Minimap={name='Minimap Enhancements',description='Minimap themes, shapes and button drawer.',implemented=true,defaultEnabled=true},
+ Whispers={name='Whisper Windows',description='Tabbed and separate whisper windows.',implemented=true,defaultEnabled=true},
+ ActionBars={name='Action Bars',description='Experimental custom action bars.',implemented=true,defaultEnabled=false},
+ UnitFrames={name='Unit Frames',description='Player, target, party and raid frames.',implemented=false,defaultEnabled=true},
+ Bags={name='Bags / Inventory',description='Unified inventory and sorting.',implemented=false,defaultEnabled=true},
+ QuestTracker={name='Quest Tracker',description='Quest objective tracking.',implemented=false,defaultEnabled=true},
+ WorldMap={name='World Map',description='World map enhancements.',implemented=false,defaultEnabled=true},
+ Tooltips={name='Tooltips',description='Enhanced tooltips.',implemented=false,defaultEnabled=true},
+ GearEvaluation={name='Gear Evaluation',description='Equipment comparisons and stat weights.',implemented=false,defaultEnabled=true}
 }
-
--- ============================================================================
--- INITIALIZE SAVED MODULE PREFERENCES
---
--- Only populate missing values.
--- Never overwrite a player's existing true/false choices.
--- ============================================================================
-
-function manager:Initialize()
-
-    ArmoryPrototypeDB = ArmoryPrototypeDB or {}
-
-    ArmoryPrototypeDB.modules =
-        ArmoryPrototypeDB.modules or {}
-
-    for moduleID, module in pairs(self.modules) do
-
-        if ArmoryPrototypeDB.modules[moduleID] == nil then
-
-            ArmoryPrototypeDB.modules[moduleID] =
-                module.defaultEnabled
-
-        end
-
-    end
-
+function M:Initialize()
+ ArmoryPrototypeDB=ArmoryPrototypeDB or {}
+ local db=ArmoryPrototypeDB
+ db.modules=db.modules or {}
+ db.preferences=db.preferences or {}
+ if db.preferences.suppressModuleReloadPrompt==nil then db.preferences.suppressModuleReloadPrompt=false end
+ for id,mod in pairs(self.modules) do
+  if db.modules[id]==nil then db.modules[id]=mod.defaultEnabled end
+ end
+ return db
 end
-
--- ============================================================================
--- CHECK WHETHER A MODULE IS ENABLED
--- ============================================================================
-
-function manager:IsEnabled(moduleID)
-
-    local module = self.modules[moduleID]
-
-    if not module then
-        return false
-    end
-
-    -- Future modules cannot run until implemented.
-    if not module.implemented then
-        return false
-    end
-
-    local saved = ArmoryPrototypeDB
-        and ArmoryPrototypeDB.modules
-        and ArmoryPrototypeDB.modules[moduleID]
-
-    if saved == nil then
-        return module.defaultEnabled
-    end
-
-    return saved == true
-
+function M:GetModule(id) return self.modules[id] end
+function M:GetModules() return self.modules end
+function M:IsEnabled(id)
+ local m=self.modules[id]
+ return m~=nil and m.implemented and self:Initialize().modules[id]==true
 end
-
--- ============================================================================
--- ENABLE / DISABLE A MODULE
---
--- Stage 1 only saves the preference.
--- Does not yet start or stop module functionality.
--- ============================================================================
-
-function manager:SetEnabled(moduleID, enabled)
-
-    local module = self.modules[moduleID]
-
-    if not module or not module.implemented then
-        return false
-    end
-
-    self:Initialize()
-
-    ArmoryPrototypeDB.modules[moduleID] =
-        enabled == true
-
-    return true
-
+function M:SetEnabled(id,value)
+ local m=self.modules[id]
+ if not m or not m.implemented then return false end
+ self:Initialize().modules[id]=value==true
+ return true
 end
-
--- ============================================================================
--- GET MODULE INFORMATION
--- ============================================================================
-
-function manager:GetModule(moduleID)
-
-    return self.modules[moduleID]
-
+function M:BeginChanges()
+ local db=self:Initialize()
+ self.pending={}
+ for id in pairs(self.modules) do self.pending[id]=db.modules[id]==true end
+ return self.pending
 end
-
--- ============================================================================
--- GET ALL REGISTERED MODULES
--- ============================================================================
-
-function manager:GetModules()
-
-    return self.modules
-
+function M:GetPending()
+ return self.pending or self:BeginChanges()
 end
-
--- ============================================================================
--- RESET MODULE PREFERENCES TO DEFAULTS
---
--- Only resets module settings.
--- Does not affect themes, profiles, or Stat Priority.
--- ============================================================================
-
-function manager:ResetDefaults()
-
-    self:Initialize()
-
-    for moduleID, module in pairs(self.modules) do
-
-        ArmoryPrototypeDB.modules[moduleID] =
-            module.defaultEnabled
-
-    end
-
+function M:GetPendingEnabled(id)
+ if not self.modules[id] then return false end
+ return self:GetPending()[id]==true
 end
+function M:SetPendingEnabled(id,value)
+ local m=self.modules[id]
+ if not m or not m.implemented then return false end
+ self:GetPending()[id]=value==true
+ return true
+end
+function M:HasPendingChanges()
+ if not self.pending then return false end
+ local saved=self:Initialize().modules
+ for id in pairs(self.modules) do
+  if self.pending[id]~=(saved[id]==true) then return true end
+ end
+ return false
+end
+function M:ResetPendingDefaults()
+ local p=self:GetPending()
+ for id,m in pairs(self.modules) do p[id]=m.defaultEnabled end
+end
+function M:DiscardPending() self.pending=nil end
+function M:ApplyPending()
+ if not self:HasPendingChanges() then self.pending=nil return false end
+ local saved=self:Initialize().modules
+ for id,m in pairs(self.modules) do
+  if m.implemented then saved[id]=self.pending[id]==true end
+ end
+ self.pending=nil
+ return true
+end
+function M:ResetDefaults()
+ local saved=self:Initialize().modules
+ for id,m in pairs(self.modules) do saved[id]=m.defaultEnabled end
+ self.pending=nil
+end
+function M:GetSuppressReloadPrompt()
+ return self:Initialize().preferences.suppressModuleReloadPrompt==true
+end
+function M:SetSuppressReloadPrompt(value)
+ self:Initialize().preferences.suppressModuleReloadPrompt=value==true
+end
+function M:RequestReload()
+ if InCombatLockdown and InCombatLockdown() then
+  self.reloadAfterCombat=true
+  print('Armory: module changes saved. UI will reload when combat ends.')
+  return false
+ end
+ ReloadUI()
+ return true
+end
+local events=CreateFrame('Frame')
+events:RegisterEvent('PLAYER_REGEN_ENABLED')
+events:SetScript('OnEvent',function()
+ if M.reloadAfterCombat then M.reloadAfterCombat=false;M:RequestReload() end
+end)

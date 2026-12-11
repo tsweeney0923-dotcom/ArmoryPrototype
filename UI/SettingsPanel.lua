@@ -2,10 +2,11 @@
 local addonName, ns = ...
 
 local nav = {
-  {'General',{'Window Behavior','Navigation','Scaling','Modules','Profiles'}},
+  {'General',{'Window Behavior','Navigation','Scaling','Layout','Modules','Profiles'}},
   {'Appearance',{'Themes','Colors','Textures','Character Model'}},
   {'Character Sheet',{'Equipment','Statistics','Gear Audit'}},
   {'Minimap',{'General','Button Drawer'}},
+  {'Action Bars',{'Bar 1','Hotkeys'}},
   {'Whispers',{'General','History & Actions'}},
   {'Stat Priority',{'Recommended','Custom Priority'}},
   {'Gear Evaluation',{'Weight Profiles','Pawn Import','Comparisons'}},
@@ -118,6 +119,7 @@ local function Build()
   end
   frame:SetSize(960, 660)
   frame:SetPoint('CENTER', UIParent, 'CENTER', ns.GetSetting('settingsX'), ns.GetSetting('settingsY'))
+  if ns.LayoutManager then ns.LayoutManager:Register('Settings',frame) end
   frame:SetMovable(true)
   frame:EnableMouse(true)
   frame:RegisterForDrag('LeftButton')
@@ -162,10 +164,10 @@ local function Build()
 
   -- Top-Left Header Title
   frame.title = Label(frame, 'ARMORY SETTINGS', 20, 0.92, 0.82, 0.56)
-  frame.title:SetPoint('TOPLEFT', 84, -18)
+  frame.title:SetPoint('TOP', frame, 'TOP', 0, -30)
 
   local subtitle = Label(frame, 'Armory Prototype', 11, 0.78, 0.76, 0.72)
-  subtitle:SetPoint('TOPLEFT', 85, -44)
+  subtitle:Hide() -- Keep the ornamental header uncluttered.
 
   local close = StyledButton(frame, 'X', 30, 26, false, function() frame:Hide() end)
   close:SetPoint('TOPRIGHT', -18, -22)
@@ -512,6 +514,7 @@ local function Build()
   local activeCategory = ns.GetSetting('settingsPage') or 'Stat Priority'
   local activeSubpage = nil
   local applyFooter
+  local RefreshFooter
 
   local function Render(category, subpage)
     activeCategory = category
@@ -531,7 +534,83 @@ local function Build()
     frame.accentPreview:Show()
     accentText:Show()
 
-    if category == 'Whispers' then
+    if category == 'General' and subpage == 'Layout' then
+      frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
+      info:SetText('Edit Mode previews movable outlines. Apply saves positions; Cancel restores them.')
+      AddButton('Enter Edit Mode',248,-205,230,function()
+        if ns.LayoutEditor then ns.LayoutEditor:Open() end
+      end)
+      AddButton('Apply Layout',248,-252,230,function()
+        if ns.LayoutEditor then ns.LayoutEditor:Close(true) end
+      end)
+      AddButton('Cancel Layout',248,-299,230,function()
+        if ns.LayoutEditor then ns.LayoutEditor:Close(false) end
+      end)
+        local lm=ns.LayoutManager
+        if lm then
+          local grid=lm:GetGridSettings()
+          local function change(key,value)
+            lm:SetGridOption(key,value)
+            Render('General','Layout')
+          end
+          AddButton('Show Grid: '..(grid.show and 'ON' or 'OFF'),510,-205,290,function()
+            change('show',not grid.show)
+          end)
+          AddButton(('Grid Box Size: %d px'):format(grid.size),510,-252,290,function(owner)
+            if MenuUtil and MenuUtil.CreateContextMenu then
+              MenuUtil.CreateContextMenu(owner,function(_,menu)
+                for _,size in ipairs({8,16,24,32,48,64,96,128}) do
+                  menu:CreateButton(size..' px',function() change('size',size) end)
+                end
+              end)
+            else change('size',grid.size>=128 and 8 or math.min(128,grid.size*2)) end
+          end)
+          AddButton('Snap to Grid: '..(grid.snap and 'ON' or 'OFF'),510,-299,290,function()
+            change('snap',not grid.snap)
+          end)
+          AddButton(('Grid Opacity: %d%%'):format(math.floor(grid.opacity*100+.5)),510,-346,290,function()
+            change('opacity',grid.opacity>=.75 and .05 or math.min(.75,grid.opacity+.10))
+          end)
+          AddButton('Centerlines: '..(grid.centerlines and 'ON' or 'OFF'),510,-393,290,function()
+            change('centerlines',not grid.centerlines)
+          end)
+        end
+      local note=RegisterWidget(Label(frame,'Shortcut: /armoryedit | /armoryedit apply | /armoryedit cancel',12,.85,.79,.68))
+      note:SetPoint('TOPLEFT',248,-475)
+    elseif category == 'Action Bars' then
+      frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
+      local ab=ns.ActionBars
+      if not ab then info:SetText('Action Bars module not loaded.')
+      elseif subpage == 'Hotkeys' then
+        info:SetText('Hover-to-bind mode is planned. Binding changes are disabled in this foundation.')
+        AddButton('Hotkey Mode: Not Yet Active',248,-210,310,function()end):SetDisabledState(true)
+      else
+        ArmoryPrototypeDB=ArmoryPrototypeDB or {}
+        local cfg=ArmoryPrototypeDB.actionBars or {enabled=false,buttons=12,perRow=12,spacing=4,scale=1}
+        info:SetText('Experimental Bar 1. Blizzard action bars remain untouched.')
+        local function change(key,value)
+          local ok=ab:SetOption(key,value)
+          if ok then Render('Action Bars','Bar 1') end
+        end
+        AddButton('Enabled: '..(cfg.enabled and 'ON' or 'OFF'),248,-200,260,function()
+          change('enabled',not cfg.enabled)
+        end)
+        AddButton('Buttons: '..(cfg.buttons or 12),248,-247,260,function()
+          change('buttons',(cfg.buttons or 12)%12+1)
+        end)
+        AddButton('Buttons per Row: '..(cfg.perRow or 12),248,-294,260,function()
+          change('perRow',(cfg.perRow or 12)%12+1)
+        end)
+        AddButton('Spacing: '..(cfg.spacing or 4),248,-341,260,function()
+          change('spacing',((cfg.spacing or 4)+2)%22)
+        end)
+        AddButton(('Scale: %d%%'):format(math.floor((cfg.scale or 1)*100)),248,-388,260,function()
+          change('scale',(cfg.scale or 1)>=1.5 and .5 or math.min(1.5,(cfg.scale or 1)+.1))
+        end)
+        local note=RegisterWidget(Label(frame,'Buttons per row determines horizontal/vertical arrangement. No keybind changes yet.',11,.8,.75,.68))
+        note:SetPoint('TOPLEFT',248,-454)
+      end
+    elseif category == 'Whispers' then
       -- ============================================================
       -- WHISPERS MODULE (STAGE 1: TABBED & SEPARATE POPUP WINDOWS)
       -- ============================================================
@@ -586,40 +665,76 @@ local function Build()
             Render('Whispers', 'General')
           end, true)
 
-          local autoOpen = s.autoOpen ~= false
-          local aoBtn = AddButton('Auto-Open on Whisper: ' .. (autoOpen and 'ON' or 'OFF'), 248, -270, 280, function()
-            s.autoOpen = not autoOpen
-            Render('Whispers', 'General')
-          end, autoOpen)
-          aoBtn:SetSelected(autoOpen)
+          -- ============================================================
+-- INCOMING WHISPER AUTO-OPEN
+-- ============================================================
+
+local incoming = s.autoOpenIncoming ~= false
+
+local incomingBtn = AddButton(
+    'Auto-Open Incoming: ' .. (incoming and 'ON' or 'OFF'),
+    248, -270, 280,
+    function()
+
+        s.autoOpenIncoming = not incoming
+
+        Render('Whispers', 'General')
+
+    end,
+    incoming
+)
+
+incomingBtn:SetSelected(incoming)
+
+
+-- ============================================================
+-- OUTGOING WHISPER AUTO-OPEN
+-- ============================================================
+
+local outgoing = s.autoOpenOutgoing ~= false
+
+local outgoingBtn = AddButton(
+    'Auto-Open Outgoing: ' .. (outgoing and 'ON' or 'OFF'),
+    248, -315, 280,
+    function()
+
+        s.autoOpenOutgoing = not outgoing
+
+        Render('Whispers', 'General')
+
+    end,
+    outgoing
+)
+
+outgoingBtn:SetSelected(outgoing)
 
           local playSound = s.playSound ~= false
-          local sndBtn = AddButton('Play Whisper Sound: ' .. (playSound and 'ON' or 'OFF'), 248, -315, 280, function()
+          local sndBtn = AddButton('Play Whisper Sound: ' .. (playSound and 'ON' or 'OFF'), 248, -360, 280, function()
             s.playSound = not playSound
             Render('Whispers', 'General')
           end, playSound)
           sndBtn:SetSelected(playSound)
 
           local hideChat = s.hideFromChat == true
-          local hcBtn = AddButton('Hide Whispers from Main Chat: ' .. (hideChat and 'ON' or 'OFF'), 248, -360, 280, function()
+          local hcBtn = AddButton('Hide Whispers from Main Chat: ' .. (hideChat and 'ON' or 'OFF'), 248, -405, 280, function()
             s.hideFromChat = not hideChat
             Render('Whispers', 'General')
           end, hideChat)
           hcBtn:SetSelected(hideChat)
 
-          AddButton('Send Test Whisper', 248, -415, 220, function()
+          AddButton('Send Test Whisper', 248, -465, 220, function()
             wm:SimulateTestWhisper()
           end)
 
           local scale = ns.ScaleManager and ns.ScaleManager:GetModuleScale('Whispers') or 1
-          AddButton(('Whisper Scale: %d%% (Open Scaling)'):format(math.floor(scale * 100 + 0.5)), 480, -415, 260, function()
+          AddButton(('Whisper Scale: %d%% (Open Scaling)'):format(math.floor(scale * 100 + 0.5)), 480, -465, 260, function()
             Render('General', 'Scaling')
           end)
 
           local note = RegisterWidget(Label(frame,
             'Supports character and Battle.net whispers in both Tabbed and Separate Popup modes.',
             11, 0.80, 0.76, 0.69))
-          note:SetPoint('TOPLEFT', 248, -468)
+          note:SetPoint('TOPLEFT', 248, -520)
         end
       end
 
@@ -908,7 +1023,7 @@ local function Build()
         local selected = frame.profileSelection or character.profile or 'Default'
         if not pm:GetProfile(selected) then selected = 'Default' end
         frame.profileSelection = selected
-        info:SetText('Account-wide profile library. Assignments are saved; UI switching comes later.')
+        info:SetText('Choose a profile, apply its configuration, or save your current layout.')
 
         local function SortedNames()
           local names = {}
@@ -969,11 +1084,43 @@ local function Build()
           Render('General', 'Profiles')
         end)
         assign:SetPoint('TOPLEFT', 14, -84)
+
+        -- Apply the selected profile and assign it to this character.
+        -- Selection alone does not modify the live interface.
+        local applyProfile = StyledButton(profileCard, 'Apply Selected', 166, 26, true, function()
+          local ok, message = pm:SelectAndApplyCharacterProfile(frame.profileSelection)
+          if not ok then
+            info:SetText(message or 'Could not apply profile.')
+            return
+          end
+          Render('General', 'Profiles')
+          info:SetText('Applied profile: ' .. frame.profileSelection)
+        end)
+        applyProfile:SetPoint('TOPLEFT', 197, -84)
+
+        -- Saving Default is always blocked in the engine, not just this UI.
+        local saveProfile = StyledButton(profileCard, 'Save Current', 150, 26, false, function()
+          local name = frame.profileSelection
+          if name == 'Default' then
+            info:SetText('Default is read-only. Use Copy Selected to customize.')
+            return
+          end
+          if pm:IsSharedProfile(name) then
+            frame:ShowSharedProfilePrompt(name)
+            return
+          end
+          local ok, message = pm:SaveCurrentToProfile(name, false)
+          info:SetText(ok and ('Saved current configuration to ' .. name)
+            or (message or 'Unable to save profile.'))
+        end)
+        saveProfile:SetPoint('TOPLEFT', 376, -84)
+        saveProfile:SetDisabledState(selected == 'Default')
+
         local protectedLabel = Label(profileCard,
           selected == 'Default' and 'Default is a protected, read-only reset point.'
             or (pm:IsSharedProfile(selected) and 'Shared profile: editing affects multiple assignments.'
             or 'User-created profile.'), 11, 0.90, 0.72, 0.51)
-        protectedLabel:SetPoint('TOPLEFT', 202, -91)
+        protectedLabel:SetPoint('TOPLEFT', 14, -116)
 
         if not frame.profileNameDialog then
           local dialog = CreateFrame('Frame', nil, frame)
@@ -1036,7 +1183,54 @@ local function Build()
           dialog:Hide()
         end
 
-        AddButton('New Profile', 248, -310, 145, function()
+        -- Shared profile safeguard: explicitly choose whether to update every
+        -- character/spec assignment or create an independent copy.
+        if not frame.sharedProfileDialog then
+          local dialog = CreateFrame('Frame', nil, frame)
+          dialog:SetSize(510, 205)
+          dialog:SetPoint('CENTER', frame, 'CENTER')
+          dialog:SetFrameStrata('FULLSCREEN_DIALOG')
+          dialog:SetFrameLevel(frame:GetFrameLevel() + 40)
+          dialog:EnableMouse(true)
+          local bg = dialog:CreateTexture(nil, 'BACKGROUND')
+          bg:SetAllPoints()
+          bg:SetColorTexture(.07, .08, .10, .99)
+          ns.ApplyBorder(dialog, .86, .67, .32, 1)
+          local title = Label(dialog, 'SHARED PROFILE', 16, 1, .76, .42)
+          title:SetPoint('TOPLEFT', 18, -17)
+          local warning = Label(dialog, '', 12, .92, .88, .80)
+          warning:SetPoint('TOPLEFT', 18, -55)
+          warning:SetWidth(470)
+          warning:SetJustifyH('LEFT')
+          local edit = StyledButton(dialog, 'Edit Shared', 143, 30, true, function()
+            local name = dialog.profileName
+            dialog:Hide()
+            local ok, message = pm:SaveCurrentToProfile(name, true)
+            info:SetText(ok and ('Saved shared profile: ' .. name)
+              or (message or 'Unable to save shared profile.'))
+          end)
+          edit:SetPoint('BOTTOMLEFT', 18, 20)
+          local copy = StyledButton(dialog, 'Create Copy', 143, 30, false, function()
+            local name = dialog.profileName
+            dialog:Hide()
+            frame.profileCreateAssign = nil
+            frame:ShowProfileNamePrompt('Copy', name)
+          end)
+          copy:SetPoint('LEFT', edit, 'RIGHT', 8, 0)
+          local cancel = StyledButton(dialog, 'Cancel', 143, 30, false,
+            function() dialog:Hide() end)
+          cancel:SetPoint('LEFT', copy, 'RIGHT', 8, 0)
+          frame.sharedProfileDialog = dialog
+          frame.ShowSharedProfilePrompt = function(_, name)
+            dialog.profileName = name
+            local usage = pm:GetProfileUsage(name)
+            warning:SetText(('"%s" has %d character/spec assignment(s). Saving changes affects all users of this profile.'):format(name, #usage))
+            dialog:Show()
+          end
+          dialog:Hide()
+        end
+
+        AddButton('New Profile' , 248, -310, 145, function()
           frame.profileCreateAssign = nil
           frame:ShowProfileNamePrompt('Create', 'Default')
         end)
@@ -1087,7 +1281,7 @@ local function Build()
           end
         end
         local note = RegisterWidget(Label(frame,
-          'Stage 1: assignments persist, but specialization changes do not yet switch the UI.',
+          'Manual Apply is active. Automatic specialization switching is planned next.',
           11, 0.77, 0.73, 0.65))
         note:SetPoint('TOPLEFT', 248, -580)
       end
@@ -1166,7 +1360,7 @@ local function Build()
         info:SetText('Module Manager is not loaded. Check ArmoryPrototype.toc.')
       else
         manager:Initialize()
-        info:SetText('Module preferences. Live enable/disable is not connected yet.')
+        info:SetText('Stage multiple module selections, then Apply once. Reload required for supported modules.')
         local moduleOrder = {
           'CharacterSheet', 'DeveloperTools', 'Minimap', 'Whispers',
           'ActionBars', 'UnitFrames', 'Bags', 'QuestTracker',
@@ -1190,11 +1384,11 @@ local function Build()
             description:SetWidth(470)
             description:SetJustifyH('LEFT')
 if module.implemented then
-local enabled = manager:IsEnabled(moduleID)
+local enabled = manager:GetPendingEnabled(moduleID)
 local toggle = StyledButton(card,
 enabled and 'Preference: ON' or 'Preference: OFF', 154, 27, enabled,
 function()
-manager:SetEnabled(moduleID, not manager:IsEnabled(moduleID))
+manager:SetPendingEnabled(moduleID, not manager:GetPendingEnabled(moduleID))
 Render('General', 'Modules')
 end)
 toggle:SetPoint('RIGHT', -12, 0)
@@ -1218,8 +1412,13 @@ nextBtn:SetDisabledState(frame.modulePage == totalPages)
 local pageLabel = RegisterWidget(Label(frame,
 ('Page %d of %d'):format(frame.modulePage, totalPages), 11, 0.80, 0.77, 0.69))
 pageLabel:SetPoint('TOPLEFT', 520, -565)
+AddButton('Reload Confirmation: '..(manager:GetSuppressReloadPrompt() and 'OFF' or 'ON'),
+  690,-606,235,function()
+    manager:SetSuppressReloadPrompt(not manager:GetSuppressReloadPrompt())
+    Render('General','Modules')
+  end)
 AddButton('Reset Module Defaults', 695, -558, 230, function()
-manager:ResetDefaults()
+manager:ResetPendingDefaults()
 Render('General', 'Modules')
 end)
 end
@@ -1370,11 +1569,14 @@ end)
 end
 end
 if category ~= 'Appearance' then ns.ApplyTheme() end
+if RefreshFooter then RefreshFooter() end
 if applyFooter then
 applyFooter:SetDisabledState((category == 'Appearance' and ns.ThemeManager
 and not ns.ThemeManager:HasPendingChanges())
 or (category == 'General' and subpage == 'Scaling' and ns.ScaleManager
-and not ns.ScaleManager:HasPendingChanges()))
+and not ns.ScaleManager:HasPendingChanges())
+or (category == 'General' and subpage == 'Modules' and ns.ModuleManager
+and not ns.ModuleManager:HasPendingChanges()))
 end
 end
 -- ============================================================
@@ -1487,12 +1689,72 @@ RebuildNav()
 -- ============================================================
 -- FOOTER ACTION BAR (Reset Page | Apply | Close)
 -- ============================================================
-local footer = Label(frame, 'Armory Prototype  •  Modern Armory', 11, 0.65, 0.64, 0.60)
-footer:SetPoint('BOTTOMLEFT', 18, 18)
+-- Live footer: always reports APPLIED state, never pending theme previews.
+local footer = Label(frame, '', 10, .70, .70, .72)
+footer:SetPoint('BOTTOMLEFT', frame, 'BOTTOMLEFT', 142, 24)
+footer:SetWidth(430)
+footer:SetJustifyH('LEFT')
+footer:SetWordWrap(false)
+
+local function FooterColor(value)
+  local r,g,b=.86,.67,.32
+  if ns.GetAccentColor then
+    local ar,ag,ab=ns.GetAccentColor()
+    if type(ar)=='number' and type(ag)=='number' and type(ab)=='number' then
+      r,g,b=ar,ag,ab
+    end
+  end
+  local function channel(v)
+    return math.floor(math.max(0,math.min(1,v))*255+.5)
+  end
+  return ('|cff%02x%02x%02x%s|r'):format(channel(r),channel(g),channel(b),value)
+end
+
+RefreshFooter = function()
+  local version = 'Unknown'
+  if C_AddOns and C_AddOns.GetAddOnMetadata then
+    version = C_AddOns.GetAddOnMetadata(addonName,'Version') or version
+  elseif GetAddOnMetadata then
+    version = GetAddOnMetadata(addonName,'Version') or version
+  end
+  local profile = 'Default'
+  if ns.ProfileManager and ns.ProfileManager.GetActiveProfileName then
+    profile = ns.ProfileManager:GetActiveProfileName() or profile
+  end
+  local theme = 'Modern Armory'
+  if ns.ThemeManager then
+    local id=ns.ThemeManager:GetActiveThemeID()
+    local record=ns.ThemeManager.themes and ns.ThemeManager.themes[id]
+    theme=(record and record.name) or id or theme
+    local mode=ns.GetSetting and ns.GetSetting('theme')
+    if mode=='autorace' then theme=theme..' (Auto Race)'
+    elseif mode=='autofaction' then theme=theme..' (Auto Faction)' end
+  end
+  local function compact(value,limit)
+    value=tostring(value)
+    if #value>limit then return value:sub(1,limit-3)..'...' end
+    return value
+  end
+  -- Bound variable-length values so the footer cannot collide with buttons.
+  footer:SetText('Addon Version: '..FooterColor(compact(version,18))..
+    '  |  Profile: '..FooterColor(compact(profile,18))..
+    '  |  Theme: '..FooterColor(compact(theme,25)))
+end
+
+RefreshFooter()
 local closeFooter = StyledButton(frame, 'Close', 95, 28, false, function() frame:Hide() end)
 closeFooter:SetPoint('BOTTOMRIGHT', -18, 12)
 applyFooter = StyledButton(frame, 'Apply', 95, 28, true, function()
-if activeCategory == 'General' and activeSubpage == 'Scaling' and ns.ScaleManager then
+if activeCategory == 'General' and activeSubpage == 'Modules' and ns.ModuleManager then
+  local manager=ns.ModuleManager
+  if manager:ApplyPending() then
+    if manager:GetSuppressReloadPrompt() then
+      manager:RequestReload()
+    else
+      frame:ShowModuleReloadPrompt()
+    end
+  end
+elseif activeCategory == 'General' and activeSubpage == 'Scaling' and ns.ScaleManager then
 ns.ScaleManager:ApplyPending()
 elseif activeCategory == 'Appearance' and ns.ThemeManager then
 if ns.ThemeManager:HasPendingChanges() then ns.ThemeManager:ApplyPending() end
@@ -1500,6 +1762,7 @@ else
 ns.ApplyTheme()
 end
 if ns.panel and ns.panel:IsShown() then ns.Refresh() end
+if RefreshFooter then RefreshFooter() end
 Render(activeCategory, activeSubpage)
 end)
 applyFooter:SetPoint('RIGHT', closeFooter, 'LEFT', -8, 0)
@@ -1513,6 +1776,9 @@ ArmoryPrototypeDB.orders = ArmoryPrototypeDB.orders or {}
 ArmoryPrototypeDB.orders[specID] = ns.DefaultOrder()
 if ns.panel and ns.panel:IsShown() then ns.Refresh() end
 Render('Stat Priority', 'Recommended')
+elseif activeCategory == 'General' and activeSubpage == 'Modules' and ns.ModuleManager then
+ns.ModuleManager:ResetPendingDefaults()
+Render('General', 'Modules')
 elseif activeCategory == 'General' and activeSubpage == 'Scaling' and ns.ScaleManager then
 ns.ScaleManager:ResetAllToDefaults()
 Render('General', 'Scaling')
@@ -1527,14 +1793,61 @@ Render('Whispers', activeSubpage or 'General')
 end
 end)
 resetPageFooter:SetPoint('RIGHT', applyFooter, 'LEFT', -8, 0)
+-- Reload dialog appears only when an actual batch was saved.
+local moduleDialog=CreateFrame('Frame',nil,UIParent)
+moduleDialog:SetSize(470,205)
+moduleDialog:SetPoint('CENTER')
+moduleDialog:SetFrameStrata('FULLSCREEN_DIALOG')
+moduleDialog:SetFrameLevel(200)
+moduleDialog:EnableMouse(true)
+local dialogBg=moduleDialog:CreateTexture(nil,'BACKGROUND')
+dialogBg:SetAllPoints()
+dialogBg:SetColorTexture(.07,.08,.10,.98)
+local dialogTitle=Label(moduleDialog,'Module Changes Saved',16,1,.82,.45)
+dialogTitle:SetPoint('TOPLEFT',18,-18)
+local dialogText=Label(moduleDialog,
+  'Module preferences saved. Reload to apply supported module changes.',12,.92,.9,.85)
+dialogText:SetPoint('TOPLEFT',18,-55)
+local disclaimer=Label(moduleDialog,
+  'Checking this means future module changes AUTO RELOAD on Apply.',11,1,.7,.45)
+disclaimer:SetPoint('TOPLEFT',18,-106)
+local suppress=false
+local checkbox=CreateFrame('CheckButton',nil,moduleDialog,'UICheckButtonTemplate')
+checkbox:SetPoint('TOPLEFT',18,-75)
+checkbox:SetSize(24,24)
+checkbox:SetScript('OnClick',function(self) suppress=self:GetChecked()==true end)
+local checkboxLabel=Label(moduleDialog,"Don't show again",12,.94,.92,.88)
+checkboxLabel:SetPoint('LEFT',checkbox,'RIGHT',4,0)
+local reloadNow=StyledButton(moduleDialog,'Reload Now',135,28,true,function()
+  ns.ModuleManager:SetSuppressReloadPrompt(suppress)
+  moduleDialog:Hide()
+  ns.ModuleManager:RequestReload()
+end)
+reloadNow:SetPoint('BOTTOMLEFT',18,18)
+local reloadLater=StyledButton(moduleDialog,'Reload Later',135,28,false,function()
+  ns.ModuleManager:SetSuppressReloadPrompt(suppress)
+  moduleDialog:Hide()
+end)
+reloadLater:SetPoint('LEFT',reloadNow,'RIGHT',12,0)
+moduleDialog:Hide()
+frame.ShowModuleReloadPrompt=function()
+  suppress=false
+  checkbox:SetChecked(false)
+  moduleDialog:Show()
+end
+
 frame:HookScript('OnHide', function()
+if ns.ModuleManager then ns.ModuleManager:DiscardPending() end
 if frame.profileNameDialog then frame.profileNameDialog:Hide() end
+if frame.sharedProfileDialog then frame.sharedProfileDialog:Hide() end
 if ns.ScaleManager then ns.ScaleManager:DiscardPreview() end
 if ns.ThemeManager then ns.ThemeManager:DiscardPreview() end
 end)
 frame:SetScript('OnShow', function()
+if ns.ModuleManager then ns.ModuleManager:BeginChanges() end
 if ns.ScaleManager then ns.ScaleManager:BeginPreview() end
 if ns.ThemeManager then ns.ThemeManager:BeginPreview() end
+if RefreshFooter then RefreshFooter() end
 local cat = ns.GetSetting('settingsPage') or 'Stat Priority'
 local defaultSub = nil
 for _, entry in ipairs(nav) do

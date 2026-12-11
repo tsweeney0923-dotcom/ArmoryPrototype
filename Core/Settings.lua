@@ -34,3 +34,37 @@ end
 
 -- Theme selections are staged by ThemeManager; normal settings remain immediate.
 -- ApplyPending writes the appearance preferences together and calls ApplyTheme once.
+
+-- Profile integration: provide a copy of known settings without exposing
+-- the live SavedVariables table to profile editors.
+function ns.GetSettingsSnapshot()
+  local src = ns.InitSettings()
+  local result = {}
+  for key in pairs(defaults) do
+    local value = src[key]
+    if type(value) == 'table' then
+      result[key] = {unpack(value)}
+    else
+      result[key] = value
+    end
+  end
+  return result
+end
+
+-- Apply known profile settings as one batch. Unknown or obsolete keys are
+-- ignored; existing settings not supplied by a profile remain unchanged.
+function ns.ApplySettingsSnapshot(snapshot)
+  if type(snapshot) ~= 'table' then return false end
+  local cfg = ns.InitSettings()
+  for key, value in pairs(snapshot) do
+    if defaults[key] ~= nil and type(value) == type(defaults[key]) then
+      if type(value) == 'table' then
+        cfg[key] = {unpack(value)}
+      else
+        cfg[key] = value
+      end
+    end
+  end
+  if ns.ApplyTheme then ns.ApplyTheme() end
+  return true
+end

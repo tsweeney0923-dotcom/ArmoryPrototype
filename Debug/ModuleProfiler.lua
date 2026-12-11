@@ -15,6 +15,13 @@
 
 local addonName, ns = ...
 
+-- Module Manager lifecycle gate. Individual diagnostic preferences remain saved.
+local function DeveloperToolsEnabled()
+  return not ns.ModuleManager or ns.ModuleManager:IsEnabled('DeveloperTools')
+end
+
+
+
 -- ============================================================
 -- PROFILER STORAGE
 -- Session-only data. Not stored in SavedVariables.
@@ -31,6 +38,7 @@ profiler.stats = {}
 -- ============================================================
 
 function profiler:IsEnabled()
+    if not DeveloperToolsEnabled() then return false end
 
     if not ArmoryPrototypeDB then
         return false
@@ -83,6 +91,7 @@ end
 -- ============================================================
 
 function profiler:Stop(moduleName, startTime)
+    if not DeveloperToolsEnabled() then return end
 
     if not startTime then
         return

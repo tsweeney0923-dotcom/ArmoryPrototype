@@ -165,6 +165,7 @@ local function EnsureTabbedWindow()
   f.invBtn = invBtn
   f.clearBtn = clearBtn
 
+    if ns.LayoutManager then ns.LayoutManager:Register('WhispersTabbed',f) end
   f:Hide()
   tabbedFrame = f
   return f
@@ -325,6 +326,7 @@ local function GetOrCreatePopup(conv)
     p.invBtn = invBtn
     p.clearBtn = clearBtn
 
+      if ns.LayoutManager then ns.LayoutManager:Register('WhisperPopup'..idx,p) end
     popupPool[idx] = p
   end
 

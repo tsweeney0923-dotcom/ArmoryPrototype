@@ -10,6 +10,13 @@
 
 local addonName, ns = ...
 
+-- Module Manager lifecycle gate. Individual diagnostic preferences remain saved.
+local function DeveloperToolsEnabled()
+  return not ns.ModuleManager or ns.ModuleManager:IsEnabled('DeveloperTools')
+end
+
+
+
 ns.BugCatcher = {}
 
 local catcher = ns.BugCatcher
@@ -26,6 +33,7 @@ catcher.maxErrors = 100
 -- ============================================================================
 
 function catcher:IsEnabled()
+    if not DeveloperToolsEnabled() then return false end
 
     local settings = ArmoryPrototypeDB
         and ArmoryPrototypeDB.settings

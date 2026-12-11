@@ -219,3 +219,106 @@ function manager:DeleteProfile(name, confirmed)
     system.profiles[name] = nil
     return true
 end
+
+-- ============================================================================
+-- STAGE 2: MANUAL PROFILE SNAPSHOTS AND APPLICATION
+-- No automatic switching on specialization change yet.
+-- Protected Default is resolved from canonical addon defaults, not edited.
+-- ============================================================================
+local function CaptureConfiguration()
+    local db = ArmoryPrototypeDB or {}
+    local snapshot = {
+        settings = ns.GetSettingsSnapshot and ns.GetSettingsSnapshot() or {},
+        scales = DeepCopy(db.scales or {}),
+        modules = DeepCopy(db.modules or {}),
+        statBars = DeepCopy(db.statBars or {}),
+        minimapModule = DeepCopy(db.minimapModule or {}),
+    }
+    -- Window positions currently stored in other sections are not copied.
+    return snapshot
+end
+
+function manager:CaptureCurrentConfiguration()
+    return CaptureConfiguration()
+end
+
+function manager:SaveCurrentToProfile(name, confirmedShared)
+    if name == 'Default' then
+        return false, 'Default is read-only. Create a copy to customize.'
+    end
+    local profile = self:Initialize().profiles[name]
+    if not profile or profile.protected then return false, 'Profile not editable.' end
+    if self:IsSharedProfile(name) and not confirmedShared then
+        return false, 'Shared profile: confirm changes or create an independent copy.'
+    end
+    return self:UpdateProfileSettings(name, CaptureConfiguration())
+end
+
+local function CopyInto(target, source)
+    if type(source) ~= 'table' then return end
+    for key, value in pairs(source) do
+        target[key] = DeepCopy(value)
+    end
+end
+
+function manager:ApplyProfile(name)
+    local profile = self:Initialize().profiles[name]
+    if not profile then return false, 'Profile not found.' end
+    local cfg = profile.settings
+    if name == 'Default' then
+        -- Reset point: use canonical defaults, not mutable stored profile data.
+        -- Actual reset values for modules and scaling are delegated to managers.
+        if ns.ScaleManager and ns.ScaleManager.ResetAllToDefaults then
+            ns.ScaleManager:ResetAllToDefaults()
+        end
+        if ns.ModuleManager and ns.ModuleManager.ResetDefaults then
+            ns.ModuleManager:ResetDefaults()
+        end
+        if ns.ApplySettingsSnapshot then
+            ns.ApplySettingsSnapshot({
+                theme='Modern Armory', accentMode='class',
+                customColor={0.85,0.67,0.32}, factionEmblem=true,
+                showMinimap=true, showGameMenu=true,
+            })
+        end
+    else
+        if type(cfg) ~= 'table' then return false, 'Invalid profile settings.' end
+        local db = ArmoryPrototypeDB or {}
+        -- Legacy profiles may have an empty settings table. Never wipe current UI.
+        if type(cfg.settings) == 'table' and ns.ApplySettingsSnapshot then
+            ns.ApplySettingsSnapshot(cfg.settings)
+        end
+        db.scales = db.scales or {}
+        db.modules = db.modules or {}
+        db.statBars = db.statBars or {}
+        db.minimapModule = db.minimapModule or {}
+        CopyInto(db.scales, cfg.scales)
+        CopyInto(db.modules, cfg.modules)
+        CopyInto(db.statBars, cfg.statBars)
+        CopyInto(db.minimapModule, cfg.minimapModule)
+        ArmoryPrototypeDB = db
+    end
+    if ns.ScaleManager then
+        ns.ScaleManager:DiscardPreview()
+        ns.ScaleManager:RefreshFrames(false)
+    end
+    if ns.ThemeManager then
+        ns.ThemeManager:DiscardPreview()
+        ns.ThemeManager:Refresh()
+    end
+    if ns.MinimapModule then ns.MinimapModule:RefreshAppearance() end
+    if ns.ButtonDrawer then ns.ButtonDrawer:Refresh() end
+    if ns.UpdateMinimapButtonVisibility then ns.UpdateMinimapButtonVisibility() end
+    if ns.panel and ns.panel:IsShown() and ns.Refresh then ns.Refresh() end
+    return true
+end
+
+-- Explicitly assign and apply. Separate from SetCharacterProfile to preserve
+-- Stage 1 callers and prevent surprising UI changes during setup.
+function manager:SelectAndApplyCharacterProfile(name)
+    if not self:Initialize().profiles[name] then return false, 'Profile not found.' end
+    local ok, message = self:ApplyProfile(name)
+    if not ok then return false, message end
+    self:SetCharacterProfile(name)
+    return true
+end

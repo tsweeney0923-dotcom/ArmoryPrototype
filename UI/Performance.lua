@@ -1,6 +1,13 @@
 -- Extracted from original working source.
 local addonName, ns = ...
 
+-- Module Manager lifecycle gate. Individual diagnostic preferences remain saved.
+local function DeveloperToolsEnabled()
+  return not ns.ModuleManager or ns.ModuleManager:IsEnabled('DeveloperTools')
+end
+
+
+
 -- ============================================================================
 -- 7B. PERFORMANCE & RESOURCE MONITOR (/armoryperf)
 -- ============================================================================
@@ -15,6 +22,7 @@ local lastAutoGCText = 'Never'
 local autoGCStatus = 'Idle'
 
 local function AutoGCEnabled()
+  if not DeveloperToolsEnabled() then return false end
   ArmoryPrototypeDB = ArmoryPrototypeDB or {}
   ArmoryPrototypeDB.settings = ArmoryPrototypeDB.settings or {}
   return ArmoryPrototypeDB.settings.autoGCEnabled == true
@@ -52,8 +60,13 @@ local function CheckAutoGC(memKB)
 end
 
 function ns.BuildPerfMonitor()
+  -- Build is retained for compatibility with existing callers; visibility is gated.
+
   if ns.perfPanel then return ns.perfPanel end
   ns.perfPanel = CreateFrame('Frame', 'ArmoryPrototypePerfWindow', UIParent)
+  ns.perfPanel:HookScript('OnShow', function(self)
+    if not DeveloperToolsEnabled() then self:Hide() end
+  end)
   -- Register only this addon-owned window for live global/module scaling.
   if ns.ScaleManager then
     ns.ScaleManager:RegisterFrame('DeveloperTools', ns.perfPanel)
@@ -71,6 +84,7 @@ function ns.BuildPerfMonitor()
   else
     ns.perfPanel:SetPoint('TOPRIGHT', UIParent, 'TOPRIGHT', -40, -240)
   end
+    if ns.LayoutManager then ns.LayoutManager:Register('ResourceMonitor',ns.perfPanel) end
   ns.perfPanel:SetUserPlaced(false)
 
   ns.perfPanel:SetScript('OnDragStart', ns.perfPanel.StartMoving)
@@ -124,6 +138,7 @@ function ns.BuildPerfMonitor()
 
   local elapsedTotal = 0
   ns.perfPanel:SetScript('OnUpdate', function(_, elapsed)
+    if not DeveloperToolsEnabled() then return end
     elapsedTotal = elapsedTotal + elapsed
     if elapsedTotal < 1.0 then return end
     elapsedTotal = 0

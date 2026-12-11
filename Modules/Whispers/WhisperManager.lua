@@ -32,7 +32,24 @@ function manager:GetSettings()
   if s.displayMode ~= 'separate' then s.displayMode = 'tabbed' end
   if s.playSound == nil then s.playSound = true end
   if s.hideFromChat == nil then s.hideFromChat = false end
-  if s.autoOpen == nil then s.autoOpen = true end
+  -- ============================================================
+-- WHISPER AUTO-OPEN PREFERENCES
+--
+-- Incoming and outgoing whispers can be configured separately.
+-- Preserve the old autoOpen preference when upgrading.
+-- ============================================================
+
+if s.autoOpenIncoming == nil then
+    if s.autoOpen ~= nil then
+        s.autoOpenIncoming = s.autoOpen
+    else
+        s.autoOpenIncoming = true
+    end
+end
+
+if s.autoOpenOutgoing == nil then
+    s.autoOpenOutgoing = true
+end
   s.history = s.history or {}
   return s
 end
@@ -104,8 +121,9 @@ function manager:CloseConversation(key)
       table.remove(activeOrder, i)
     end
   end
-  if ns.WhisperWindow then
-    ns.WhisperWindow:OnConversationClosed(key)
+  -- Closing a conversation must not generate or reopen messages.
+  if ns.WhisperWindow and ns.WhisperWindow.RefreshAll then
+    ns.WhisperWindow:RefreshAll()
   end
 end
 
@@ -147,8 +165,7 @@ end
 
 function manager:RecordMessage(key, displayName, text, isOutgoing, isBNet, bnetAccountID, classFile)
   local s = self:GetSettings()
-  if not s.enabled then return end
-
+  if not s.enabled or (ns.ModuleManager and not ns.ModuleManager:IsEnabled('Whispers')) then return end
   local conv = EnsureConversation(key, displayName, isBNet, bnetAccountID, classFile)
   local entry = {
     time = date('%H:%M'),
@@ -169,8 +186,11 @@ function manager:RecordMessage(key, displayName, text, isOutgoing, isBNet, bnetA
     conv.unread = 0
   end
 
+  -- Incoming and outgoing auto-open are independent. Reuse existing window.
   if ns.WhisperWindow then
-    ns.WhisperWindow:OnMessage(conv, entry, s.autoOpen and not isOutgoing)
+    local shouldOpen = isOutgoing and (s.autoOpenOutgoing ~= false)
+      or (not isOutgoing and s.autoOpenIncoming ~= false)
+    ns.WhisperWindow:OnMessage(conv, entry, shouldOpen)
   end
 end
 
@@ -189,7 +209,7 @@ end
 
 local function ChatFilter()
   local s = manager:GetSettings()
-  if not s.enabled or not s.hideFromChat then
+  if not s.enabled or (ns.ModuleManager and not ns.ModuleManager:IsEnabled('Whispers')) or not s.hideFromChat then
     return false
   end
   return true
@@ -197,6 +217,7 @@ end
 
 function manager:Initialize()
   self:GetSettings()
+  -- Filters stay registered but become no-ops while the module is OFF.
   if filterRegistered then return end
 
    local chatUtil = _G['ChatFrameUtil']
@@ -225,7 +246,7 @@ events:SetScript('OnEvent', function(_, event, ...)
   end
 
   local s = manager:GetSettings()
-  if not s.enabled then return end
+  if not s.enabled or (ns.ModuleManager and not ns.ModuleManager:IsEnabled('Whispers')) then return end
 
   if event == 'CHAT_MSG_WHISPER' or event == 'CHAT_MSG_WHISPER_INFORM' then
     local msg, author, _, _, _, _, _, _, _, _, _, guid = ...

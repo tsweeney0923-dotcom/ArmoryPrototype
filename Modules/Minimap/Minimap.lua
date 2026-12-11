@@ -24,6 +24,30 @@ local function Clamp(value, minimum, maximum)
     return math.max(minimum, math.min(maximum, value))
 end
 
+-- Module OFF means Blizzard keeps ownership of the minimap.
+local function ModuleEnabled()
+    return not ns.ModuleManager or ns.ModuleManager:IsEnabled('Minimap')
+end
+
+local originalState
+local function CaptureBlizzardState()
+    if originalState or not Minimap then return end
+    originalState = {scale=Minimap:GetScale(), points={}, regions={}}
+    for i=1,Minimap:GetNumPoints() do
+        originalState.points[i]={Minimap:GetPoint(i)}
+    end
+    if MinimapCompassTexture then
+        originalState.compassShown=MinimapCompassTexture:IsShown()
+    end
+    if MinimapBackdrop then
+        for _,region in ipairs({MinimapBackdrop:GetRegions()}) do
+            if region and region.GetObjectType and region:GetObjectType()=='Texture' then
+                originalState.regions[region]=region:IsShown()
+            end
+        end
+    end
+end
+
 local originalAnchor
 local handle
 local initialized = false
@@ -50,6 +74,7 @@ local function HideBlizzardRings()
 end
 
 local function ApplyAppearance()
+    if not ModuleEnabled() then return end
     if not Minimap then return end
     if InCombat() then deferred = true return end
     local s = Settings()
@@ -76,6 +101,7 @@ function module:GetShape()
 end
 
 function module:SetShape(shape)
+    if not ModuleEnabled() then return false end
     if shape ~= 'Circle' and shape ~= 'Square' then return false end
     Settings().shape = shape
     ApplyAppearance()
@@ -104,6 +130,7 @@ local function SavePosition()
 end
 
 local function ApplyPosition()
+    if not ModuleEnabled() then return end
     if not Minimap or not UIParent then return end
     if InCombat() then deferred = true return end
     local s = Settings()
@@ -128,12 +155,14 @@ function module:IsLocked()
 end
 
 function module:SetLocked(locked)
+    if not ModuleEnabled() then return false end
     Settings().locked = locked == true
     if handle then handle:SetShown(not Settings().locked) end
     return true
 end
 
 function module:ResetPosition()
+    if not ModuleEnabled() then return false end
     local s = Settings()
     s.x, s.y, s.customPosition = nil, nil, false
     ApplyPosition()
@@ -148,9 +177,11 @@ function module:SetDrawerEnabled(enabled)
 end
 
 function module:Initialize()
+    if not ModuleEnabled() then return false end
     if initialized or not Minimap or not UIParent then return false end
     initialized = true
     Settings()
+    CaptureBlizzardState()
     originalAnchor = {Minimap:GetPoint(1)}
 
     handle = CreateFrame('Button', nil, Minimap)
@@ -181,8 +212,9 @@ function module:Initialize()
     border = Minimap:CreateTexture(nil, 'OVERLAY', nil, 7)
     border:SetPoint('CENTER', Minimap, 'CENTER', 0, 0)
     border:SetSize(Minimap:GetWidth() * 1.12, Minimap:GetHeight() * 1.12)
-    ApplyPosition()
-    ApplyAppearance()
+      ApplyPosition()
+      if ns.LayoutManager then ns.LayoutManager:Register('Minimap',Minimap) end
+      ApplyAppearance()
 
     if ns.ScaleManager then ns.ScaleManager:RegisterFrame('Minimap', Minimap) end
     return true
@@ -193,8 +225,8 @@ events:RegisterEvent('PLAYER_ENTERING_WORLD')
 events:RegisterEvent('PLAYER_REGEN_ENABLED')
 events:SetScript('OnEvent', function(_, event)
     if event == 'PLAYER_ENTERING_WORLD' then
-        module:Initialize()
-    elseif event == 'PLAYER_REGEN_ENABLED' and deferred then
+        if ModuleEnabled() then module:Initialize() end
+    elseif event == 'PLAYER_REGEN_ENABLED' and deferred and ModuleEnabled() then
         deferred = false
         ApplyPosition()
         ApplyAppearance()
