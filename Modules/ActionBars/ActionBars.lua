@@ -510,6 +510,13 @@ function A:BuildBar(barIndex)
     hl:SetAllPoints(icon)
     hl:SetColorTexture(1, 0.85, 0.45, 0.20)
 
+    -- Show visual feedback when the action button is pressed.
+    local pushed = b:CreateTexture(nil, 'ARTWORK')
+    pushed:SetAllPoints(icon)
+    pushed:SetColorTexture(0.15, 0.15, 0.15, 0.45)
+
+b:SetPushedTexture(pushed)
+    
     b:SetScript('OnAttributeChanged', function(selfBtn, name)
       if name == 'action' then
         UpdateButtonVisual(selfBtn)
