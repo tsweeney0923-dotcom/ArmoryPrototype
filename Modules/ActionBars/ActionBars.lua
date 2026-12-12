@@ -217,6 +217,19 @@ local function MakeButtonVisuals(b,size,stance)
  icon:SetPoint('BOTTOMRIGHT',-2,2);b.icon=icon
  local cd=CreateFrame('Cooldown',nil,b,'CooldownFrameTemplate')
  cd:SetAllPoints(icon);b.cooldown=cd
+ -- ============================================================
+ -- ARMORY ACTION BARS: NATIVE COOLDOWN COUNTDOWN
+ --
+ -- Uses Blizzard's cooldown widget for numeric countdowns.
+ -- No manual calculations involving Midnight secret values.
+ -- ============================================================
+ if cd.SetHideCountdownNumbers then
+  cd:SetHideCountdownNumbers(false)
+ end
+
+ if cd.SetCountdownFont then
+  cd:SetCountdownFont("GameFontNormalLarge")
+ end
  if not stance then
   local count=b:CreateFontString(nil,'OVERLAY','NumberFontNormal')
   count:SetPoint('BOTTOMRIGHT',-2,2);b.count=count

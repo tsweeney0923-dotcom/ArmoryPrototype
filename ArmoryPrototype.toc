@@ -17,6 +17,9 @@ Core\LayoutManager.lua
 Core\ThemeManager.lua
 
 UI\Theme.lua
+Modules\Bags\InventoryData.lua
+Modules\Bags\InventoryCategories.lua
+Modules\Bags\InventoryWindow.lua
 UI\LayoutEditor.lua
 UI\SettingsPanel.lua
 
@@ -41,6 +44,7 @@ UI\MinimapButton.lua
 UI\GameMenuButton.lua
 
 Modules\ActionBars\ActionBars.lua
+Modules\ActionBars\ArmoryCooldownNumbers.lua
 Modules\ActionBars\HotkeyMode.lua
 
 Modules\UnitFrames\UnitFramesLive.lua

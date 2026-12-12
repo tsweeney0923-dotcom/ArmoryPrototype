@@ -9,7 +9,7 @@ local nav = {
   {'Action Bars',{'Bar 1','Bar 2','Bar 3','Bar 4','Bar 5','Bar 6','Bar 7','Bar 8','Stance Bar','Hotkeys'}},
   {'Cast Bars',{'Player','Target','Focus'}},
   {'Unit Frames',{'Player Frame','Target Frame','Party Frames','Raid Frames'}},
-  {'Bags',{'Inventory','Bank','Sorting'}},
+  {'Bags',{'Inventory','Bank','Sorting','Categories'}},
   {'Quest Tracker',{'General','Objectives','Tracking'}},
   {'World Map',{'General','Map Pins'}},
   {'Tooltips',{'General','Appearance','Content'}},
@@ -585,6 +585,64 @@ local function Build()
       end
       local note=RegisterWidget(Label(frame,'Shortcut: /armoryedit | On-screen bar lets you Apply Moves or Cancel.',12,.85,.79,.68))
       note:SetPoint('TOPLEFT',248,-475)
+       elseif category == 'Bags' and subpage == 'Categories' then
+        frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
+        local cats=ns.InventoryCategories
+        if not cats or not cats.GetGroupBy then
+          info:SetText('InventoryCategories.lua is not loaded. Check your TOC.')
+        else
+          info:SetText('Select a category and its subgroup rule. Changes preview immediately; Apply saves to the active editable profile.')
+          local selected=ns.ArmoryCategorySelected or 'Equipment'
+          local choices={'None','Expansion','Type','Slot','Quality','Upgrade Track'}
+          local function label()
+            return selected..'  /  '..cats:GetGroupBy(selected)
+          end
+          AddButton('Category: '..selected,248,-195,310,function()
+            if MenuUtil and MenuUtil.CreateContextMenu then
+              MenuUtil.CreateContextMenu(UIParent,function(_,root)
+                for _,cat in ipairs(cats.order) do
+                  root:CreateButton(cat,function()ns.ArmoryCategorySelected=cat;Render('Bags','Categories')end)
+                end
+              end)
+            end
+          end)
+          AddButton('Group By: '..cats:GetGroupBy(selected),248,-249,310,function()
+            if MenuUtil and MenuUtil.CreateContextMenu then
+              MenuUtil.CreateContextMenu(UIParent,function(_,root)
+                for _,option in ipairs(choices) do
+                  root:CreateButton(option,function()
+                    cats:SetPreviewGroupBy(selected,option)
+                    Render('Bags','Categories')
+                  end)
+                end
+              end)
+            end
+          end)
+          local hint=RegisterWidget(Label(frame,'PREVIEW  |  '..label(),14,.85,.67,.32))
+          hint:SetPoint('TOPLEFT',250,-326)
+          local sample=RegisterWidget(Label(frame,'Sample groups: '..cats:PreviewDescription(selected),12,.9,.88,.78))
+          sample:SetPoint('TOPLEFT',250,-359)
+          AddButton('Apply Category Changes',248,-412,275,function()
+            local pm=ns.ProfileManager
+            local name=pm and pm.GetActiveProfileName and pm:GetActiveProfileName()
+            if not name or name=='Default' then
+              if name=='Default' then
+                print('Armory: Default profile is read-only. Create a profile first.')
+              else
+                print('Armory: Active profile is unavailable; category changes were not applied.')
+              end
+              return
+            end
+            cats:ApplyPreview()
+            -- Category preferences are stored by active profile name in InventoryCategories.
+            -- Do not invoke the unrelated shared-profile edit guard.
+            if ns.InventoryWindow and ns.InventoryWindow.Refresh then ns.InventoryWindow:Refresh() end
+            Render('Bags','Categories')
+          end,true)
+          AddButton('Cancel Preview',550,-412,220,function()
+            cats:DiscardPreview();Render('Bags','Categories')
+          end)
+        end
        elseif category == 'Action Bars' then
       frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
       local ab=ns.ActionBars
