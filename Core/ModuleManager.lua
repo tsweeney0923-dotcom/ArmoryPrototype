@@ -1,5 +1,4 @@
 -- Armory Prototype Module Manager: staged preferences and reload decisions.
--- NOTE: Actual module lifecycle gating is a separate integration milestone.
 local _,ns=...
 ns.ModuleManager=ns.ModuleManager or {}
 local M=ns.ModuleManager
@@ -7,8 +6,13 @@ M.modules={
  CharacterSheet={name='Character Sheet',description='Character, equipment and statistics interface.',implemented=true,defaultEnabled=true},
  DeveloperTools={name='Developer Tools',description='Resource Monitor, profiler, Bug Catcher and Debug Log.',implemented=true,defaultEnabled=true},
  Minimap={name='Minimap Enhancements',description='Minimap themes, shapes and button drawer.',implemented=true,defaultEnabled=true},
- Whispers={name='Whisper Windows',description='Tabbed and separate whisper windows.',implemented=true,defaultEnabled=true},
- ActionBars={name='Action Bars',description='Experimental custom action bars.',implemented=true,defaultEnabled=false},
+  Whispers={name='Whisper Windows',description='Tabbed and separate whisper windows.',implemented=true,defaultEnabled=true},
+  ActionBars={name='Action Bars',description='Experimental custom action bars.',implemented=true,defaultEnabled=false},
+
+ -- Custom player, target, and focus cast bars.
+ -- Disabled by default until the module passes in-game testing.
+ CastBars={name='Cast Bars',description='Custom player, target and focus cast bars.',implemented=true,defaultEnabled=true},
+
  UnitFrames={name='Unit Frames',description='Player, target, party and raid frames.',implemented=false,defaultEnabled=true},
  Bags={name='Bags / Inventory',description='Unified inventory and sorting.',implemented=false,defaultEnabled=true},
  QuestTracker={name='Quest Tracker',description='Quest objective tracking.',implemented=false,defaultEnabled=true},
@@ -78,6 +82,17 @@ function M:ApplyPending()
   if m.implemented then saved[id]=self.pending[id]==true end
  end
  self.pending=nil
+ if ns.CastBars and ns.CastBars.Initialize then ns.CastBars:Initialize() end
+ if ns.CastBars and ns.CastBars.SyncBlizzardOwnership then ns.CastBars:SyncBlizzardOwnership() end
+ if ns.ActionBars and ns.ActionBars.Refresh then
+  ns.ActionBars:Refresh()
+ end
+ if ns.ProfileManager and ns.ProfileManager.GetActiveProfileName then
+  local activeName = ns.ProfileManager:GetActiveProfileName()
+  if activeName and activeName ~= 'Default' then
+   ns.ProfileManager:SaveCurrentToProfile(activeName, true)
+  end
+ end
  return true
 end
 function M:ResetDefaults()

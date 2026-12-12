@@ -44,6 +44,7 @@ function manager:Initialize()
     system.schemaVersion = system.schemaVersion or self.schemaVersion
     system.profiles = system.profiles or {}
     system.characters = system.characters or {}
+      system.sharedEditPromptDismissed = system.sharedEditPromptDismissed or {}
 
     if not system.profiles.Default then
         system.profiles.Default = {
@@ -114,6 +115,9 @@ function manager:RenameProfile(oldName, newName)
     if profiles[newName] then return false, 'Profile already exists.' end
     local profile = profiles[oldName]
     if profile.protected then return false, 'Protected profile.' end
+      local dismissed = system.sharedEditPromptDismissed
+      dismissed[newName] = dismissed[oldName]
+      dismissed[oldName] = nil
     profiles[oldName] = nil
     profiles[newName] = profile
     profile.name = newName
@@ -214,6 +218,7 @@ function manager:DeleteProfile(name, confirmed)
             if assigned == name then character.specProfiles[specID] = nil end
         end
     end
+      system.sharedEditPromptDismissed[name] = nil
     system.profiles[name] = nil
     return true
 end
@@ -239,6 +244,7 @@ local function CaptureConfiguration()
         layouts = DeepCopy(db.layouts or {}),
         layoutGrid = DeepCopy(db.layoutGrid or {}),
         actionBars = DeepCopy(db.actionBars or {}),
+        castBars = DeepCopy(db.castBars or {}),
         whispers = CaptureWhisperPrefs(db.whispers),
         priorityMode = db.priorityMode or 'recommended',
         orders = DeepCopy(db.orders or {}),
@@ -250,6 +256,14 @@ function manager:CaptureCurrentConfiguration()
     return CaptureConfiguration()
 end
 
+  function manager:IsSharedEditPromptDismissed(name)
+      return self:Initialize().sharedEditPromptDismissed[name] == true
+  end
+  function manager:SetSharedEditPromptDismissed(name, dismissed)
+      if name == 'Default' or not self:Initialize().profiles[name] then return false end
+      self:Initialize().sharedEditPromptDismissed[name] = dismissed == true or nil
+      return true
+  end
 function manager:SaveCurrentToProfile(name, confirmedShared)
     if name == 'Default' then
         return false, 'Default is read-only. Create a copy to customize.'
@@ -274,7 +288,7 @@ local function ApplySavedLayouts()
     if InCombat() then return end
     local saved = ArmoryPrototypeDB and ArmoryPrototypeDB.layouts or {}
     for id, f in pairs(ns.LayoutManager.frames) do
-        if f and not (f.IsProtected and f:IsProtected()) then
+        if f then
             local pos = saved[id]
             f:ClearAllPoints()
             if pos and pos[4] and pos[5] then
@@ -330,6 +344,7 @@ function manager:ApplyProfile(name)
         db.layouts = {}
         db.layoutGrid = db.layoutGrid or {}
         db.actionBars = db.actionBars or {}
+        db.castBars = db.castBars or {}
         db.orders = db.orders or {}
 
         CopyInto(db.scales, cfg.scales)
@@ -339,6 +354,7 @@ function manager:ApplyProfile(name)
         CopyInto(db.layouts, cfg.layouts)
         CopyInto(db.layoutGrid, cfg.layoutGrid)
         CopyInto(db.actionBars, cfg.actionBars)
+        if type(cfg.castBars) == "table" then db.castBars = DeepCopy(cfg.castBars) end
         CopyInto(db.orders, cfg.orders)
 
         if type(cfg.whispers) == 'table' then
@@ -364,6 +380,11 @@ function manager:ApplyProfile(name)
     if ns.MinimapModule then ns.MinimapModule:RefreshAppearance() end
     if ns.ButtonDrawer then ns.ButtonDrawer:Refresh() end
     if ns.ActionBars and ns.ActionBars.Refresh then ns.ActionBars:Refresh() end
+    if ns.CastBars then
+        if ns.CastBars.Initialize then ns.CastBars:Initialize() end
+        if ns.CastBars.SyncBlizzardOwnership then ns.CastBars:SyncBlizzardOwnership() end
+        if ns.CastBars.RefreshAll then ns.CastBars:RefreshAll() end
+    end
     if ns.WhisperWindow and ns.WhisperWindow.RefreshAll then ns.WhisperWindow:RefreshAll() end
     if ns.UpdateMinimapButtonVisibility then ns.UpdateMinimapButtonVisibility() end
     if ns.panel and ns.panel:IsShown() and ns.Refresh then ns.Refresh() end
@@ -402,9 +423,10 @@ specEvents:RegisterEvent('PLAYER_REGEN_ENABLED')
 specEvents:SetScript('OnEvent', function(_, event, unit)
     if event == 'PLAYER_ENTERING_WORLD' then
         manager:Initialize()
-        lastAppliedProfile = manager:GetActiveProfileName()
         if manager:GetCharacterData().specProfilesEnabled then
             manager:SyncSpecializationProfile(false)
+        else
+            lastAppliedProfile = manager:GetActiveProfileName()
         end
     elseif event == 'PLAYER_SPECIALIZATION_CHANGED' then
         if unit == nil or unit == 'player' then
