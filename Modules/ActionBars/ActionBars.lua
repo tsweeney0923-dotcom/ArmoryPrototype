@@ -23,9 +23,8 @@ function A:GetRootConfig()
  ArmoryPrototypeDB=ArmoryPrototypeDB or {}
  ArmoryPrototypeDB.actionBars=ArmoryPrototypeDB.actionBars or {}
  local root=ArmoryPrototypeDB.actionBars
- -- Do not silently opt new users into hiding their existing bars.
  if root.hideBlizzardBars==nil then root.hideBlizzardBars=false end
- if root.blizzardHideConfirmed==nil then root.blizzardHideConfirmed=false end
+ if root.userDisabledBlizzHide==nil then root.userDisabledBlizzHide=false end
  return root
 end
 function A:GetBarConfig(index)
@@ -49,7 +48,6 @@ function A:GetStanceConfig()
 end
 function A:HasUsableReplacement()
  if not moduleEnabled() then return false end
- -- Require a visible, constructed action bar with at least one live secure button.
  for i=1,self.BAR_COUNT do
   local cfg=self:GetBarConfig(i)
   local frame=self.frames[i]
@@ -64,9 +62,15 @@ function A:HasUsableReplacement()
  return false
 end
 function A:ShouldHideBlizzardBars()
+ if not moduleEnabled() then return false end
  local root=self:GetRootConfig()
- return moduleEnabled() and root.hideBlizzardBars==true
-  and root.blizzardHideConfirmed==true and self:HasUsableReplacement()
+ if not self:HasUsableReplacement() then return false end
+ if root.hideBlizzardBars==true then return true end
+ if not root.userDisabledBlizzHide then
+  root.hideBlizzardBars=true
+  return true
+ end
+ return false
 end
 function A:ApplyBlizzardBarVisibility()
  if combat() then pendingBlizzUpdate=true return false end
@@ -93,38 +97,11 @@ function A:ApplyBlizzardBarVisibility()
  end
  return true
 end
-local function ConfirmHide()
- if not StaticPopupDialogs or not StaticPopup_Show then return false end
- if not StaticPopupDialogs.ARMORY_HIDE_BLIZZARD_BARS then
-  StaticPopupDialogs.ARMORY_HIDE_BLIZZARD_BARS={
-   text='Hide Blizzard action bars? Ensure your Armory action bars work first. You can restore Blizzard bars from Action Bars Settings.',
-   button1='Hide Blizzard Bars',button2='Cancel',timeout=0,whileDead=true,hideOnEscape=true,
-   preferredIndex=3,
-   OnAccept=function()
-    local root=A:GetRootConfig()
-    if not A:HasUsableReplacement() or combat() then
-     root.hideBlizzardBars=false
-     A:ApplyBlizzardBarVisibility()
-     return
-    end
-    root.blizzardHideConfirmed=true
-    root.hideBlizzardBars=true
-    A:ApplyBlizzardBarVisibility()
-   end,
-   OnCancel=function()
-    local root=A:GetRootConfig()
-    root.hideBlizzardBars=false
-    A:ApplyBlizzardBarVisibility()
-   end,
-  }
- end
- StaticPopup_Show('ARMORY_HIDE_BLIZZARD_BARS')
- return true
-end
 function A:SetHideBlizzardBars(hide)
  local root=self:GetRootConfig()
  if not hide then
   root.hideBlizzardBars=false
+  root.userDisabledBlizzHide=true
   return self:ApplyBlizzardBarVisibility()
  end
  if combat() then return false,'Cannot change Blizzard bar visibility in combat.' end
@@ -133,11 +110,7 @@ function A:SetHideBlizzardBars(hide)
   self:ApplyBlizzardBarVisibility()
   return false,'Enable a functional Armory action bar before hiding Blizzard bars.'
  end
- if not root.blizzardHideConfirmed then
-  root.hideBlizzardBars=false
-  if not ConfirmHide() then return false,'Confirmation dialog unavailable.' end
-  return false,'Awaiting confirmation.'
- end
+ root.userDisabledBlizzHide=false
  root.hideBlizzardBars=true
  return self:ApplyBlizzardBarVisibility()
 end
@@ -172,26 +145,68 @@ local function UpdateButtonVisual(b)
  else b.icon:SetTexture(nil);b.icon:Hide() end
  if type(GetActionCooldown)=='function' and b.cooldown then
   local start,duration,enabled=GetActionCooldown(slot)
-  if start and duration and duration>0 and enabled==1 then b.cooldown:SetCooldown(start,duration)
+  -- Midnight: cooldown values may be secret. Never compare secret durations.
+  local restricted=type(issecretvalue)=='function' and
+   (issecretvalue(start) or issecretvalue(duration) or issecretvalue(enabled))
+  if restricted then
+   -- Pass opaque numbers to Blizzard's native widget without inspecting them.
+   local ok=pcall(b.cooldown.SetCooldown,b.cooldown,start,duration)
+   if not ok then pcall(b.cooldown.Clear,b.cooldown) end
+  elseif type(start)=='number' and type(duration)=='number' and duration>0 and enabled==1 then
+   b.cooldown:SetCooldown(start,duration)
   else b.cooldown:Clear() end
  end
  if type(GetActionCount)=='function' and b.count then
   local count=GetActionCount(slot)
-  b.count:SetText(count and count>1 and tostring(count) or '')
+  if type(issecretvalue)=='function' and issecretvalue(count) then
+   b.count:SetText('')
+  else
+   b.count:SetText(type(count)=='number' and count>1 and tostring(count) or '')
+  end
  end
  if type(IsUsableAction)=='function' and b.icon:IsShown() then
   local usable,noMana=IsUsableAction(slot)
-  if usable then b.icon:SetVertexColor(1,1,1)
+  if type(issecretvalue)=='function' and (issecretvalue(usable) or issecretvalue(noMana)) then
+   b.icon:SetVertexColor(1,1,1)
+  elseif usable then b.icon:SetVertexColor(1,1,1)
   elseif noMana then b.icon:SetVertexColor(.45,.55,1)
   else b.icon:SetVertexColor(.45,.45,.45) end
  end
 end
 local function AddPushedTexture(b,icon)
- -- Blizzard-style mouse press state, without touching secure action attributes.
  local pushed=b:CreateTexture(nil,'ARTWORK',nil,2)
  pushed:SetAllPoints(icon)
  pushed:SetColorTexture(.15,.15,.15,.45)
  b:SetPushedTexture(pushed)
+end
+-- Independent visual feedback: does not alter secure action attributes.
+local function InstallPressFeedback(button)
+ if button.armoryPressInstalled then return end
+ button.armoryPressInstalled=true
+ local flash=button:CreateTexture(nil,'OVERLAY',nil,3)
+ flash:SetPoint('TOPLEFT',button,'TOPLEFT',2,-2)
+ flash:SetPoint('BOTTOMRIGHT',button,'BOTTOMRIGHT',-2,2)
+ flash:SetColorTexture(1,.82,.34,.40)
+ flash:Hide()
+ button.armoryPressFlash=flash
+ local serial=0
+ local function pulse()
+  serial=serial+1
+  local current=serial
+  flash:Show()
+  if C_Timer and C_Timer.After then
+   C_Timer.After(.13,function()
+    if current==serial then flash:Hide() end
+   end)
+  else flash:Hide() end
+ end
+ -- A mouse down and a routed secure key click both produce feedback.
+ button:HookScript('OnMouseDown',function() pulse() end)
+ button:HookScript('PreClick',function(_,mouse,down)
+  if mouse=='Keybind' or mouse=='LeftButton' or mouse=='RightButton' then
+   if not down then pulse() end
+  end
+ end)
 end
 local function MakeButtonVisuals(b,size,stance)
  b:SetSize(size,size)
@@ -213,6 +228,62 @@ local function MakeButtonVisuals(b,size,stance)
  hl:SetColorTexture(1,.85,.45,.2)
  AddPushedTexture(b,icon)
 end
+-- ============================================================
+-- Existing Blizzard keybinding bridge (no saved bindings changed).
+-- SetOverrideBindingClick is restricted in combat. All overrides belong
+-- to one addon-owned frame so they can be cleared in a single operation.
+-- ============================================================
+local bindingOwner = CreateFrame('Frame', 'ArmoryPrototypeBindingOwner', UIParent)
+local pendingBindingRefresh = false
+
+function A:RefreshKeybindingBridge()
+ if combat() then
+  pendingBindingRefresh = true
+  return false
+ end
+ if type(ClearOverrideBindings) ~= 'function' or
+    type(SetOverrideBindingClick) ~= 'function' then
+  return false
+ end
+ pendingBindingRefresh = false
+ ClearOverrideBindings(bindingOwner)
+ if not moduleEnabled() then return true end
+ local assigned = {}
+ local function Bind(command, button)
+  if not button or not button:IsShown() or not button:GetName() then return end
+  if type(GetBindingKey) ~= 'function' then return end
+  local key1, key2 = GetBindingKey(command)
+  for _, key in pairs({primary=key1, secondary=key2}) do
+   if type(key) == 'string' and key ~= '' and
+      not (type(issecretvalue) == 'function' and issecretvalue(key)) and
+      not assigned[key] then
+    -- Non-priority override still takes precedence over Blizzard's
+    -- original command, but does not alter the user's saved keybindings.
+    SetOverrideBindingClick(bindingOwner, false, key, button:GetName(), 'LeftButton')
+    assigned[key] = true
+   end
+  end
+ end
+ for barIndex = 1, self.BAR_COUNT do
+  local frame = self.frames[barIndex]
+  if frame and frame:IsShown() and self:GetBarConfig(barIndex).enabled then
+   local prefix = BINDING_PREFIXES[barIndex]
+   if prefix then
+    for i, button in ipairs(frame.buttons or {}) do
+     Bind(prefix .. i, button)
+    end
+   end
+  end
+ end
+ local stance = self.stanceFrame
+ if stance and stance:IsShown() and self:GetStanceConfig().enabled then
+  for i, button in ipairs(stance.buttons or {}) do
+   Bind('SHAPESHIFTBUTTON' .. i, button)
+  end
+ end
+ return true
+end
+
 function A:UpdateAllButtons()
  for i=1,self.BAR_COUNT do
   local f=self.frames[i]
@@ -242,8 +313,16 @@ function A:UpdateStanceButtons()
    end
    if type(GetShapeshiftFormCooldown)=='function' and b.cooldown then
     local start,duration,enabled=GetShapeshiftFormCooldown(i)
-    if start and duration and duration>0 and enabled==1 then b.cooldown:SetCooldown(start,duration)
-    else b.cooldown:Clear() end
+      -- Midnight: cooldown values may be secret. Never compare secret durations.
+      local restricted=type(issecretvalue)=='function' and
+       (issecretvalue(start) or issecretvalue(duration) or issecretvalue(enabled))
+      if restricted then
+       -- Pass opaque numbers to Blizzard's native widget without inspecting them.
+       local ok=pcall(b.cooldown.SetCooldown,b.cooldown,start,duration)
+       if not ok then pcall(b.cooldown.Clear,b.cooldown) end
+      elseif type(start)=='number' and type(duration)=='number' and duration>0 and enabled==1 then
+       b.cooldown:SetCooldown(start,duration)
+      else b.cooldown:Clear() end
    end
    if ns.ApplyBorder then
     if active then ns.ApplyBorder(b,.96,.8,.35,1)
@@ -265,6 +344,7 @@ function A:BuildStanceBar()
   b:SetAttribute('type','macro');b:SetAttribute('macrotext','/click StanceButton'..i)
   b:RegisterForClicks('AnyUp','AnyDown')
   MakeButtonVisuals(b,32,true)
+  InstallPressFeedback(b)
   b:SetScript('OnEnter',function(selfBtn)
    if GameTooltip and GameTooltip.SetShapeshift then
     GameTooltip:SetOwner(selfBtn,'ANCHOR_RIGHT')
@@ -297,6 +377,7 @@ function A:RefreshStanceBar()
  end
  self:UpdateStanceButtons()
  f:SetShown(s.enabled==true and num>0)
+ self:RefreshKeybindingBridge()
  if ns.LayoutEditor and ns.LayoutEditor.active then ns.LayoutEditor:Refresh() end
  return true
 end
@@ -343,6 +424,7 @@ function A:BuildBar(index)
   b:SetAttribute('type','action');b:SetAttribute('action',slot)
   b:RegisterForClicks('AnyUp','AnyDown')
   MakeButtonVisuals(b,36,false)
+  InstallPressFeedback(b)
   if index==1 then f:SetFrameRef('button'..i,b) end
   b:SetScript('OnAttributeChanged',function(selfBtn,name)
    if name=='action' then UpdateButtonVisual(selfBtn) end
@@ -375,7 +457,11 @@ end
 function A:RefreshBar(index)
  index=math.max(1,math.min(self.BAR_COUNT,tonumber(index) or 1))
  local f=self.frames[index]
- if not moduleEnabled() then if f and not combat() then f:Hide() end;return false end
+ if not moduleEnabled() then
+  if f and not combat() then f:Hide() end
+  self:ApplyBlizzardBarVisibility()
+  return false
+ end
  if not f or combat() then return false end
  local s=self:GetBarConfig(index)
  local count=math.max(1,math.min(12,tonumber(s.buttons) or 12))
@@ -391,7 +477,10 @@ function A:RefreshBar(index)
   if i<=count then UpdateButtonVisual(b) end
  end
  f:SetShown(s.enabled==true)
- -- Re-evaluate safety when a custom replacement is hidden or enabled.
+ self:RefreshKeybindingBridge()
+ if not self:HasUsableReplacement() then
+  self:GetRootConfig().hideBlizzardBars=false
+ end
  self:ApplyBlizzardBarVisibility()
  if ns.LayoutEditor and ns.LayoutEditor.active then ns.LayoutEditor:Refresh() end
  return true
@@ -401,6 +490,7 @@ function A:Initialize()
  for i=1,self.BAR_COUNT do if self:GetBarConfig(i).enabled then self:BuildBar(i) end end
  if self:GetStanceConfig().enabled then self:BuildStanceBar() end
  self:ApplyBlizzardBarVisibility()
+ self:RefreshKeybindingBridge()
  return true
 end
 function A:Refresh()
@@ -411,6 +501,7 @@ function A:Refresh()
  if self:GetStanceConfig().enabled and not self.stanceFrame then self:BuildStanceBar()
  else self:RefreshStanceBar() end
  self:ApplyBlizzardBarVisibility()
+ self:RefreshKeybindingBridge()
  return true
 end
 function A:SetOption(index,key,value)
@@ -419,7 +510,11 @@ function A:SetOption(index,key,value)
  if type(index)=='string' then value=key;key=index;index=1 end
  index=math.max(1,math.min(self.BAR_COUNT,tonumber(index) or 1))
  local s=self:GetBarConfig(index)
- if key=='enabled' then s.enabled=value==true
+ if key=='enabled' then
+  s.enabled=value==true
+  if s.enabled then
+   self:GetRootConfig().userDisabledBlizzHide=false
+  end
  elseif key=='buttons' or key=='perRow' or key=='spacing' or key=='scale' then
   if type(value)~='number' then return false end
   s[key]=value
@@ -445,8 +540,14 @@ for _,name in ipairs({'PLAYER_LOGIN','PLAYER_ENTERING_WORLD','PLAYER_REGEN_ENABL
 events:SetScript('OnEvent',function(_,event)
  if event=='PLAYER_LOGIN' or event=='PLAYER_ENTERING_WORLD' then
   A:Initialize();A:UpdateAllButtons()
- elseif event=='PLAYER_REGEN_ENABLED' and pendingBlizzUpdate then
-  pendingBlizzUpdate=false;A:ApplyBlizzardBarVisibility()
+ elseif event=='PLAYER_REGEN_ENABLED' then
+  if pendingBlizzUpdate then
+   pendingBlizzUpdate=false;A:ApplyBlizzardBarVisibility()
+  end
+  if pendingBindingRefresh then A:RefreshKeybindingBridge() end
+ elseif event=='UPDATE_BINDINGS' then
+  A:RefreshKeybindingBridge()
+  A:UpdateAllButtons()
  elseif event=='UPDATE_SHAPESHIFT_FORMS' then A:RefreshStanceBar()
  elseif event=='UPDATE_SHAPESHIFT_FORM' or event=='UPDATE_SHAPESHIFT_USABLE'
   or event=='UPDATE_SHAPESHIFT_COOLDOWN' then
