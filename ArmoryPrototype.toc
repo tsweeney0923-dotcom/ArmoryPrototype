@@ -1,35 +1,59 @@
 ## Interface: 120001
 ## Title: Armory Prototype (Modular)
-## Notes: Original behavior, separated into Lua modules
+## Notes: Modular UI development build
 ## Author: Timothy
-## Version: 0.1-modular
+## Version: 0.1-modular-dev
 ## SavedVariables: ArmoryPrototypeDB
 
 Character\SpecPresets.lua
+
 Core\Shared.lua
 Core\Settings.lua
 Core\ModuleManager.lua
+Core\ModuleDefaultsPatch.lua
 Core\ProfileManager.lua
 Core\ScaleManager.lua
 Core\LayoutManager.lua
 Core\ThemeManager.lua
+
 UI\Theme.lua
 UI\LayoutEditor.lua
 UI\SettingsPanel.lua
+
 Character\Stats.lua
 Character\EquipmentData.lua
 Character\Refresh.lua
 Character\CharacterSheet.lua
+
 UI\Performance.lua
+
 Debug\ModuleProfiler.lua
 Debug\BugCatcher.lua
 Debug\DebugLog.lua
+
 Modules\Minimap\Minimap.lua
 Modules\Minimap\ButtonDrawer.lua
+
 Modules\Whispers\WhisperManager.lua
 Modules\Whispers\WhisperWindow.lua
+
 UI\MinimapButton.lua
 UI\GameMenuButton.lua
+
 Modules\ActionBars\ActionBars.lua
 Modules\ActionBars\HotkeyMode.lua
+
+Modules\UnitFrames\UnitFramesLive.lua
+Modules\UnitFrames\PreviewGate.lua
+
+Modules\QuestTracker\QuestTrackerLive.lua
+Modules\QuestTracker\PreviewGate.lua
+
+Modules\CastBars\CastBarEngine.lua
+Modules\CastBars\CastBarBlizzard.lua
+Modules\CastBars\CastBarManager.lua
+Modules\CastBars\CastBar.lua
+Modules\CastBars\CastBarVisuals.lua
+Modules\CastBars\CastBarPreview.lua
+
 Core\Events.lua

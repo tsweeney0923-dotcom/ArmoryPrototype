@@ -12,6 +12,15 @@ local function accent()
   return .86,.67,.32
 end
 
+local function LocalOffsets(f)
+  local cx,cy=f:GetCenter()
+  local ux,uy=UIParent:GetCenter()
+  if not cx or not ux then return nil end
+  local s=(f:GetEffectiveScale() or 1)/(UIParent:GetEffectiveScale() or 1)
+  if s<=0 then s=1 end
+  return cx-(ux/s),cy-(uy/s)
+end
+
 local function DrawGrid(self)
   if not self.gridParent then
     self.gridParent=CreateFrame('Frame',nil,UIParent)
@@ -161,6 +170,8 @@ function E:Refresh()
     if not o then
       o=CreateFrame('Button',nil,UIParent)
       o:SetFrameStrata('FULLSCREEN_DIALOG')
+      o:SetMovable(true)
+      o:SetClampedToScreen(true)
       o:EnableMouse(true)
       o:RegisterForDrag('LeftButton')
       local bg=o:CreateTexture(nil,'BACKGROUND');bg:SetAllPoints();bg:SetColorTexture(.04,.05,.07,.48)
@@ -170,22 +181,48 @@ function E:Refresh()
       local label=o:CreateFontString(nil,'OVERLAY','GameFontNormal')
       label:SetPoint('CENTER');label:SetText(id)
       o:SetScript('OnDragStart',function(self)
-        if combat() or frame == Minimap then return end
+        local target = self.targetFrame
+        if combat() or not target then return end
         self.moving=true
-        frame:SetMovable(true);frame:StartMoving()
+        self:SetScale(target:GetScale() or 1)
+        local ox,oy=LocalOffsets(target)
+        if ox then
+          self:ClearAllPoints()
+          self:SetPoint('CENTER',UIParent,'CENTER',ox,oy)
+        end
+        self:StartMoving()
       end)
       o:SetScript('OnDragStop',function(self)
-        if not self.moving then return end
-        self.moving=false;frame:StopMovingOrSizing()
+        local target = self.targetFrame
+        if not self.moving or not target then return end
+        self.moving=false
+        self:StopMovingOrSizing()
+        local ox,oy=LocalOffsets(self)
+        if ox and not combat() then
+          target:ClearAllPoints()
+          target:SetPoint('CENTER',UIParent,'CENTER',ox,oy)
+          if target.SetUserPlaced and target.IsMovable and target:IsMovable() then
+            target:SetUserPlaced(false)
+          end
+        end
         ns.LayoutManager:SnapPosition(id,IsShiftKeyDown and IsShiftKeyDown())
         ns.LayoutManager:Preview(id)
         E:Refresh()
       end)
       self.overlays[id]=o
     end
-    o:ClearAllPoints();o:SetPoint('CENTER',frame,'CENTER')
-    o:SetSize(math.max(60,frame:GetWidth()*frame:GetEffectiveScale()/UIParent:GetEffectiveScale()),
-      math.max(28,frame:GetHeight()*frame:GetEffectiveScale()/UIParent:GetEffectiveScale()))
+    o.targetFrame = frame
+    o:SetScale(frame:GetScale() or 1)
+    o:SetSize(math.max(40,frame:GetWidth()),math.max(24,frame:GetHeight()))
+    if not o.moving then
+      local ox,oy=LocalOffsets(frame)
+      o:ClearAllPoints()
+      if ox then
+        o:SetPoint('CENTER',UIParent,'CENTER',ox,oy)
+      else
+        o:SetPoint('CENTER',frame,'CENTER')
+      end
+    end
     local r,g,b=accent()
     for _,t in ipairs(o.border) do t:SetColorTexture(r,g,b,1) end
     local a,b,c,d=o.border[1],o.border[2],o.border[3],o.border[4]
@@ -193,7 +230,8 @@ function E:Refresh()
     b:ClearAllPoints();b:SetPoint('BOTTOMLEFT');b:SetPoint('BOTTOMRIGHT');b:SetHeight(2)
     c:ClearAllPoints();c:SetPoint('TOPLEFT');c:SetPoint('BOTTOMLEFT');c:SetWidth(2)
     d:ClearAllPoints();d:SetPoint('TOPRIGHT');d:SetPoint('BOTTOMRIGHT');d:SetWidth(2)
-    o:SetShown(frame:IsShown() and frame ~= Minimap)
+    local showOverlay = frame:IsShown() or id == 'CharacterSheet' or id == 'Minimap' or id:match('^CastBar')
+    o:SetShown(showOverlay)
   end
 end
 
@@ -211,7 +249,17 @@ function E:Close(save)
   if not self.active or combat() then return end
   if save then
     ns.LayoutManager:Apply()
-    print('Armory Layout: Positions saved.')
+    if ns.ProfileManager and ns.ProfileManager.GetActiveProfileName then
+      local activeName = ns.ProfileManager:GetActiveProfileName()
+      if activeName and activeName ~= 'Default' then
+        ns.ProfileManager:SaveCurrentToProfile(activeName, true)
+        print(('Armory Layout: Positions saved to profile "%s".'):format(activeName))
+      else
+        print('Armory Layout: Positions saved.')
+      end
+    else
+      print('Armory Layout: Positions saved.')
+    end
   else
     ns.LayoutManager:Cancel()
     print('Armory Layout: Changes canceled.')

@@ -7,6 +7,7 @@ local nav = {
   {'Character Sheet',{'Equipment','Statistics','Gear Audit'}},
   {'Minimap',{'General','Button Drawer'}},
   {'Action Bars',{'Bar 1','Bar 2','Bar 3','Bar 4','Bar 5','Bar 6','Bar 7','Bar 8','Stance Bar','Hotkeys'}},
+  {'Cast Bars',{'Player','Target','Focus'}},
   {'Unit Frames',{'Player Frame','Target Frame','Party Frames','Raid Frames'}},
   {'Bags',{'Inventory','Bank','Sorting'}},
   {'Quest Tracker',{'General','Objectives','Tracking'}},
@@ -520,13 +521,15 @@ local function Build()
   local activeSubpage = nil
   local applyFooter
   local RefreshFooter
+  local castPreview
 
   local function Render(category, subpage)
     activeCategory = category
     activeSubpage = subpage
     ns.SetSetting('settingsPage', category)
-    ClearControls()
-    livePreview:Hide()
+      ClearControls()
+      if castPreview then castPreview:Hide() end
+      livePreview:Hide()
     livePreviewLabel:Hide()
     livePreviewCaption:Hide()
     pendingNotice:Hide()
@@ -660,7 +663,86 @@ local function Build()
       end
 
 
-    elseif category == 'Whispers' then
+          elseif category == 'Cast Bars' then
+        frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
+        local cb=ns.CastBars
+        if not cb or not cb.GetSettings then
+          info:SetText('Cast Bars are not loaded.')
+        else
+          local unit=(subpage or 'Player'):lower()
+          local s=cb:GetSettings(unit)
+          cb:BeginAppearancePreview()
+          info:SetText('Drag sliders for live preview. Apply saves; Close discards pending changes.')
+          if cb.EnsureSettingsPreview then
+            castPreview=cb:EnsureSettingsPreview(frame)
+            castPreview:ClearAllPoints()
+            castPreview:SetPoint('TOPLEFT',frame,'TOPLEFT',370,-162)
+            castPreview:Show()
+            cb:UpdateSettingsPreview(unit)
+          end
+          local function change(key,value)
+            local pm=ns.ProfileManager
+            if pm and pm:GetActiveProfileName()=='Default' then
+              if pm.PromptProtectedDefault then pm:PromptProtectedDefault() end
+              return
+            end
+            if cb:SetOption(unit,key,value) then
+              if cb.UpdateSettingsPreview then cb:UpdateSettingsPreview(unit) end
+              if applyFooter then applyFooter:SetDisabledState(false) end
+            end
+          end
+          local function sliderRow(label,key,min,max,step,y)
+            local row=RegisterWidget(CreateCard(frame,248,y,688,62))
+            local title=Label(row,label,12,.93,.88,.77)
+            title:SetPoint('TOPLEFT',12,-8)
+            local value=Label(row,'',12,.96,.79,.45)
+            value:SetPoint('TOPRIGHT',-12,-8)
+            local slider=CreateFrame('Slider',nil,row,'OptionsSliderTemplate')
+            slider:SetPoint('TOPLEFT',18,-34);slider:SetSize(590,16)
+            slider:SetMinMaxValues(min,max);slider:SetValueStep(step)
+            if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
+            slider:SetValue(s[key])
+            local function fmt(v)
+              return key=='scale' and ('%d%%'):format(math.floor(v*100+.5))
+                or ('%d px'):format(math.floor(v+.5))
+            end
+            value:SetText(fmt(s[key]))
+            slider:SetScript('OnValueChanged',function(_,v)
+              v=math.floor(v/step+.5)*step
+              change(key,v);value:SetText(fmt(v))
+            end)
+          end
+          sliderRow('Width','width',100,500,5,-257)
+          sliderRow('Height','height',8,50,1,-327)
+          sliderRow('Scale','scale',.5,1.5,.05,-397)
+          local textures={'smooth','flat','gradient'}
+          local colors={'theme','class','custom'}
+          local function nextOption(list,value)
+            for i,x in ipairs(list) do if x==value then return list[i%#list+1] end end
+            return list[1]
+          end
+          AddButton('Texture: '..s.texture,248,-478,190,function()
+            change('texture',nextOption(textures,s.texture));Render('Cast Bars',subpage)
+          end)
+          AddButton('Color: '..s.colorMode,448,-478,190,function()
+            change('colorMode',nextOption(colors,s.colorMode));Render('Cast Bars',subpage)
+          end)
+          AddButton('Enabled: '..(s.enabled and 'ON' or 'OFF'),648,-478,190,function()
+            change('enabled',not s.enabled);Render('Cast Bars',subpage)
+          end)
+          AddButton('Reset '..unit,248,-534,190,function()
+            local pm=ns.ProfileManager
+            if pm and pm:GetActiveProfileName()=='Default' then
+              if pm.PromptProtectedDefault then pm:PromptProtectedDefault() end
+              return
+            end
+            cb:ResetAppearanceUnit(unit);Render('Cast Bars',subpage)
+          end)
+          local shape=RegisterWidget(Label(frame,
+            'Shape: Rectangle (rounded corners require a dedicated mask asset)',11,.8,.75,.68))
+          shape:SetPoint('TOPLEFT',450,-542)
+        end
+elseif category == 'Whispers' then
       -- ============================================================
       -- WHISPERS MODULE (STAGE 1: TABBED & SEPARATE POPUP WINDOWS)
       -- ============================================================
@@ -1307,8 +1389,8 @@ choose:SetDisabledState(not enabled)
 end
 end
 local note = RegisterWidget(Label(frame,
-'Manual Apply is active. Automatic specialization switching is planned next.',
-11, 0.77, 0.73, 0.65))
+  'Automatic specialization switching applies your assigned profile on login and spec change.',
+  11, 0.77, 0.73, 0.65))
 note:SetPoint('TOPLEFT', 248, -580)
 end
 elseif category == 'Minimap' then
@@ -1385,11 +1467,32 @@ info:SetText('Module Manager is not loaded. Check ArmoryPrototype.toc.')
 else
 manager:Initialize()
 info:SetText('Stage multiple module selections, then Apply once. Reload required for supported modules.')
-local moduleOrder = {
-'CharacterSheet', 'DeveloperTools', 'Minimap', 'Whispers',
-'ActionBars', 'UnitFrames', 'Bags', 'QuestTracker',
-'WorldMap', 'Tooltips', 'GearEvaluation'
-}
+-- ============================================================
+-- DYNAMIC MODULE REGISTRY
+--
+-- Automatically includes all registered modules.
+-- Keeps implemented modules first and sorts alphabetically.
+-- New modules no longer require SettingsPanel changes.
+-- ============================================================
+
+local moduleOrder = {}
+
+for moduleID in pairs(manager:GetModules()) do
+    table.insert(moduleOrder, moduleID)
+end
+
+table.sort(moduleOrder, function(a, b)
+
+    local moduleA = manager:GetModule(a)
+    local moduleB = manager:GetModule(b)
+
+    if moduleA.implemented ~= moduleB.implemented then
+        return moduleA.implemented
+    end
+
+    return moduleA.name < moduleB.name
+
+end)
 local pageSize = 5
 local totalPages = math.ceil(#moduleOrder / pageSize)
 frame.modulePage = math.max(1, math.min(frame.modulePage or 1, totalPages))
@@ -1436,15 +1539,16 @@ nextBtn:SetDisabledState(frame.modulePage == totalPages)
 local pageLabel = RegisterWidget(Label(frame,
 ('Page %d of %d'):format(frame.modulePage, totalPages), 11, 0.80, 0.77, 0.69))
 pageLabel:SetPoint('TOPLEFT', 520, -565)
+AddButton('Reset Module Defaults', 695, -540, 235, function()
+  manager:ResetPendingDefaults()
+  Render('General', 'Modules')
+end)
 AddButton('Reload Confirmation: '..(manager:GetSuppressReloadPrompt() and 'OFF' or 'ON'),
-690,-606,235,function()
-manager:SetSuppressReloadPrompt(not manager:GetSuppressReloadPrompt())
-Render('General','Modules')
+  695, -572, 235, function()
+  manager:SetSuppressReloadPrompt(not manager:GetSuppressReloadPrompt())
+  Render('General', 'Modules')
 end)
-AddButton('Reset Module Defaults', 695, -558, 230, function()
-manager:ResetPendingDefaults()
-Render('General', 'Modules')
-end)
+
 end
 elseif category == 'Developer Tools' then
 frame.accentPreview:Hide()
@@ -1815,7 +1919,24 @@ else
 frame:ShowModuleReloadPrompt()
 end
 end
-elseif activeCategory == 'General' and activeSubpage == 'Scaling' and ns.ScaleManager then
+  elseif activeCategory == 'Cast Bars' and ns.CastBars then
+  local pm=ns.ProfileManager
+  if pm and pm:GetActiveProfileName()=='Default' then
+    ns.CastBars:DiscardAppearancePreview()
+    if pm.PromptProtectedDefault then pm:PromptProtectedDefault() end
+  else
+  ns.CastBars:ApplyAppearancePreview()
+    local pm = ns.ProfileManager
+    if pm and pm.GetActiveProfileName and pm.SaveCurrentToProfile then
+      local name = pm:GetActiveProfileName()
+      if name and name ~= "Default" then pm:SaveCurrentToProfile(name, true) end
+    end
+  if pm then
+    local active=pm:GetActiveProfileName()
+    if active and active~='Default' then pm:SaveCurrentToProfile(active,true) end
+  end
+  end
+  elseif activeCategory == 'General' and activeSubpage == 'Scaling' and ns.ScaleManager then
 ns.ScaleManager:ApplyPending()
 elseif activeCategory == 'Appearance' and ns.ThemeManager then
 if ns.ThemeManager:HasPendingChanges() then ns.ThemeManager:ApplyPending() end
@@ -1837,7 +1958,10 @@ ArmoryPrototypeDB.orders = ArmoryPrototypeDB.orders or {}
 ArmoryPrototypeDB.orders[specID] = ns.DefaultOrder()
 if ns.panel and ns.panel:IsShown() then ns.Refresh() end
 Render('Stat Priority', 'Recommended')
-elseif activeCategory == 'General' and activeSubpage == 'Modules' and ns.ModuleManager then
+  elseif activeCategory == 'Cast Bars' and ns.CastBars then
+  ns.CastBars:ResetAppearanceUnit((activeSubpage or 'Player'):lower())
+  Render('Cast Bars',activeSubpage)
+  elseif activeCategory == 'General' and activeSubpage == 'Modules' and ns.ModuleManager then
 ns.ModuleManager:ResetPendingDefaults()
 Render('General', 'Modules')
 elseif activeCategory == 'General' and activeSubpage == 'Scaling' and ns.ScaleManager then
@@ -1922,6 +2046,8 @@ frame:HookScript('OnHide', function()
 if ns.ModuleManager then ns.ModuleManager:DiscardPending() end
 if frame.profileNameDialog then frame.profileNameDialog:Hide() end
 if frame.sharedProfileDialog then frame.sharedProfileDialog:Hide() end
+  if ns.CastBars then ns.CastBars:DiscardAppearancePreview() end
+  if castPreview then castPreview:Hide() end
 if ns.ScaleManager then ns.ScaleManager:DiscardPreview() end
 if ns.ThemeManager then ns.ThemeManager:DiscardPreview() end
 end)
