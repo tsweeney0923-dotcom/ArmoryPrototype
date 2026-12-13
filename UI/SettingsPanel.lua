@@ -9,7 +9,7 @@ local nav = {
   {'Action Bars',{'Bar 1','Bar 2','Bar 3','Bar 4','Bar 5','Bar 6','Bar 7','Bar 8','Stance Bar','Hotkeys'}},
   {'Cast Bars',{'Player','Target','Focus'}},
   {'Unit Frames',{'Player Frame','Target Frame','Party Frames','Raid Frames'}},
-  {'Bags',{'Inventory','Bank','Sorting','Categories'}},
+  {'Bags',{'Inventory','Character Bank','Warband Bank','Bank','Sorting','Categories'}},
   {'Quest Tracker',{'General','Objectives','Tracking'}},
   {'World Map',{'General','Map Pins'}},
   {'Tooltips',{'General','Appearance','Content'}},
@@ -526,6 +526,7 @@ local function Build()
   local function Render(category, subpage)
     activeCategory = category
     activeSubpage = subpage
+    frame.SyncInventoryLayoutDimensions = nil
     ns.SetSetting('settingsPage', category)
       ClearControls()
       if castPreview then castPreview:Hide() end
@@ -585,64 +586,303 @@ local function Build()
       end
       local note=RegisterWidget(Label(frame,'Shortcut: /armoryedit | On-screen bar lets you Apply Moves or Cancel.',12,.85,.79,.68))
       note:SetPoint('TOPLEFT',248,-475)
-       elseif category == 'Bags' and subpage == 'Categories' then
+       elseif category == 'Bags' and subpage == 'Inventory' then
         frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
         local cats=ns.InventoryCategories
-        if not cats or not cats.GetGroupBy then
-          info:SetText('InventoryCategories.lua is not loaded. Check your TOC.')
+        if not cats or not cats.GetLayoutSettings then
+          info:SetText('Inventory layout settings are unavailable. Check your TOC.')
         else
-          info:SetText('Select a category and its subgroup rule. Changes preview immediately; Apply saves to the active editable profile.')
-          local selected=ns.ArmoryCategorySelected or 'Equipment'
-          local choices={'None','Expansion','Type','Slot','Quality','Upgrade Track'}
-          local function label()
-            return selected..'  /  '..cats:GetGroupBy(selected)
+          local layout=cats:GetLayoutSettings()
+          local pm=ns.ProfileManager
+          local profileName=pm and pm.GetActiveProfileName and pm:GetActiveProfileName()
+          local profile=pm and pm.Initialize and profileName and pm:Initialize().profiles[profileName]
+          local readOnly=not profileName or not profile or profileName=='Default' or (profile and profile.protected)
+          local needsSharedConfirmation=profileName and cats.NeedsSharedLayoutConfirmation
+            and cats:NeedsSharedLayoutConfirmation(profileName)
+          local controlsDisabled=readOnly or needsSharedConfirmation
+          local dimensionControls={}
+          frame.SyncInventoryLayoutDimensions=function(self,width,height)
+            if activeCategory~='Bags' or activeSubpage~='Inventory' then return end
+            local function sync(key,value)
+              local control=dimensionControls[key]
+              if not control then return end
+              control.slider.syncingInventoryDimension=true
+              control.slider:SetValue(value)
+              control.slider.syncingInventoryDimension=nil
+              control.valueText:SetText(control.formatter(value))
+            end
+            sync('windowWidth',width)
+            sync('windowHeight',height)
           end
-          AddButton('Category: '..selected,248,-195,310,function()
+          if needsSharedConfirmation then
+            info:SetText('This profile is shared. Confirm below before editing; changes affect all characters assigned to it.')
+          else
+            info:SetText('Layout changes apply immediately and are saved per editable profile. Existing account-wide dimensions are fallback values; Default is read-only.')
+          end
+          local function saveOption(key,value)
+            local ok,message=cats:SetLayoutOption(key,value)
+            if not ok then
+              print('Armory: '..tostring(message))
+              return false
+            end
+            if ns.InventoryWindow and ns.InventoryWindow.ApplyLayoutSettings then
+              ns.InventoryWindow:ApplyLayoutSettings()
+            end
+            return true
+          end
+          local modeLabel=layout.layoutMode=='fixed' and 'Fixed Category Columns' or 'Automatic Category Packing'
+          local modeButton=AddButton('Layout Mode: '..modeLabel,248,-158,290,function(owner)
             if MenuUtil and MenuUtil.CreateContextMenu then
-              MenuUtil.CreateContextMenu(UIParent,function(_,root)
-                for _,cat in ipairs(cats.order) do
-                  root:CreateButton(cat,function()ns.ArmoryCategorySelected=cat;Render('Bags','Categories')end)
-                end
+              MenuUtil.CreateContextMenu(owner,function(_,root)
+                root:CreateButton('Automatic Category Packing',function()
+                  if saveOption('layoutMode','automatic') then Render('Bags','Inventory') end
+                end)
+                root:CreateButton('Fixed Category Columns',function()
+                  if saveOption('layoutMode','fixed') then Render('Bags','Inventory') end
+                end)
               end)
+            else
+              local nextMode=layout.layoutMode=='fixed' and 'automatic' or 'fixed'
+              if saveOption('layoutMode',nextMode) then Render('Bags','Inventory') end
             end
           end)
-          AddButton('Group By: '..cats:GetGroupBy(selected),248,-249,310,function()
-            if MenuUtil and MenuUtil.CreateContextMenu then
-              MenuUtil.CreateContextMenu(UIParent,function(_,root)
-                for _,option in ipairs(choices) do
-                  root:CreateButton(option,function()
-                    cats:SetPreviewGroupBy(selected,option)
-                    Render('Bags','Categories')
-                  end)
-                end
-              end)
-            end
+          modeButton:SetDisabledState(controlsDisabled)
+          local qualityButton=AddButton('Quality Borders: '..(layout.qualityBorders and 'ON' or 'OFF'),548,-158,180,function()
+            if saveOption('qualityBorders',not layout.qualityBorders) then Render('Bags','Inventory') end
           end)
-          local hint=RegisterWidget(Label(frame,'PREVIEW  |  '..label(),14,.85,.67,.32))
-          hint:SetPoint('TOPLEFT',250,-326)
-          local sample=RegisterWidget(Label(frame,'Sample groups: '..cats:PreviewDescription(selected),12,.9,.88,.78))
-          sample:SetPoint('TOPLEFT',250,-359)
-          AddButton('Apply Category Changes',248,-412,275,function()
-            local pm=ns.ProfileManager
-            local name=pm and pm.GetActiveProfileName and pm:GetActiveProfileName()
-            if not name or name=='Default' then
-              if name=='Default' then
-                print('Armory: Default profile is read-only. Create a profile first.')
-              else
-                print('Armory: Active profile is unavailable; category changes were not applied.')
+          qualityButton:SetDisabledState(controlsDisabled)
+          local snapButton=AddButton('Snap to Grid: '..(layout.snapToGrid and 'ON' or 'OFF'),738,-158,198,function()
+            if saveOption('snapToGrid',not layout.snapToGrid) then Render('Bags','Inventory') end
+          end)
+          snapButton:SetDisabledState(controlsDisabled)
+
+          local function addSlider(label,key,minimum,maximum,step,x,y,formatter,disabled)
+            local card=RegisterWidget(CreateCard(frame,x,y,332,58,0.095,0.105,0.12))
+            local title=Label(card,label,11,0.89,0.87,0.80)
+            title:SetPoint('TOPLEFT',10,-6)
+            local valueText=Label(card,formatter(layout[key]),11,0.98,0.84,0.58)
+            valueText:SetPoint('TOPRIGHT',-10,-6)
+            local slider=RegisterWidget(CreateFrame('Slider',nil,card,'OptionsSliderTemplate'))
+            slider:SetPoint('TOPLEFT',18,-34)
+            slider:SetSize(296,16)
+            slider:SetMinMaxValues(minimum,maximum)
+            slider:SetValueStep(step)
+            if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
+            slider:SetValue(layout[key])
+            slider:SetScript('OnValueChanged',function(self,value)
+              if self.syncingInventoryDimension then return end
+              value=math.floor(value/step+.5)*step
+              if saveOption(key,value) then
+                valueText:SetText(formatter(slider:GetValue()))
               end
-              return
+            end)
+            if key=='windowWidth' or key=='windowHeight' then
+              dimensionControls[key]={slider=slider,valueText=valueText,formatter=formatter}
             end
-            cats:ApplyPreview()
-            -- Category preferences are stored by active profile name in InventoryCategories.
-            -- Do not invoke the unrelated shared-profile edit guard.
-            if ns.InventoryWindow and ns.InventoryWindow.Refresh then ns.InventoryWindow:Refresh() end
-            Render('Bags','Categories')
-          end,true)
-          AddButton('Cancel Preview',550,-412,220,function()
-            cats:DiscardPreview();Render('Bags','Categories')
+            if controlsDisabled or disabled then
+              slider:Disable()
+              slider:SetAlpha(.5)
+            end
+          end
+          addSlider('Fixed Category Columns','fixedCategoryColumns',1,6,1,248,-195,
+            function(value)return tostring(value)end,layout.layoutMode~='fixed')
+          addSlider('Items per Row','itemsPerRow',1,12,1,590,-195,
+            function(value)return tostring(value)end)
+          addSlider('Preferred Maximum Category Rows','preferredMaxCategoryRows',1,12,1,248,-265,
+            function(value)return tostring(value)end)
+          addSlider('Horizontal Category Spacing','horizontalSpacing',0,32,1,590,-265,
+            function(value)return value..' px'end)
+          addSlider('Vertical Category Spacing','verticalSpacing',0,32,1,248,-335,
+            function(value)return value..' px'end)
+          addSlider('Item Icon Size','itemSize',24,64,2,590,-335,
+            function(value)return value..' px'end)
+          addSlider('Item Padding','itemPadding',0,16,1,248,-405,
+            function(value)return value..' px'end)
+          local hint=RegisterWidget(Label(frame,'Window size: drag the bottom-right corner of the window; the size is saved to this profile when you release the mouse. Category rules live in Bags > Categories. The preferred row count is a soft target; items continue to display and scroll when a category exceeds it.',11,.78,.77,.70))
+          hint:SetPoint('TOPLEFT',590,-405)
+          hint:SetWidth(332)
+          hint:SetJustifyH('LEFT')
+          hint:SetWordWrap(true)
+          if needsSharedConfirmation then
+            AddButton('Confirm Shared Inventory Layout Editing',248,-548,300,function()
+              local ok,message=cats:ConfirmSharedLayoutEditing(profileName)
+              if not ok then
+                print('Armory: '..tostring(message))
+                return
+              end
+              Render('Bags','Inventory')
+            end,true)
+          else
+            local reset=AddButton('Reset Layout',248,-548,160,function()
+              local ok,message=cats:ResetLayout()
+              if not ok then
+                print('Armory: '..tostring(message))
+                return
+              end
+              if ns.InventoryWindow and ns.InventoryWindow.ApplyLayoutSettings then
+                ns.InventoryWindow:ApplyLayoutSettings()
+              end
+              Render('Bags','Inventory')
+            end)
+            reset:SetDisabledState(readOnly)
+          end
+        end
+       elseif category == 'Bags' and (subpage == 'Character Bank' or subpage == 'Warband Bank') then
+        frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
+        local cats=ns.InventoryCategories
+        local bankType=subpage=='Warband Bank' and 'Warband' or 'Character'
+        if not cats or not cats.GetBankLayoutSettings then
+          info:SetText('Bank layout settings are unavailable. Check your TOC.')
+        else
+          local layout=cats:GetBankLayoutSettings(bankType)
+          local pm=ns.ProfileManager
+          local profileName=pm and pm.GetActiveProfileName and pm:GetActiveProfileName()
+          local profile=pm and pm.Initialize and profileName and pm:Initialize().profiles[profileName]
+          local readOnly=not profileName or not profile or profileName=='Default' or (profile and profile.protected)
+          local needsSharedConfirmation=profileName and cats.NeedsSharedLayoutConfirmation
+            and cats:NeedsSharedLayoutConfirmation(profileName)
+          local controlsDisabled=readOnly or needsSharedConfirmation
+          info:SetText(needsSharedConfirmation
+            and 'This profile is shared. Confirm shared layout editing before changing bank settings.'
+            or 'Bank settings apply immediately and are stored separately for the active editable profile.')
+          local function change(key,value)
+            if controlsDisabled then return end
+            if cats:SetBankLayoutOption(bankType,key,value) then
+              if ns.BankWindow and ns.BankWindow.ApplyLayoutSettings then
+                ns.BankWindow:ApplyLayoutSettings()
+              end
+              Render('Bags',subpage)
+            end
+          end
+          local modeButton=AddButton('Layout: '..(layout.layoutMode=='fixed' and 'Fixed Category Columns' or 'Automatic Category Packing'),248,-158,290,function()
+            change('layoutMode',layout.layoutMode=='fixed' and 'automatic' or 'fixed')
+          end)
+          modeButton:SetDisabledState(controlsDisabled)
+          AddButton('Fixed Category Columns: '..layout.fixedCategoryColumns,548,-158,180,function()
+            change('fixedCategoryColumns',layout.fixedCategoryColumns%6+1)
+          end):SetDisabledState(controlsDisabled or layout.layoutMode~='fixed')
+          AddButton('Items per Row: '..layout.itemsPerRow,738,-158,198,function()
+            change('itemsPerRow',layout.itemsPerRow>=12 and 1 or layout.itemsPerRow+1)
+          end):SetDisabledState(controlsDisabled)
+          AddButton('Category Rows: '..layout.preferredMaxCategoryRows,248,-205,290,function()
+            change('preferredMaxCategoryRows',layout.preferredMaxCategoryRows>=12 and 1 or layout.preferredMaxCategoryRows+1)
+          end):SetDisabledState(controlsDisabled)
+          AddButton('Horizontal Spacing: '..layout.horizontalSpacing..' px',548,-205,180,function()
+            change('horizontalSpacing',layout.horizontalSpacing>=32 and 0 or layout.horizontalSpacing+2)
+          end):SetDisabledState(controlsDisabled)
+          AddButton('Vertical Spacing: '..layout.verticalSpacing..' px',738,-205,198,function()
+            change('verticalSpacing',layout.verticalSpacing>=32 and 0 or layout.verticalSpacing+2)
+          end):SetDisabledState(controlsDisabled)
+          AddButton('Icon Size: '..layout.itemSize..' px',248,-252,290,function()
+            change('itemSize',layout.itemSize>=64 and 24 or layout.itemSize+2)
+          end):SetDisabledState(controlsDisabled)
+          AddButton('Item Padding: '..layout.itemPadding..' px',548,-252,180,function()
+            change('itemPadding',layout.itemPadding>=16 and 0 or layout.itemPadding+1)
+          end):SetDisabledState(controlsDisabled)
+          AddButton('Quality Borders: '..(layout.qualityBorders and 'ON' or 'OFF'),738,-252,198,function()
+            change('qualityBorders',not layout.qualityBorders)
+          end):SetDisabledState(controlsDisabled)
+          AddButton('Snap to Grid: '..(layout.snapToGrid and 'ON' or 'OFF'),248,-299,290,function()
+            change('snapToGrid',not layout.snapToGrid)
+          end):SetDisabledState(controlsDisabled)
+          local sizeHint=RegisterWidget(Label(frame,'Resize the bank by dragging its bottom-right corner; size is saved on release.',11,.78,.77,.70))
+          sizeHint:SetPoint('TOPLEFT',550,-306)
+          AddButton('Cache Viewing: '..(layout.cacheView=='liveOnly' and 'LIVE ONLY' or 'LIVE + CACHED'),248,-346,290,function()
+            change('cacheView',layout.cacheView=='liveOnly' and 'cachedAndLive' or 'liveOnly')
+          end):SetDisabledState(controlsDisabled)
+          if needsSharedConfirmation then
+            AddButton('Confirm Shared Bank Layout Editing',248,-393,300,function()
+              if cats:ConfirmSharedLayoutEditing(profileName) then Render('Bags',subpage) end
+            end,true)
+          else
+            local reset=AddButton('Reset Bank Layout',248,-393,220,function()
+              if cats:ResetBankLayout(bankType) then
+                if ns.BankWindow and ns.BankWindow.ApplyLayoutSettings then ns.BankWindow:ApplyLayoutSettings() end
+                Render('Bags',subpage)
+              end
+            end)
+            reset:SetDisabledState(readOnly)
+          end
+          AddButton('Reset Bank Position',738,-393,198,function()
+            if ns.BankWindow and ns.BankWindow.ResetPosition then
+              ns.BankWindow:ResetPosition()
+            end
           end)
         end
+       elseif category == 'Bags' and subpage == 'Bank' then
+        frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
+        info:SetText('Armory Bank is the primary bank presentation while the Bags module is enabled. Blizzard BankFrame stays active underneath (made transparent, never hidden) so native tab editing, purchases and secure banking keep working. Disable the Bags module or use /armorybank blizzard to restore Blizzard\'s bank.')
+        local open=AddButton('Open Armory Bank',248,-175,220,function()
+          if ns.BankWindow and ns.BankWindow.Toggle then
+            ns.BankWindow:Toggle()
+          end
+        end)
+        open:SetSelected(ns.BankWindow~=nil)
+        AddButton('Open Cross-Storage Search',478,-229,260,function()
+          if ns.CrossStorageSearch and ns.CrossStorageSearch.Toggle then
+            ns.CrossStorageSearch:Toggle()
+          end
+        end)
+        AddButton('Use Blizzard Bank Presentation',478,-175,260,function()
+          if ns.BankWindow and ns.BankWindow.SetReplacement then
+            ns.BankWindow:SetReplacement(false)
+          elseif ns.BankWindow and ns.BankWindow.HideOverlay then
+            ns.BankWindow:HideOverlay()
+          end
+          print('Armory: Blizzard bank presentation restored.')
+        end)
+        AddButton('Slash Commands: /armorybank | /armorybags blizzard',248,-229,490,function()
+          info:SetText('/armorybank toggles the Armory Bank. /armorybank armory or blizzard switches bank presentation. /armorybags armory or blizzard switches bag replacement. Both default to Armory while the Bags module is enabled.')
+        end)
+        local debug=RegisterWidget(Label(frame,'Cross-character cache: use /armorybankdebug for snapshot status.',12,.78,.77,.70))
+        debug:SetPoint('TOPLEFT',248,-285)
+        local searchInfo=RegisterWidget(Label(frame,'Triage safety: cached recommendations are informational only. Armory does not sell, destroy, or move items automatically.',12,.78,.77,.70))
+        searchInfo:SetPoint('TOPLEFT',248,-310)
+        searchInfo:SetWidth(650)
+        searchInfo:SetWordWrap(true)
+       elseif category == 'Bags' and subpage == 'Categories' then
+        frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
+        if ns.BuildCategorySettings then
+          ns.BuildCategorySettings({frame=frame,info=info,AddButton=AddButton,Label=Label,
+            Register=RegisterWidget,StyledButton=StyledButton,Render=Render})
+        else
+          info:SetText('CategorySettings.lua is not loaded. Check your TOC.')
+        end
+       elseif category == 'Bags' and subpage == 'Sorting' then
+        frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
+        info:SetText('Sorting uses Blizzard Cleanup only. Nothing is sorted until you explicitly choose Cleanup.')
+        local cleanup=AddButton('Sort Bags Now',248,-175,220,function()
+          if InCombatLockdown and InCombatLockdown() then
+            print('Armory: Bag sorting is unavailable during combat.')
+            return
+          end
+          if not C_Container or type(C_Container.SortBags)~='function' then
+            print('Armory: Blizzard bag sorting is unavailable.')
+            return
+          end
+          local ok,err=pcall(C_Container.SortBags)
+          if not ok then
+            print('Armory: Bag sorting failed: '..tostring(err))
+            return
+          end
+          print('Armory: Blizzard bag sorting requested.')
+        end)
+        cleanup:SetSelected(true)
+        local db=ArmoryPrototypeDB or {}
+        db.sortingSettings=db.sortingSettings or {groupByImmediate=true,autoSort=false}
+        AddButton('Auto-Sort: '..(db.sortingSettings.autoSort and 'ON' or 'OFF'),478,-175,220,function()
+          db.sortingSettings.autoSort=not db.sortingSettings.autoSort
+          if db.sortingSettings.autoSort then
+            print('Armory: Automatic sorting is disabled; use Sort Bags Now.')
+            db.sortingSettings.autoSort=false
+          end
+          Render('Bags','Sorting')
+        end):SetDisabledState(true)
+        AddButton('Group By: Apply on selection',248,-222,290,function()
+          info:SetText('Category Group By remains preview-based until a safe immediate-save implementation is verified.')
+        end)
+        local hint=RegisterWidget(Label(frame,'New Items acquisition order and native Cleanup behavior remain unchanged.',12,.78,.77,.70))
+        hint:SetPoint('TOPLEFT',248,-268)
        elseif category == 'Action Bars' then
       frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
       local ab=ns.ActionBars
@@ -1762,7 +2002,8 @@ and not ns.ThemeManager:HasPendingChanges())
 or (category == 'General' and subpage == 'Scaling' and ns.ScaleManager
 and not ns.ScaleManager:HasPendingChanges())
 or (category == 'General' and subpage == 'Modules' and ns.ModuleManager
-and not ns.ModuleManager:HasPendingChanges()))
+and not ns.ModuleManager:HasPendingChanges())
+or (category == 'Bags' and subpage == 'Inventory'))
 end
 end
 -- ============================================================
@@ -2127,12 +2368,36 @@ expanded[cat] = true
 Render(cat, defaultSub)
 RebuildNav()
 end)
+function frame:NavigateToPage(category,subpage)
+  local validCategory,validSubpage=false,false
+  for _,entry in ipairs(nav) do
+    if entry[1]==category then
+      validCategory=true
+      for _,candidate in ipairs(entry[2]) do
+        if candidate==subpage then validSubpage=true;break end
+      end
+      break
+    end
+  end
+  if not validCategory or not validSubpage then return false end
+  wipe(expanded)
+  expanded[category]=true
+  Render(category,subpage)
+  RebuildNav()
+  return true
+end
 frame:Hide()
 return frame
 end
 function ns.OpenSettings()
 local frame = Build()
 if frame:IsShown() then frame:Hide() else frame:Show() end
+end
+function ns.OpenSettingsPage(category,subpage)
+local frame=Build()
+if not frame:NavigateToPage(category,subpage) then return false end
+if not frame:IsShown() then frame:Show() end
+return true
 end
 SLASH_ARMORYSETTINGS1 = '/armorysettings'
 SlashCmdList.ARMORYSETTINGS = function() ns.OpenSettings() end

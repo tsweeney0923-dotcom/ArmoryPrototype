@@ -18,9 +18,15 @@ Core\ThemeManager.lua
 
 UI\Theme.lua
 Modules\Bags\InventoryData.lua
+Modules\Bags\BankData.lua
 Modules\Bags\InventoryCategories.lua
+Modules\Bags\CategoryEngine.lua
+Modules\Bags\Triage.lua
 Modules\Bags\InventoryWindow.lua
+Modules\Bags\BankWindow.lua
+Modules\Bags\CrossStorageSearch.lua
 UI\LayoutEditor.lua
+UI\CategorySettings.lua
 UI\SettingsPanel.lua
 
 Character\Stats.lua

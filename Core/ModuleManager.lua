@@ -7,14 +7,14 @@ M.modules={
  DeveloperTools={name='Developer Tools',description='Resource Monitor, profiler, Bug Catcher and Debug Log.',implemented=true,defaultEnabled=true},
  Minimap={name='Minimap Enhancements',description='Minimap themes, shapes and button drawer.',implemented=true,defaultEnabled=true},
   Whispers={name='Whisper Windows',description='Tabbed and separate whisper windows.',implemented=true,defaultEnabled=true},
-  ActionBars={name='Action Bars',description='Experimental custom action bars.',implemented=true,defaultEnabled=false},
+  ActionBars={name='Action Bars',description='Experimental custom action bars.',implemented=true,defaultEnabled=true},
 
- -- Custom player, target, and focus cast bars.
- -- Disabled by default until the module passes in-game testing.
+ -- Policy: every implemented module is enabled by default for new installations.
+ -- Only missing saved values receive defaults (see Initialize); explicit choices are kept.
  CastBars={name='Cast Bars',description='Custom player, target and focus cast bars.',implemented=true,defaultEnabled=true},
 
  UnitFrames={name='Unit Frames',description='Player, target, party and raid frames.',implemented=false,defaultEnabled=true},
- Bags={name='Bags / Inventory',description='Unified inventory and sorting.',implemented=false,defaultEnabled=true},
+ Bags={name='Bags / Inventory',description='Unified inventory, bank, and sorting.',implemented=true,defaultEnabled=true},
  QuestTracker={name='Quest Tracker',description='Quest objective tracking.',implemented=false,defaultEnabled=true},
  WorldMap={name='World Map',description='World map enhancements.',implemented=false,defaultEnabled=true},
  Tooltips={name='Tooltips',description='Enhanced tooltips.',implemented=false,defaultEnabled=true},
@@ -86,6 +86,9 @@ function M:ApplyPending()
  if ns.CastBars and ns.CastBars.SyncBlizzardOwnership then ns.CastBars:SyncBlizzardOwnership() end
  if ns.ActionBars and ns.ActionBars.Refresh then
   ns.ActionBars:Refresh()
+ end
+ if ns.BankWindow and ns.BankWindow.HideOverlay and not self:IsEnabled('Bags') then
+  ns.BankWindow:HideOverlay()
  end
  if ns.ProfileManager and ns.ProfileManager.GetActiveProfileName then
   local activeName = ns.ProfileManager:GetActiveProfileName()

@@ -130,6 +130,12 @@ function manager:RenameProfile(oldName, newName)
             if assigned == oldName then character.specProfiles[specID] = newName end
         end
     end
+    if ns.InventoryCategories and ns.InventoryCategories.RenameProfileLayout then
+        ns.InventoryCategories:RenameProfileLayout(oldName, newName)
+    end
+    if ns.InventoryWindow and ns.InventoryWindow.ApplyLayoutSettings then
+        ns.InventoryWindow:ApplyLayoutSettings()
+    end
     return true
 end
 
@@ -149,12 +155,18 @@ end
 function manager:SetCharacterProfile(name)
     if not self:Initialize().profiles[name] then return false end
     self:GetCharacterData().profile = name
+    if ns.InventoryWindow and ns.InventoryWindow.ApplyLayoutSettings then
+        ns.InventoryWindow:ApplyLayoutSettings()
+    end
     return true
 end
 
 function manager:SetSpecProfilesEnabled(enabled)
     self:GetCharacterData().specProfilesEnabled = enabled == true
     self:SyncSpecializationProfile(true)
+    if ns.InventoryWindow and ns.InventoryWindow.ApplyLayoutSettings then
+        ns.InventoryWindow:ApplyLayoutSettings()
+    end
 end
 
 function manager:AssignSpecProfile(specID, name)
@@ -165,6 +177,9 @@ function manager:AssignSpecProfile(specID, name)
     self:GetCharacterData().specProfiles[specID] = name
     if self:GetCharacterData().specProfilesEnabled then
         self:SyncSpecializationProfile(true)
+        if ns.InventoryWindow and ns.InventoryWindow.ApplyLayoutSettings then
+            ns.InventoryWindow:ApplyLayoutSettings()
+        end
     end
     return true
 end
@@ -388,6 +403,10 @@ function manager:ApplyProfile(name)
     if ns.WhisperWindow and ns.WhisperWindow.RefreshAll then ns.WhisperWindow:RefreshAll() end
     if ns.UpdateMinimapButtonVisibility then ns.UpdateMinimapButtonVisibility() end
     if ns.panel and ns.panel:IsShown() and ns.Refresh then ns.Refresh() end
+    if self:GetActiveProfileName() == name
+        and ns.InventoryWindow and ns.InventoryWindow.ApplyLayoutSettings then
+        ns.InventoryWindow:ApplyLayoutSettings()
+    end
     return true
 end
 
