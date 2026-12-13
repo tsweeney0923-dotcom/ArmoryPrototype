@@ -683,6 +683,7 @@ function W:Build()
  win:RegisterForDrag('LeftButton');win:SetScript('OnDragStart',function(self)if not InCombatLockdown() then self:StartMoving() end end)
  win:SetScript('OnDragStop',function(self)
   self:StopMovingOrSizing()
+  C:ClampToScreen(self)
   local saved,message=C:CaptureWindowPosition('inventory',self)
   if not saved and message and message~=W.lastPositionMessage then
    W.lastPositionMessage=message
@@ -738,6 +739,7 @@ function W:Build()
   self.lastSizeWidth=nil
   self.lastSizeHeight=nil
   win:StopMovingOrSizing()
+  C:ClampToScreen(win)
   local layout=C:GetLayoutSettings()
   local width,height=math.floor(win:GetWidth()+.5),math.floor(win:GetHeight()+.5)
   local startWidth,startHeight=self.startSizeWidth,self.startSizeHeight
@@ -1107,6 +1109,42 @@ local function nativeCloseAllBags(frame)
  W.openedByInteraction=nil
  W:Close()
 end
+-- The user's own keys for Blizzard's bag actions (B = OPENALLBAGS by default) are routed
+-- to an Armory button with override bindings, so B works even if another addon changes how
+-- Blizzard's bag functions are reached. Overrides are cleared when replacement is off.
+local bindOwner=CreateFrame('Frame')
+local bindButton=CreateFrame('Button','ArmoryInventoryBindButton',UIParent)
+bindButton:RegisterForClicks('AnyUp')
+bindButton:SetScript('OnClick',function()
+ if handlingBagToggle then return end
+ handlingBagToggle=true
+ W:Toggle()
+ handlingBagToggle=false
+ closeNativeBags()
+end)
+local bindingsPending=false
+function W:SyncBindings()
+ if InCombatLockdown and InCombatLockdown() then bindingsPending=true return end
+ bindingsPending=false
+ ClearOverrideBindings(bindOwner)
+ local wanted=replaceBagsPreferred()
+  and not (ns.ModuleManager and ns.ModuleManager.IsEnabled and not ns.ModuleManager:IsEnabled('Bags'))
+ if not wanted then return end
+ for _,action in ipairs({'OPENALLBAGS','TOGGLEBACKPACK'}) do
+  local keys={GetBindingKey(action)}
+  for _,key in ipairs(keys) do
+   if key then SetOverrideBindingClick(bindOwner,false,key,'ArmoryInventoryBindButton','LeftButton') end
+  end
+ end
+end
+local bindEvents=CreateFrame('Frame')
+bindEvents:RegisterEvent('PLAYER_LOGIN')
+bindEvents:RegisterEvent('UPDATE_BINDINGS')
+bindEvents:RegisterEvent('PLAYER_REGEN_ENABLED')
+bindEvents:SetScript('OnEvent',function(_,event)
+ if event=='PLAYER_REGEN_ENABLED' and not bindingsPending then return end
+ W:SyncBindings()
+end)
 if type(ToggleAllBags)=='function' then hooksecurefunc('ToggleAllBags',nativeBagToggle) end
 if type(ToggleBackpack)=='function' then hooksecurefunc('ToggleBackpack',nativeBagToggle) end
 if type(ToggleBag)=='function' then hooksecurefunc('ToggleBag',nativeBagToggle) end
@@ -1122,5 +1160,6 @@ SlashCmdList.ARMORYBAGS=function(msg)
  elseif msg=='' then
   print('Armory bags: use /armorybags armory or /armorybags blizzard')
  end
+ W:SyncBindings()
  print('Armory bag hotkey: '..(replaceBagsPreferred() and 'ARMORY' or 'BLIZZARD'))
 end

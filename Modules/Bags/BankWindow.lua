@@ -17,6 +17,7 @@ local buttons = {}
 local headers = {}
 local categoryHeaders = {}
 local liveMode = true
+local getActiveBankState
 
 local function isSecret(value)
     return type(issecretvalue) == 'function' and issecretvalue(value)
@@ -337,8 +338,22 @@ local function ensureManagementButton(index)
         -- Out-of-combat only; the secure handler then clicks Blizzard's native tab button.
         setClickTarget(self, liveMode and self.tabID and nativeTabButton(self.tabID) or nil)
     end)
-    button:SetScript('PostClick', function(self)
+    button:SetScript('PostClick', function(self, mouseButton)
         if not self.tabID then
+            return
+        end
+        if mouseButton == 'RightButton' then
+            -- Right-click opens Blizzard's own tab editor. If the secure delegate did not
+            -- open it, request it through the editor's native OpenTabSettingsRequested event.
+            local panel = getActiveBankPanel()
+            local menu = panel and panel.TabSettingsMenu
+            local activeType = getActiveBankState()
+            if liveMode and not inCombat() and menu and not menu:IsShown()
+                and activeType ~= nil and activeType == currentBankType()
+                and type(menu.TriggerEvent) == 'function'
+                and BankPanelTabSettingsMenuMixin and BankPanelTabSettingsMenuMixin.Event then
+                menu:TriggerEvent(BankPanelTabSettingsMenuMixin.Event.OpenTabSettingsRequested, self.tabID)
+            end
             return
         end
         liveTab = self.tabID
@@ -423,7 +438,7 @@ local function toggleManagementPanel()
 end
 
 -- Read-only observation of Blizzard's bank state; nothing here changes native state.
-local function getActiveBankState()
+function getActiveBankState()
     local activeType, activeTab
     local panel = getActiveBankPanel()
     if not panel or not panel.IsShown or not panel:IsShown() then
@@ -604,16 +619,14 @@ function BW:Refresh()
             end
         end
     end
-    -- Only the selected tab is drawn; an active search also lists matches from other tabs.
+    -- Every purchased tab is shown together; physical tabs are only for storage management.
     local shownTabs = {}
     for _, id in ipairs(tabIDs) do
-        if filter ~= '' or id == liveTab then
-            shownTabs[#shownTabs + 1] = id
-        end
+        shownTabs[#shownTabs + 1] = id
     end
     if statusText then
         if liveMode then
-            statusText:SetText(liveTransactionsEnabled and 'LIVE VERIFIED' or 'READ ONLY | LIVE UNVERIFIED')
+            statusText:SetText('')
         else
             local timestamp = snapshot and snapshot.capturedAt
             local timestampText
@@ -672,6 +685,21 @@ function BW:Refresh()
         return #list > 0 and (math.ceil(#list / columns) * step + verticalSpacing) or 0
     end
 
+    local function liveItem(tabID, slot)
+        local ok, itemInfo = pcall(C_Container.GetContainerItemInfo, tabID, slot)
+        if ok and type(itemInfo) == 'table' and not isSecret(itemInfo) then
+            return {
+                id = itemInfo.itemID,
+                name = itemInfo.itemName,
+                link = itemInfo.hyperlink,
+                icon = itemInfo.iconFileID,
+                count = itemInfo.stackCount,
+                quality = itemInfo.quality
+            }
+        end
+        return nil
+    end
+
     local function collectTab(tabID)
         local tab = snapshot and snapshot.tabs and snapshot.tabs[tabID]
         local slotCount = tab and tab.size or 0
@@ -681,27 +709,33 @@ function BW:Refresh()
                 slotCount = count
             end
         end
-        local list = {}
-        for slot = 1, slotCount do
-            local item
-            if liveMode and tabID == liveTab and C_Container.GetContainerItemInfo then
-                local ok, itemInfo = pcall(C_Container.GetContainerItemInfo, tabID, slot)
-                if ok and type(itemInfo) == 'table' then
-                    item = {
-                        id = itemInfo.itemID,
-                        name = itemInfo.itemName,
-                        link = itemInfo.hyperlink,
-                        icon = itemInfo.iconFileID,
-                        count = itemInfo.stackCount,
-                        quality = itemInfo.quality
-                    }
-                end
-            elseif tab and tab.slots and tab.slots[slot] then
-                item = {}
-                for field, value in pairs(tab.slots[slot]) do
-                    item[field] = value
+        local items = {}
+        local liveCount = 0
+        if liveMode and C_Container.GetContainerItemInfo then
+            for slot = 1, slotCount do
+                local item = liveItem(tabID, slot)
+                if item then
+                    items[slot] = item
+                    liveCount = liveCount + 1
                 end
             end
+        end
+        -- Cached data fills a tab only when live reads returned nothing for a tab that
+        -- is not the one Blizzard currently has selected.
+        if (not liveMode or (liveCount == 0 and tabID ~= liveTab)) and tab and tab.slots then
+            for slot = 1, math.max(slotCount, tab.size or 0) do
+                if tab.slots[slot] and (not liveMode or liveCount == 0) then
+                    local copy = {}
+                    for field, value in pairs(tab.slots[slot]) do
+                        copy[field] = value
+                    end
+                    items[slot] = copy
+                end
+            end
+        end
+        local list = {}
+        for slot = 1, slotCount do
+            local item = items[slot]
             if item and (filter == '' or string.find(string.lower(item.name or ''), filter, 1, true)) then
                 item.tabID, item.slotIndex = tabID, slot
                 list[#list + 1] = item
@@ -756,7 +790,36 @@ function BW:Refresh()
                 header:Show()
                 y = y + 24
                 if not collapsed then
-                    y = y + placeItems(list, y)
+                    local grouping = layouts.GetGroupBy and layouts.GroupKey and layouts:GetGroupBy(name)
+                    if grouping and grouping ~= 'None' then
+                        local subgroups, keys = {}, {}
+                        for _, item in ipairs(list) do
+                            local key = layouts:GroupKey(item, name) or 'Unknown'
+                            if not subgroups[key] then
+                                subgroups[key] = {}
+                                keys[#keys + 1] = key
+                            end
+                            subgroups[key][#subgroups[key] + 1] = item
+                        end
+                        table.sort(keys)
+                        for _, key in ipairs(keys) do
+                            local sub = headers[headerIndex]
+                            if not sub then
+                                sub = text(content, '', 12)
+                                headers[headerIndex] = sub
+                            end
+                            headerIndex = headerIndex + 1
+                            sub:ClearAllPoints()
+                            sub:SetPoint('TOPLEFT', content, 'TOPLEFT', 8, -y)
+                            sub:SetText(key .. '  (' .. #subgroups[key] .. ')')
+                            sub:SetTextColor(.78, .78, .82)
+                            sub:Show()
+                            y = y + 22
+                            y = y + placeItems(subgroups[key], y)
+                        end
+                    else
+                        y = y + placeItems(list, y)
+                    end
                 end
             end
         end
@@ -781,10 +844,9 @@ function BW:Refresh()
         end
     end
 
-    if buttonIndex == 1 then
-        statusText:SetText((liveMode
-            and (liveTransactionsEnabled and 'LIVE VERIFIED' or 'LIVE UNVERIFIED')
-            or 'CACHED BANK') .. ' | No matching items')
+    if buttonIndex == 1 and statusText then
+        statusText:SetText(liveMode and 'No matching items'
+            or (statusText:GetText() or 'READ ONLY') .. ' | No matching items')
     end
     hideUnusedButtons(buttonIndex)
     content:SetHeight(math.max(100, y + 20))
@@ -800,18 +862,9 @@ end
 
 function BW:ClampToScreen()
     if not frame or inCombat() then return end
-    local scale = UIParent:GetScale() or 1
-    local screenWidth = UIParent:GetWidth() or 1024
-    local screenHeight = UIParent:GetHeight() or 768
-    local left = frame:GetLeft()
-    local top = frame:GetTop()
-    if type(left) ~= 'number' or type(top) ~= 'number' then return end
-    local width = frame:GetWidth() or 520
-    local height = frame:GetHeight() or 540
-    local clampedLeft = math.max(4, math.min(left, screenWidth/scale-width-4))
-    local clampedTop = math.max(height+4, math.min(top, screenHeight/scale-4))
-    frame:ClearAllPoints()
-    frame:SetPoint('TOPLEFT', UIParent, 'BOTTOMLEFT', clampedLeft*scale, clampedTop*scale)
+    if ns.InventoryCategories and ns.InventoryCategories.ClampToScreen then
+        ns.InventoryCategories:ClampToScreen(frame)
+    end
 end
 
 function BW:ResetPosition()
@@ -838,22 +891,9 @@ function BW:Build()
     frame = CreateFrame('Frame', 'ArmoryBankOverlay', UIParent, 'BackdropTemplate')
     frame:SetSize(520, 540)
     local function positionDefault()
-        local scale = UIParent:GetScale() or 1
-        local width = UIParent:GetWidth() / scale
-        local height = UIParent:GetHeight() / scale
+        local width = UIParent:GetWidth() or 1024
         frame:ClearAllPoints()
-        if BankFrame and BankFrame.IsShown and BankFrame:IsShown() then
-            local bankLeft = BankFrame:GetLeft()
-            if bankLeft and bankLeft > (width * .55) then
-                frame:SetPoint('RIGHT', BankFrame, 'LEFT', -12, 0)
-            elseif bankLeft and bankLeft < (width * .45) then
-                frame:SetPoint('LEFT', BankFrame, 'RIGHT', 12, 0)
-            else
-                frame:SetPoint('CENTER', UIParent, 'CENTER', -(width * .30), 0)
-            end
-        else
-            frame:SetPoint('CENTER', UIParent, 'CENTER', -(width * .30), 0)
-        end
+        frame:SetPoint('CENTER', UIParent, 'CENTER', -(width * .30), 0)
     end
     positionDefault()
     -- Legacy global position is only a fallback; profile positions take precedence.
@@ -869,6 +909,7 @@ function BW:Build()
     BW:ClampToScreen()
     frame:SetFrameStrata('DIALOG')
     frame:SetToplevel(true)
+    frame:SetClampedToScreen(true)
     frame:EnableMouse(true)
     frame:SetMovable(true)
     frame:RegisterForDrag('LeftButton')
@@ -909,7 +950,15 @@ function BW:Build()
     local close = CreateFrame('Button', nil, frame, 'UIPanelCloseButton')
     close:SetPoint('TOPRIGHT', -2, -2)
     close:SetScript('OnClick', function()
-        frame:Hide()
+        -- Same path as Escape: close the native banker interaction so Blizzard's bank
+        -- is never left visible after Armory's window is dismissed.
+        if liveMode and BankFrame and BankFrame.IsShown and BankFrame:IsShown()
+            and type(HideUIPanel) == 'function' then
+            HideUIPanel(BankFrame)
+        end
+        if frame:IsShown() then
+            frame:Hide()
+        end
     end)
 
     local bagButton = CreateFrame('Button', nil, frame)
@@ -1015,8 +1064,21 @@ function BW:Build()
         local activeType = getActiveBankState()
         local target = activeType ~= nil and activeType == currentBankType()
             and nativePurchaseButton() or nil
-        if not setClickTarget(self, target) and not inCombat() then
-            print('Armory: open the matching Blizzard bank type to purchase a tab.')
+        setClickTarget(self, target)
+    end)
+    purchaseButton:SetScript('PostClick', function()
+        -- If the secure delegate did not raise Blizzard's confirmation, request the same
+        -- native confirmation directly. Nothing is purchased until the player accepts it.
+        if inCombat() or not liveMode then
+            return
+        end
+        if type(StaticPopup_Visible) == 'function' and StaticPopup_Visible('CONFIRM_BUY_BANK_TAB') then
+            return
+        end
+        local bankType = currentBankType()
+        if bankType ~= nil and canPurchaseTab(bankType) and type(StaticPopup_Show) == 'function'
+            and StaticPopupDialogs and StaticPopupDialogs.CONFIRM_BUY_BANK_TAB then
+            StaticPopup_Show('CONFIRM_BUY_BANK_TAB', nil, nil, {bankType = bankType})
         end
     end)
 

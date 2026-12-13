@@ -90,6 +90,7 @@ function M:ApplyPending()
  if ns.BankWindow and ns.BankWindow.HideOverlay and not self:IsEnabled('Bags') then
   ns.BankWindow:HideOverlay()
  end
+ if ns.InventoryWindow and ns.InventoryWindow.SyncBindings then ns.InventoryWindow:SyncBindings() end
  if ns.ProfileManager and ns.ProfileManager.GetActiveProfileName then
   local activeName = ns.ProfileManager:GetActiveProfileName()
   if activeName and activeName ~= 'Default' then

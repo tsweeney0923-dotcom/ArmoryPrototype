@@ -160,6 +160,15 @@ function C:ClearWindowPosition(key)
  end
 end
 -- Anchors a frame from the stored profile position; returns false if none is stored.
+local clampTargets=setmetatable({},{__mode='k'})
+local clampEvents=CreateFrame('Frame')
+clampEvents:RegisterEvent('UI_SCALE_CHANGED')
+clampEvents:RegisterEvent('DISPLAY_SIZE_CHANGED')
+clampEvents:SetScript('OnEvent',function()
+ for frame in pairs(clampTargets) do
+  if frame:IsShown() then C:ClampToScreen(frame) end
+ end
+end)
 function C:ApplyWindowPosition(key,frame)
  if not frame or (InCombatLockdown and InCombatLockdown()) then return false end
  local x,y=self:GetWindowPosition(key)
@@ -168,6 +177,32 @@ function C:ApplyWindowPosition(key,frame)
  local scale=(frame:GetEffectiveScale() or 1)/(UIParent:GetEffectiveScale() or 1)
  if scale<=0 then scale=1 end
  frame:SetPoint('CENTER',UIParent,'CENTER',x/scale,y/scale)
+ self:ClampToScreen(frame)
+ return true
+end
+-- Keeps a whole movable window inside UIParent. Offsets stay in the frame's own scale
+-- units, so no extra UI-scale multiplication is applied. Returns true if it moved.
+function C:ClampToScreen(frame,margin)
+ if not frame then return false end
+ clampTargets[frame]=true
+ if InCombatLockdown and InCombatLockdown() then return false end
+ local left,right,top,bottom=frame:GetLeft(),frame:GetRight(),frame:GetTop(),frame:GetBottom()
+ if type(left)~='number' or type(right)~='number' or type(top)~='number' or type(bottom)~='number' then
+  return false
+ end
+ local ratio=(frame:GetEffectiveScale() or 1)/(UIParent:GetEffectiveScale() or 1)
+ if ratio<=0 then ratio=1 end
+ margin=margin or 0
+ local screenW,screenH=UIParent:GetWidth() or 0,UIParent:GetHeight() or 0
+ left,right,top,bottom=left*ratio,right*ratio,top*ratio,bottom*ratio
+ local dx,dy=0,0
+ if right>screenW-margin then dx=screenW-margin-right end
+ if left+dx<margin then dx=margin-left end
+ if top>screenH-margin then dy=screenH-margin-top end
+ if bottom+dy<margin then dy=margin-bottom end
+ if dx==0 and dy==0 then return false end
+ frame:ClearAllPoints()
+ frame:SetPoint('TOPLEFT',UIParent,'BOTTOMLEFT',(left+dx)/ratio,(top+dy)/ratio)
  return true
 end
 -- Saves the frame's current position on drag release.
@@ -381,7 +416,8 @@ function C:GroupKey(item,category)
  end
  if choice=='Expansion' then
   if C_Item and type(C_Item.GetItemInfo)=='function' then
-   local ok,_,_,_,_,_,_,_,_,_,_,_,_,_,expansion=pcall(C_Item.GetItemInfo,item.id)
+   -- expansionID is the 15th GetItemInfo return.
+   local ok,expansion=pcall(function() return select(15,C_Item.GetItemInfo(item.id)) end)
    if ok and type(expansion)=='number' and not secret(expansion) then
     local label=_G['EXPANSION_NAME'..tostring(expansion)]
     if type(label)=='string' and label~='' then return label end
