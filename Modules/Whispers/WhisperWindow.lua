@@ -434,6 +434,20 @@ function ui:Toggle()
   end
 end
 
+-- Public UI actions for the minimap conversation picker.
+function ui:OpenCombined()
+  HideAllPopups()
+  local f = EnsureTabbedWindow()
+  f:Show()
+  RefreshTabbedWindow()
+end
+function ui:OpenConversation(key)
+  if type(key) ~= 'string' or not ns.WhisperManager:GetConversation(key) then return end
+  selectedKey = key
+  ns.WhisperManager:MarkRead(key)
+  self:OpenCombined()
+end
+
 SLASH_ARMORYWHISPERS1 = '/armorywhispers'
 SlashCmdList.ARMORYWHISPERS = function()
   ui:Toggle()

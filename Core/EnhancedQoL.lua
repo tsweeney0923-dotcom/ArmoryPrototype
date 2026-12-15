@@ -66,45 +66,15 @@ local function autoRepair()
         pcall(RepairAllItems, false)
     end
 end
-local options
-local function buildOptions()
-    if options then return options end
-    options = CreateFrame('Frame', 'ArmoryEnhancedQoLOptions', UIParent, 'BackdropTemplate')
-    options:SetSize(390, 220)
-    options:SetPoint('CENTER')
-    options:SetFrameStrata('DIALOG')
-    options:SetBackdrop({bgFile='Interface\\Buttons\\WHITE8X8', edgeFile='Interface\\Tooltips\\UI-Tooltip-Border', edgeSize=14})
-    options:SetBackdropColor(.045,.05,.07,.96)
-    local title = options:CreateFontString(nil,'OVERLAY','GameFontNormalLarge')
-    title:SetPoint('TOP',0,-18); title:SetText('Armory | Enhanced QoL')
-    local sell = CreateFrame('Button',nil,options,'UIPanelButtonTemplate')
-    sell:SetSize(310,30); sell:SetPoint('TOP',0,-55)
-    local repair = CreateFrame('Button',nil,options,'UIPanelButtonTemplate')
-    repair:SetSize(310,30); repair:SetPoint('TOP',0,-95)
-    local hint = options:CreateFontString(nil,'OVERLAY','GameFontHighlightSmall')
-    hint:SetWidth(345); hint:SetPoint('TOP',0,-138)
-    hint:SetText('Guild mode never falls back to personal funds. Grey selling only occurs at a merchant. Both options are disabled by default.')
-    local close = CreateFrame('Button',nil,options,'UIPanelButtonTemplate')
-    close:SetSize(100,26); close:SetPoint('BOTTOM',0,12); close:SetText('Close')
-    close:SetScript('OnClick',function() options:Hide() end)
-    local function refresh()
-        sell:SetText('Sell grey items: '..(prefs().sellGrey and 'ON' or 'OFF'))
-        repair:SetText('Auto repair: '..prefs().repairMode:upper())
-    end
-    sell:SetScript('OnClick',function() prefs().sellGrey = not prefs().sellGrey; refresh() end)
-    repair:SetScript('OnClick',function()
-        local p = prefs()
-        p.repairMode = p.repairMode == 'off' and 'personal' or (p.repairMode == 'personal' and 'guild' or 'off')
-        refresh()
-    end)
-    options:SetScript('OnShow',refresh)
-    options:Hide()
-    return options
+function Q:GetMerchantPreferences()
+    return prefs()
 end
-SLASH_ARMORYQOL1 = '/armoryqol'
-SlashCmdList.ARMORYQOL = function()
-    local f = buildOptions()
-    f:SetShown(not f:IsShown())
+function Q:SetSellGrey(enabled)
+    prefs().sellGrey = enabled == true
+end
+function Q:SetRepairMode(mode)
+    if mode ~= 'personal' and mode ~= 'guild' then mode = 'off' end
+    prefs().repairMode = mode
 end
 local function safeNumber(v)
     if type(issecretvalue) == 'function' and issecretvalue(v) then return nil end

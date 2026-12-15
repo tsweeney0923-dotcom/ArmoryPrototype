@@ -113,6 +113,39 @@ local function OpenCustomColorPicker(onChanged)
   })
 end
 
+-- Confirmed reset changes the live configuration, not stored profile definitions.
+-- Layout positions take effect on the next user-initiated reload.
+StaticPopupDialogs['ARMORY_RESET_ALL_CONFIRM'] = {
+  text = 'Reset Armory settings to defaults? This enables all implemented modules, restores the Modern Armory theme and clears custom positions. Saved profiles and cached inventory remain intact. You will need to reload the UI manually to finish restoring positions.',
+  button1 = 'Reset Everything', button2 = 'Cancel',
+  OnAccept = function()
+    if InCombatLockdown and InCombatLockdown() then return end
+    ArmoryPrototypeDB = ArmoryPrototypeDB or {}
+    local db = ArmoryPrototypeDB
+    if ns.ModuleManager then ns.ModuleManager:ResetDefaults() end
+    if ns.ScaleManager then ns.ScaleManager:ResetAllToDefaults() end
+    db.layouts = {}
+    db.windowPos = nil
+    db.layoutGrid = nil
+    db.settings = db.settings or {}
+    db.settings.theme = 'Modern Armory'
+    db.settings.accentMode = 'class'
+    db.settings.customColor = {0.85,0.67,0.32}
+    db.settings.settingsX,db.settings.settingsY = 0,0
+    db.settings.qolDurabilityWarning = true
+    db.settings.qolInventoryCapacity = true
+    db.settings.qolWarningThreshold = 30
+    if ns.EnhancedQoL then
+      ns.EnhancedQoL:SetSellGrey(false)
+      ns.EnhancedQoL:SetRepairMode('off')
+    end
+    if ns.ThemeManager then ns.ThemeManager:DiscardPreview();ns.ThemeManager:Refresh() end
+    if ns.UpdateMinimapButtonVisibility then ns.UpdateMinimapButtonVisibility() end
+    print('Armory: defaults saved. Reload the UI manually when out of combat to restore initial positions and module ownership.')
+  end,
+  timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
+
 local function Build()
   if ns.settingsWindow then return ns.settingsWindow end
   ns.InitSettings()
@@ -178,6 +211,17 @@ local function Build()
 
   local close = StyledButton(frame, 'X', 30, 26, false, function() frame:Hide() end)
   close:SetPoint('TOPRIGHT', -18, -22)
+
+  -- Explicit, confirmed reset. Never deletes profiles, caches or history.
+  local resetButton = StyledButton(frame, 'Reset to Defaults', 190, 28, false, function()
+    if InCombatLockdown and InCombatLockdown() then
+      print('Armory: reset unavailable during combat.')
+      return
+    end
+    StaticPopup_Show('ARMORY_RESET_ALL_CONFIRM')
+  end)
+  resetButton:SetPoint('BOTTOMLEFT', frame, 'BOTTOMLEFT', 17, 13)
+
 
   -- Content Header
   local pageTitle = Label(frame, 'Stat Priority', 22, 0.95, 0.93, 0.88)
@@ -564,6 +608,24 @@ local function Build()
           if ns.EnhancedQoL then ns.EnhancedQoL:Refresh() end
           Render('Enhanced QoL',subpage)
         end)
+        if subpage == 'Inventory' then
+          local q = ns.EnhancedQoL
+          if q and q.GetMerchantPreferences then
+            local p = q:GetMerchantPreferences()
+            AddButton('Sell Grey Items: '..(p.sellGrey and 'ON' or 'OFF'),585,-185,320,function()
+              q:SetSellGrey(not q:GetMerchantPreferences().sellGrey)
+              Render('Enhanced QoL','Inventory')
+            end)
+            AddButton('Auto Repair: '..string.upper(p.repairMode or 'off'),585,-238,320,function()
+              local m=q:GetMerchantPreferences().repairMode
+              q:SetRepairMode(m=='off' and 'personal' or m=='personal' and 'guild' or 'off')
+              Render('Enhanced QoL','Inventory')
+            end)
+            local help=RegisterWidget(Label(frame,'Guild mode will not spend personal gold. Both options default OFF.',11,.84,.76,.59))
+            help:SetPoint('TOPLEFT',585,-292)
+            help:SetWidth(310)
+          end
+        end
       else
         local note=RegisterWidget(Label(frame,'This section is reserved for the full integrated QoL implementation; no placeholder controls are active.',12,.85,.78,.65))
         note:SetPoint('TOPLEFT',248,-205)
