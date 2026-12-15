@@ -113,6 +113,10 @@ function manager:RenameProfile(oldName, newName)
     local profiles = system.profiles
     if not profiles[oldName] then return false, 'Profile not found.' end
     if profiles[newName] then return false, 'Profile already exists.' end
+    if ns.InventoryCategories and ns.InventoryCategories.RenameProfileLayout then
+        local ok, message = ns.InventoryCategories:RenameProfileLayout(oldName, newName)
+        if not ok then return false, message or 'Inventory profile migration failed.' end
+    end
     local profile = profiles[oldName]
     if profile.protected then return false, 'Protected profile.' end
       local dismissed = system.sharedEditPromptDismissed
@@ -129,9 +133,6 @@ function manager:RenameProfile(oldName, newName)
         for specID, assigned in pairs(character.specProfiles or {}) do
             if assigned == oldName then character.specProfiles[specID] = newName end
         end
-    end
-    if ns.InventoryCategories and ns.InventoryCategories.RenameProfileLayout then
-        ns.InventoryCategories:RenameProfileLayout(oldName, newName)
     end
     if ns.InventoryWindow and ns.InventoryWindow.ApplyLayoutSettings then
         ns.InventoryWindow:ApplyLayoutSettings()
@@ -235,6 +236,9 @@ function manager:DeleteProfile(name, confirmed)
     end
       system.sharedEditPromptDismissed[name] = nil
     system.profiles[name] = nil
+    if ns.InventoryCategories and ns.InventoryCategories.DeleteProfileLayout then
+        ns.InventoryCategories:DeleteProfileLayout(name)
+    end
     return true
 end
 

@@ -356,28 +356,42 @@ function C:ResetBankLayout(bankType)
  cfg[bankKey][name]=defaults
  return true
 end
+-- Move all profile-owned inventory and bank settings when a profile is renamed.
+-- Destination profiles are normally rejected by ProfileManager before this call.
+local PROFILE_LAYOUT_FIELDS={'profilePositions','profileCategories','profileGroups',
+ 'profileLayouts','characterBankLayouts','warbandBankLayouts'}
 function C:RenameProfileLayout(oldName,newName)
- local store=ArmoryPrototypeDB and ArmoryPrototypeDB.inventoryUI
- if type(store)=='table' then
-  for _,field in ipairs({'profilePositions','profileCategories','profileGroups'}) do
-   local map=store[field]
-   if type(map)=='table' and type(map[oldName])=='table' and map[newName]==nil then
-    map[newName]=map[oldName]
-    map[oldName]=nil
-   end
-  end
- end
+ if type(oldName)~='string' or type(newName)~='string' or oldName==newName
+  or oldName=='Default' or newName=='Default' then return false end
  local cfg=ArmoryPrototypeDB and ArmoryPrototypeDB.inventoryUI
- local layouts=type(cfg)=='table' and cfg.profileLayouts
- if type(layouts)~='table' or type(layouts[oldName])~='table' then return end
- local source=layouts[oldName]
- if type(layouts[newName])=='table' then
-  for key,value in pairs(layouts[newName]) do
-   if source[key]==nil then source[key]=value end
+ if type(cfg)~='table' then return true end
+ -- Preflight every collection so a collision cannot cause a partial migration.
+ for _,field in ipairs(PROFILE_LAYOUT_FIELDS) do
+  local map=cfg[field]
+  if type(map)=='table' and map[oldName]~=nil and map[newName]~=nil then
+   return false,'Destination inventory layout already exists.'
   end
  end
- layouts[newName]=source
- layouts[oldName]=nil
+ for _,field in ipairs(PROFILE_LAYOUT_FIELDS) do
+  local map=cfg[field]
+  if type(map)=='table' and map[oldName]~=nil then
+   map[newName]=map[oldName]
+   map[oldName]=nil
+  end
+ end
+ return true
+end
+
+-- Called only after ProfileManager has validated and confirmed profile deletion.
+-- Never remove account-wide inventoryCache or the protected Default profile.
+function C:DeleteProfileLayout(name)
+ if type(name)~='string' or name=='Default' then return false end
+ local cfg=ArmoryPrototypeDB and ArmoryPrototypeDB.inventoryUI
+ if type(cfg)~='table' then return true end
+ for _,field in ipairs(PROFILE_LAYOUT_FIELDS) do
+  if type(cfg[field])=='table' then cfg[field][name]=nil end
+ end
+ return true
 end
 function C:GetGroupBy(category)
  return pending[category] or config().groupBy[category] or 'None'

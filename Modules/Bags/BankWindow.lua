@@ -493,6 +493,7 @@ end
 -- A mouse-catching Armory frame anchored TO the native bank keeps clicks from reaching
 -- its invisible controls; Blizzard's frame itself is never modified.
 local nativeBlocker
+local nativeOriginalAlpha
 local function setNativeBlocker(show)
     if show then
         if not nativeBlocker then
@@ -517,6 +518,9 @@ local function suppressNative()
         return
     end
     if BankFrame and BankFrame.IsShown and BankFrame:IsShown() and BankFrame.SetAlpha then
+        if not nativeSuppressed then
+            nativeOriginalAlpha = BankFrame.GetAlpha and BankFrame:GetAlpha() or 1
+        end
         BankFrame:SetAlpha(0)
         nativeSuppressed = true
         setNativeBlocker(true)
@@ -525,8 +529,9 @@ end
 
 local function restoreNative()
     if nativeSuppressed and BankFrame and BankFrame.SetAlpha then
-        BankFrame:SetAlpha(1)
+        BankFrame:SetAlpha(type(nativeOriginalAlpha)=='number' and nativeOriginalAlpha or 1)
     end
+    nativeOriginalAlpha = nil
     nativeSuppressed = false
     setNativeBlocker(false)
 end
