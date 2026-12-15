@@ -5,6 +5,7 @@ local defaults = {
   factionEmblem = true, showMinimap = true, showGameMenu = true,
   settingsPage = 'Appearance', settingsX = 0, settingsY = 0,
   developerMode = false, autoGCEnabled = false,
+  qolDurabilityWarning = true, qolInventoryCapacity = true, qolWarningThreshold = 30,
 }
 function ns.InitSettings()
   ArmoryPrototypeDB = ArmoryPrototypeDB or {}

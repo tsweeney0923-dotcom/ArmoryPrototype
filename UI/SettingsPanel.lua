@@ -9,6 +9,7 @@ local nav = {
   {'Action Bars',{'Bar 1','Bar 2','Bar 3','Bar 4','Bar 5','Bar 6','Bar 7','Bar 8','Stance Bar','Hotkeys'}},
   {'Cast Bars',{'Player','Target','Focus'}},
   {'Unit Frames',{'Player Frame','Target Frame','Party Frames','Raid Frames'}},
+  {'Enhanced QoL',{'General','Dungeon','Inventory','Layout','Mythic+'}},
   {'Bags',{'Inventory','Character Bank','Warband Bank','Bank','Sorting','Categories'}},
   {'Quest Tracker',{'General','Objectives','Tracking'}},
   {'World Map',{'General','Map Pins'}},
@@ -543,7 +544,31 @@ local function Build()
     frame.accentPreview:Show()
     accentText:Show()
 
-    if category == 'General' and subpage == 'Layout' then
+    if category == 'Enhanced QoL' then
+      frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
+      info:SetText('Enhanced QoL follows Armory styling and profile settings. Only enabled, verified features are interactive; remaining enhancements are in development.')
+      if subpage == 'General' or subpage == 'Inventory' then
+        AddButton('Durability Warning: '..(ns.GetSetting('qolDurabilityWarning') and 'ON' or 'OFF'),248,-185,310,function()
+          ns.SetSetting('qolDurabilityWarning',not ns.GetSetting('qolDurabilityWarning'))
+          if ns.EnhancedQoL then ns.EnhancedQoL:Refresh() end
+          Render('Enhanced QoL',subpage)
+        end)
+        AddButton('Inventory Capacity: '..(ns.GetSetting('qolInventoryCapacity') and 'ON' or 'OFF'),248,-238,310,function()
+          ns.SetSetting('qolInventoryCapacity',not ns.GetSetting('qolInventoryCapacity'))
+          if ns.EnhancedQoL then ns.EnhancedQoL:Refresh() end
+          Render('Enhanced QoL',subpage)
+        end)
+        AddButton('Durability Threshold: '..tostring(ns.GetSetting('qolWarningThreshold'))..'%',248,-291,310,function()
+          local n=tonumber(ns.GetSetting('qolWarningThreshold')) or 30
+          ns.SetSetting('qolWarningThreshold',n==30 and 20 or n==20 and 10 or 30)
+          if ns.EnhancedQoL then ns.EnhancedQoL:Refresh() end
+          Render('Enhanced QoL',subpage)
+        end)
+      else
+        local note=RegisterWidget(Label(frame,'This section is reserved for the full integrated QoL implementation; no placeholder controls are active.',12,.85,.78,.65))
+        note:SetPoint('TOPLEFT',248,-205)
+      end
+    elseif category == 'General' and subpage == 'Layout' then
       frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
       info:SetText('Edit Mode previews movable outlines. Apply saves positions; Cancel restores them.')
       AddButton('Enter Edit Mode',248,-205,230,function()

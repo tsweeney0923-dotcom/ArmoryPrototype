@@ -9,6 +9,7 @@ Character\SpecPresets.lua
 
 Core\Shared.lua
 Core\Settings.lua
+Core\EnhancedQoL.lua
 Core\ModuleManager.lua
 Core\ModuleDefaultsPatch.lua
 Core\ProfileManager.lua
