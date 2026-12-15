@@ -248,7 +248,10 @@ end
 function E:Close(save)
   if not self.active or combat() then return end
   if save then
-    ns.LayoutManager:Apply()
+    if not ns.LayoutManager:Apply() then
+      print('Armory Layout: Could not apply positions; try again outside combat.')
+      return
+    end
     if ns.ProfileManager and ns.ProfileManager.GetActiveProfileName then
       local activeName = ns.ProfileManager:GetActiveProfileName()
       if activeName and activeName ~= 'Default' then

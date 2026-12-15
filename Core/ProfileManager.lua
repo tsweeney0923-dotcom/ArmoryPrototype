@@ -303,19 +303,9 @@ local function CopyInto(target, source)
 end
 
 local function ApplySavedLayouts()
-    if not ns.LayoutManager or not ns.LayoutManager.frames then return end
     if InCombat() then return end
-    local saved = ArmoryPrototypeDB and ArmoryPrototypeDB.layouts or {}
-    for id, f in pairs(ns.LayoutManager.frames) do
-        if f then
-            local pos = saved[id]
-            f:ClearAllPoints()
-            if pos and pos[4] and pos[5] then
-                f:SetPoint('CENTER', UIParent, 'CENTER', pos[4], pos[5])
-            else
-                f:SetPoint('CENTER', UIParent, 'CENTER', 0, 0)
-            end
-        end
+    if ns.LayoutManager and ns.LayoutManager.RestorePositions then
+        ns.LayoutManager:RestorePositions()
     end
 end
 
