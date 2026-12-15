@@ -630,6 +630,75 @@ local function Build()
         local note=RegisterWidget(Label(frame,'This section is reserved for the full integrated QoL implementation; no placeholder controls are active.',12,.85,.78,.65))
         note:SetPoint('TOPLEFT',248,-205)
       end
+      -- Integrated QoL additions, no new slash commands.
+      local plus=ns.EnhancedQoLPlus
+      if plus then
+        local p=plus:GetOptions()
+        local items={}
+        if subpage=='General' then
+          items={{'Combat HUD','combatHUD'},{'Combat-only HUD','combatVisibility'},
+                 {'Low-space Warning','inventoryWarning'}}
+        elseif subpage=='Dungeon' then
+          items={{'Cooldown Tracker','cooldowns'},{'Interrupt Indicator','interrupt'},
+                 {'Utility Bar','utility'}}
+        elseif subpage=='Inventory' then
+          items={{'Recent Loot History','recentLoot'},{'Equipment Set Summary','equipmentSets'},
+                 {'New Item Tracking','newItemHighlight'}}
+        elseif subpage=='Mythic+' then
+          items={{'Mythic+ Information','mythic'},{'Death Count','deathCounter'},
+                 {'Keystone Level','keystone'},{'Dungeon Objectives','objectives'},
+                 {'Party Information','partyUtility'}}
+        end
+        local x,y=248,-360
+        for _,item in ipairs(items) do
+          local title,key=item[1],item[2]
+          AddButton(title..': '..(p[key] and 'ON' or 'OFF'),x,y,300,function()
+            plus:SetOption(key,not plus:GetOptions()[key])
+            Render('Enhanced QoL',subpage)
+          end)
+          y=y-37
+          if y < -565 then x=565;y=-360 end
+        end
+        if subpage=='Dungeon' then
+          local function input(label,key,offset)
+            local title=RegisterWidget(Label(frame,label,12,.88,.78,.54))
+            title:SetPoint('TOPLEFT',575,offset)
+            local box=RegisterWidget(CreateFrame('EditBox',nil,frame,'InputBoxTemplate'))
+            box:SetSize(245,25);box:SetPoint('TOPLEFT',575,offset-23)
+            box:SetAutoFocus(false)
+            local val=plus:GetOptions()[key]
+            if type(val)=='table' then
+              local ids={};for _,id in ipairs(val) do ids[#ids+1]=tostring(id) end
+              box:SetText(table.concat(ids,','))
+            else box:SetText(tostring(val or '')) end
+            box:SetScript('OnEnterPressed',function(self)
+              if key=='interruptSpellID' then
+                local id=tonumber(self:GetText())
+                if id and id>=0 and id<100000000 then plus:SetOption(key,math.floor(id)) end
+              else plus:SetIDs(key,self:GetText()) end
+              self:ClearFocus()
+            end)
+            box:SetScript('OnEscapePressed',function(self) self:ClearFocus() end)
+          end
+          input('Interrupt spell ID (Enter to save)','interruptSpellID',-365)
+          input('Tracked spell IDs, comma separated','trackedSpells',-435)
+          input('Utility item IDs, comma separated','utilityItems',-505)
+        elseif subpage=='General' then
+          AddButton('Low Space Threshold: '..tostring(p.lowSpace),575,-360,300,function()
+            plus:SetOption('lowSpace',p.lowSpace==5 and 10 or p.lowSpace==10 and 15 or 5)
+            Render('Enhanced QoL','General')
+          end)
+        elseif subpage=='Layout' then
+          local presets={'Custom','Dungeon','Raid','Solo','Minimal'}
+          AddButton('HUD Preset: '..tostring(p.layoutPreset),248,-365,310,function()
+            local idx=1;for i,name in ipairs(presets) do if name==p.layoutPreset then idx=i end end
+            plus:SetOption('layoutPreset',presets[idx%#presets+1])
+            Render('Enhanced QoL','Layout')
+          end)
+          local note=RegisterWidget(Label(frame,'Presets currently affect the Enhanced QoL HUD only; other Armory frame positions are unchanged.',11,.86,.77,.59))
+          note:SetPoint('TOPLEFT',248,-417);note:SetWidth(590)
+        end
+      end
     elseif category == 'General' and subpage == 'Layout' then
       frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
       info:SetText('Edit Mode previews movable outlines. Apply saves positions; Cancel restores them.')

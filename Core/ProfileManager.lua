@@ -255,6 +255,7 @@ local function CaptureConfiguration()
         scales = DeepCopy(db.scales or {}),
         modules = DeepCopy(db.modules or {}),
         statBars = DeepCopy(db.statBars or {}),
+        enhancedQoLPlus = DeepCopy(db.enhancedQoLPlus or {}),
         minimapModule = DeepCopy(db.minimapModule or {}),
         layouts = DeepCopy(db.layouts or {}),
         layoutGrid = DeepCopy(db.layoutGrid or {}),
@@ -365,6 +366,7 @@ function manager:ApplyProfile(name)
         CopyInto(db.scales, cfg.scales)
         CopyInto(db.modules, cfg.modules)
         CopyInto(db.statBars, cfg.statBars)
+        if type(cfg.enhancedQoLPlus)=='table' then db.enhancedQoLPlus=DeepCopy(cfg.enhancedQoLPlus) end
         CopyInto(db.minimapModule, cfg.minimapModule)
         CopyInto(db.layouts, cfg.layouts)
         CopyInto(db.layoutGrid, cfg.layoutGrid)
