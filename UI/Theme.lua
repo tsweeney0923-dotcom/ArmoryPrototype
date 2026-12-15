@@ -26,7 +26,7 @@ function ns.ApplyTheme()
     -- Update existing Settings artwork only when the applied theme changes.
     if ns.settingsWindow and ns.settingsWindow.themeBackground and ns.ThemeManager then
       local path = ns.ThemeManager:GetTexture('Settings')
-      if path then ns.settingsWindow.themeBackground:SetTexture(path) end
+      ns.settingsWindow.themeBackground:SetTexture(path)
     end
   -- Apply accent color to Settings Window
   if ns.settingsWindow then

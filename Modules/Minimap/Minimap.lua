@@ -88,10 +88,13 @@ local function ApplyAppearance()
         if s.followTheme ~= false and ns.ThemeManager then
             themeID = ns.ThemeManager:GetActiveThemeID()
         end
-        local path = 'Interface\\AddOns\\ArmoryPrototype\\Textures\\Themes\\Minimap\\'
-            .. s.shape .. '\\' .. themeID .. '.png'
-        border:SetTexture(path)
-        border:Show()
+        local path = ns.ThemeManager and ns.ThemeManager:GetTextureFor('Minimap', themeID)
+        if path then
+            border:SetTexture(path)
+            border:Show()
+        else
+            border:Hide()
+        end
     end
     if ns.UpdateMinimapButtonPosition then ns.UpdateMinimapButtonPosition() end
 end
