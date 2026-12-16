@@ -1138,7 +1138,7 @@ function BW:Build()
 
     search = CreateFrame('EditBox', nil, frame, 'InputBoxTemplate')
     search:SetSize(180, 24)
-    search:SetPoint('TOPRIGHT', frame, 'TOPRIGHT', -18, -82)
+    search:SetPoint('TOPLEFT', frame, 'TOPLEFT', 18, -82)
     search:SetAutoFocus(false)
     search:SetTextInsets(5, 18, 0, 0)
     local clear = CreateFrame('Button', nil, search)
