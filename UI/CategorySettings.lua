@@ -107,6 +107,8 @@ function ns.BuildCategorySettings(ctx)
   selected='Equipment';ns.ArmoryCategorySelected=selected
  end
  local custom=cats:IsCustom(selected)
+ local builtinCollision=custom and cats.IsBuiltin and cats:IsBuiltin(selected)
+ local categoryKind=builtinCollision and 'Built-in + custom rule' or (custom and 'Custom' or 'Built-in')
 
  local function rerender(message)
   ns.ArmoryCategoryMessage=message
@@ -121,6 +123,7 @@ function ns.BuildCategorySettings(ctx)
  local status=ns.ArmoryCategoryMessage
  ns.ArmoryCategoryMessage=nil
  info:SetText(status or ('One category configuration for the profile "'..profileName..'" is shared by Inventory, Character Bank, Warband Bank and Account Inventory.'
+  ..'\nAutomatic rules use Retail item class information. Crafting materials and recipes are grouped by their classified subtype; unknown metadata falls back to Miscellaneous or Other Professions. Manual assignments and custom rules keep precedence.'
   ..(editable and '' or ' Read-only: '..tostring(lockMessage))))
 
  local function button(text,x,y,width,callback,needsEdit)
@@ -150,7 +153,11 @@ function ns.BuildCategorySettings(ctx)
    end})
  end,true)
  button('Rename',654,-190,120,function()
-  dialog():Open({title='Rename Category',message='Renames the custom category everywhere it is referenced.',kind='line',max=24,text=selected,
+  dialog():Open({title='Rename Category',
+   message=builtinCollision
+    and 'Renames the custom rule/category only; the built-in category, manual assignments and display settings keep "'..selected..'".'
+    or 'Renames the custom category everywhere it is referenced.',
+   kind='line',max=24,text=selected,
    onOK=function(text)
     local ok,message=cats:RenameCategory(selected,text)
     if not ok then return false,message end
@@ -160,7 +167,9 @@ function ns.BuildCategorySettings(ctx)
  end,true):SetDisabledState(not editable or not custom)
  button('Delete',782,-190,120,function()
   dialog():Open({title='Delete "'..selected..'"?',kind='confirm',okLabel='Delete',
-   message='Deletes this custom category and its manual assignments. Items are not touched; they fall back to built-in categories.',
+   message=builtinCollision
+     and 'Removes the colliding custom rule. The built-in category, manual assignments and display settings remain.'
+    or 'Deletes this custom category and its manual assignments. Items are not touched; they fall back to built-in categories.',
    onOK=function()
     local ok,message=cats:DeleteCategory(selected)
     if not ok then return false,message end
@@ -181,7 +190,7 @@ function ns.BuildCategorySettings(ctx)
  local assigned=#cats:GetAssignments(selected)
  local summary=Register(Label(ctx.frame,'',12,.9,.88,.78))
  summary:SetPoint('TOPLEFT',250,-264);summary:SetWidth(660);summary:SetJustifyH('LEFT');summary:SetWordWrap(true)
- summary:SetText(selected..'  |  '..(custom and 'Custom' or 'Built-in')..'  |  Priority '..cats:GetPriority(selected)
+ summary:SetText(selected..'  |  '..categoryKind..'  |  Priority '..cats:GetPriority(selected)
   ..'  |  Manual items '..assigned..'  |  Current inventory: '..count..' item(s)'
   ..(#samples>0 and ('  e.g. '..table.concat(samples,', ')) or '')
   ..(custom and ('\nRule: '..(cats:GetRule(selected)~='' and cats:GetRule(selected) or '(none)')) or ''))
