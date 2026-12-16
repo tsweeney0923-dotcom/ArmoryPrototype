@@ -13,12 +13,12 @@ M.modules={
  -- Only missing saved values receive defaults (see Initialize); explicit choices are kept.
  CastBars={name='Cast Bars',description='Custom player, target and focus cast bars.',implemented=true,defaultEnabled=true},
 
- UnitFrames={name='Unit Frames',description='Player, target, party and raid frames.',implemented=false,defaultEnabled=true},
+ UnitFrames={name='Unit Frames',description='Player, target, party and raid frames.',implemented=false,defaultEnabled=false},
  Bags={name='Bags / Inventory',description='Unified inventory, bank, and sorting.',implemented=true,defaultEnabled=true},
- QuestTracker={name='Quest Tracker',description='Quest objective tracking.',implemented=false,defaultEnabled=true},
- WorldMap={name='World Map',description='World map enhancements.',implemented=false,defaultEnabled=true},
- Tooltips={name='Tooltips',description='Enhanced tooltips.',implemented=false,defaultEnabled=true},
- GearEvaluation={name='Gear Evaluation',description='Equipment comparisons and stat weights.',implemented=false,defaultEnabled=true}
+ QuestTracker={name='Quest Tracker',description='Quest objective tracking.',implemented=false,defaultEnabled=false},
+ WorldMap={name='World Map',description='World map enhancements.',implemented=false,defaultEnabled=false},
+ Tooltips={name='Tooltips',description='Enhanced tooltips.',implemented=false,defaultEnabled=false},
+ GearEvaluation={name='Gear Evaluation',description='Equipment comparisons and stat weights.',implemented=false,defaultEnabled=false}
 }
 function M:Initialize()
  ArmoryPrototypeDB=ArmoryPrototypeDB or {}
@@ -101,7 +101,9 @@ function M:ApplyPending()
 end
 function M:ResetDefaults()
  local saved=self:Initialize().modules
- for id,m in pairs(self.modules) do saved[id]=m.defaultEnabled end
+ for id,m in pairs(self.modules) do
+  saved[id]=m.implemented and m.defaultEnabled==true or false
+ end
  self.pending=nil
 end
 function M:GetSuppressReloadPrompt()

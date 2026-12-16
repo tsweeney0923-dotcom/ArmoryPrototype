@@ -359,7 +359,10 @@ end
 function C:RenameProfileLayout(oldName,newName)
  local store=ArmoryPrototypeDB and ArmoryPrototypeDB.inventoryUI
  if type(store)=='table' then
-  for _,field in ipairs({'profilePositions','profileCategories','profileGroups'}) do
+  for _,field in ipairs({
+   'profilePositions','profileLayouts','profileCategories','profileGroups',
+   'characterBankLayouts','warbandBankLayouts'
+  }) do
    local map=store[field]
    if type(map)=='table' and type(map[oldName])=='table' and map[newName]==nil then
     map[newName]=map[oldName]

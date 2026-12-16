@@ -114,34 +114,39 @@ local function OpenCustomColorPicker(onChanged)
 end
 
 -- Confirmed reset changes the live configuration, not stored profile definitions.
--- Layout positions take effect on the next user-initiated reload.
+-- Module ownership changes may still require a user-initiated reload.
 StaticPopupDialogs['ARMORY_RESET_ALL_CONFIRM'] = {
-  text = 'Reset Armory settings to defaults? This enables all implemented modules, restores the Modern Armory theme and clears custom positions. Saved profiles and cached inventory remain intact. You will need to reload the UI manually to finish restoring positions.',
+  text = 'Reset Armory settings to defaults? This enables all implemented modules, restores the Modern Armory theme and Blizzard-default positions. Saved profiles and cached inventory remain intact. You may need to reload the UI manually for module ownership changes.',
   button1 = 'Reset Everything', button2 = 'Cancel',
   OnAccept = function()
     if InCombatLockdown and InCombatLockdown() then return end
     ArmoryPrototypeDB = ArmoryPrototypeDB or {}
     local db = ArmoryPrototypeDB
-    if ns.ModuleManager then ns.ModuleManager:ResetDefaults() end
-    if ns.ScaleManager then ns.ScaleManager:ResetAllToDefaults() end
-    db.layouts = {}
+    if ns.ProfileManager and ns.ProfileManager.ApplyProfile then
+      local ok, message = ns.ProfileManager:ApplyProfile('Default')
+      if not ok then
+        print('Armory: could not restore defaults: ' .. tostring(message))
+        return
+      end
+      if ns.BankWindow and ns.BankWindow.ApplyLayoutSettings then
+        ns.BankWindow:ApplyLayoutSettings()
+      end
+    else
+      if ns.ModuleManager then ns.ModuleManager:ResetDefaults() end
+      if ns.ScaleManager then ns.ScaleManager:ResetAllToDefaults() end
+      db.layouts = {}
+    end
     db.windowPos = nil
+    db.bankWindowPos = nil
     db.layoutGrid = nil
     db.settings = db.settings or {}
     db.settings.theme = 'Modern Armory'
     db.settings.accentMode = 'class'
     db.settings.customColor = {0.85,0.67,0.32}
     db.settings.settingsX,db.settings.settingsY = 0,0
-    db.settings.qolDurabilityWarning = true
-    db.settings.qolInventoryCapacity = true
-    db.settings.qolWarningThreshold = 30
-    if ns.EnhancedQoL then
-      ns.EnhancedQoL:SetSellGrey(false)
-      ns.EnhancedQoL:SetRepairMode('off')
-    end
     if ns.ThemeManager then ns.ThemeManager:DiscardPreview();ns.ThemeManager:Refresh() end
     if ns.UpdateMinimapButtonVisibility then ns.UpdateMinimapButtonVisibility() end
-    print('Armory: defaults saved. Reload the UI manually when out of combat to restore initial positions and module ownership.')
+    print('Armory: defaults saved. Reload the UI manually when out of combat to finish module ownership changes.')
   end,
   timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
 }
@@ -1668,6 +1673,9 @@ elseif category == 'Whispers' then
             info:SetText(message or 'Could not apply profile.')
             return
           end
+          if ns.BankWindow and ns.BankWindow.ApplyLayoutSettings then
+            ns.BankWindow:ApplyLayoutSettings()
+          end
           Render('General', 'Profiles')
           info:SetText('Applied profile: ' .. frame.profileSelection)
         end)
@@ -1728,6 +1736,8 @@ elseif category == 'Whispers' then
             local ok, message
             if action == 'Rename' then
               ok, message = pm:RenameProfile(old, new)
+            elseif action == 'Duplicate' then
+              ok, message = pm:DuplicateProfile(old, new)
             else
               ok, message = pm:CreateProfile(new, old)
             end
@@ -1782,11 +1792,11 @@ info:SetText(ok and ('Saved shared profile: ' .. name)
 or (message or 'Unable to save shared profile.'))
 end)
 edit:SetPoint('BOTTOMLEFT', 18, 20)
-local copy = StyledButton(dialog, 'Create Copy', 143, 30, false, function()
+local copy = StyledButton(dialog, 'Create Duplicate', 143, 30, false, function()
 local name = dialog.profileName
 dialog:Hide()
 frame.profileCreateAssign = nil
-frame:ShowProfileNamePrompt('Copy', name)
+frame:ShowProfileNamePrompt('Duplicate', name)
 end)
 copy:SetPoint('LEFT', edit, 'RIGHT', 8, 0)
 local cancel = StyledButton(dialog, 'Cancel', 143, 30, false,
@@ -1805,9 +1815,9 @@ AddButton('New Profile' , 248, -310, 145, function()
 frame.profileCreateAssign = nil
 frame:ShowProfileNamePrompt('Create', 'Default')
 end)
-AddButton('Copy Selected', 402, -310, 145, function()
+AddButton('Duplicate Profile', 402, -310, 145, function()
 frame.profileCreateAssign = nil
-frame:ShowProfileNamePrompt('Copy', selected)
+frame:ShowProfileNamePrompt('Duplicate', selected)
 end)
 local rename = AddButton('Rename', 556, -310, 130, function()
 frame:ShowProfileNamePrompt('Rename', selected)

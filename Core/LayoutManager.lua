@@ -3,6 +3,7 @@ local _,ns=...
 ns.LayoutManager=ns.LayoutManager or {}
 local M=ns.LayoutManager
 M.frames=M.frames or {}
+M.defaultPositions=M.defaultPositions or {}
 local function db()
  ArmoryPrototypeDB=ArmoryPrototypeDB or {}
  ArmoryPrototypeDB.layouts=ArmoryPrototypeDB.layouts or {}
@@ -18,15 +19,39 @@ local function anchor(f)
  if not cx or not ux then return nil end
  return {'CENTER','UIParent','CENTER',cx-ux,cy-uy}
 end
-function M:Register(id,frame)
+function M:Register(id,frame,defaultPosition)
  if type(id)~='string' or not frame then return false end
  self.frames[id]=frame
+ if not self.defaultPositions[id] then
+  local initial=defaultPosition or anchor(frame)
+  if initial then self.defaultPositions[id]=copy(initial) end
+ end
  local saved=db()[id]
  if saved and not combat() then
   frame:ClearAllPoints()
   frame:SetPoint('CENTER',UIParent,'CENTER',saved[4],saved[5])
  end
  if ns.LayoutEditor and ns.LayoutEditor.active then ns.LayoutEditor:Refresh() end
+ return true
+end
+function M:ApplySavedPositions(saved)
+ if combat() then return false end
+ saved=type(saved)=='table' and saved or {}
+ for id,frame in pairs(self.frames) do
+  if frame then
+   local position=saved[id]
+   if type(position)=='table' and type(position[4])=='number' and type(position[5])=='number' then
+    frame:ClearAllPoints()
+    frame:SetPoint('CENTER',UIParent,'CENTER',position[4],position[5])
+   else
+    local initial=self.defaultPositions[id]
+    if initial then
+     frame:ClearAllPoints()
+     frame:SetPoint('CENTER',UIParent,'CENTER',initial[4],initial[5])
+    end
+   end
+  end
+ end
  return true
 end
 function M:Begin()

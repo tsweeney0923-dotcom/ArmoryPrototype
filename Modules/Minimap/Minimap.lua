@@ -49,6 +49,7 @@ local function CaptureBlizzardState()
 end
 
 local originalAnchor
+local originalLayoutPosition
 local handle
 local initialized = false
 local deferred = false
@@ -186,6 +187,11 @@ function module:Initialize()
     Settings()
     CaptureBlizzardState()
     originalAnchor = {Minimap:GetPoint(1)}
+    local x, y = Minimap:GetCenter()
+    local ux, uy = UIParent:GetCenter()
+    if x and y and ux and uy then
+        originalLayoutPosition = {'CENTER', 'UIParent', 'CENTER', x - ux, y - uy}
+    end
 
     handle = CreateFrame('Button', nil, Minimap)
     handle:SetSize(72, 20)
@@ -216,7 +222,9 @@ function module:Initialize()
     border:SetPoint('CENTER', Minimap, 'CENTER', 0, 0)
     border:SetSize(Minimap:GetWidth() * 1.12, Minimap:GetHeight() * 1.12)
       ApplyPosition()
-      if ns.LayoutManager then ns.LayoutManager:Register('Minimap',Minimap) end
+      if ns.LayoutManager then
+          ns.LayoutManager:Register('Minimap',Minimap,originalLayoutPosition)
+      end
       ApplyAppearance()
 
     if ns.ScaleManager then ns.ScaleManager:RegisterFrame('Minimap', Minimap) end
