@@ -38,6 +38,7 @@ ArmoryPrototypeDB = {
                         customColor = {0.2, 0.3, 0.4},
                         qolInventoryCapacity = true,
                         settingsX = 500,
+                        enhancedQoLPlus = {legacyNested = 'preserve'},
                     },
                     modules = {CharacterSheet = false, Bags = true},
                     scales = {global = 1.2, modules = {CharacterSheet = 1.1}},
@@ -82,7 +83,8 @@ ArmoryPrototypeDB = {
 UIParent = {
     GetCenter = function() return 0, 0 end,
 }
-InCombatLockdown = function() return false end
+local combatLocked = false
+InCombatLockdown = function() return combatLocked end
 UnitGUID = function() return 'CharacterA' end
 UnitName = function() return 'CharacterA' end
 GetRealmName = function() return 'TestRealm' end
@@ -105,12 +107,56 @@ loadAddonFile('Core/ModuleDefaultsPatch.lua')
 loadAddonFile('Core/ScaleManager.lua')
 loadAddonFile('Core/LayoutManager.lua')
 
-local frame = {point = {'CENTER', 'UIParent', 'CENTER', 40, 25}}
-function frame:GetPoint() return unpack(self.point) end
-function frame:GetCenter() return self.point[4], self.point[5] end
-function frame:ClearAllPoints() self.point = nil end
-function frame:SetPoint(...) self.point = {...} end
+local frame = {points = {{'CENTER', 'UIParent', 'CENTER', 40, 25}}}
+function frame:GetNumPoints() return #self.points end
+function frame:GetPoint(index) return unpack(self.points[index]) end
+function frame:GetCenter() return self.points[1][4], self.points[1][5] end
+function frame:ClearAllPoints() self.points = {}; self.point = nil end
+function frame:SetPoint(...)
+    local point = {...}
+    self.points[#self.points + 1] = point
+    self.point = point
+end
 namespace.LayoutManager:Register('TestFrame', frame)
+
+local relativeFrame = {}
+local delayedFrame = {points = {}}
+function delayedFrame:GetNumPoints() return #self.points end
+function delayedFrame:GetPoint(index) return unpack(self.points[index]) end
+function delayedFrame:GetCenter()
+    local point = self.points[1]
+    return point and point[4], point and point[5]
+end
+function delayedFrame:ClearAllPoints() self.points = {}; self.point = nil end
+function delayedFrame:SetPoint(...)
+    local point = {...}
+    self.points[#self.points + 1] = point
+    self.point = point
+end
+namespace.LayoutManager:Register('DelayedFrame', delayedFrame)
+namespace.LayoutManager:ApplySavedPositions({
+    DelayedFrame = {'CENTER', 'UIParent', 'CENTER', 55, 65},
+})
+delayedFrame:SetPoint('TOPRIGHT', relativeFrame, 'BOTTOMLEFT', 12, -9)
+delayedFrame:SetPoint('BOTTOMLEFT', UIParent, 'BOTTOMLEFT', 32, 40)
+namespace.LayoutManager:CapturePendingDefaults()
+assert(delayedFrame.point[1] == 'CENTER')
+assert(delayedFrame.point[4] == 55 and delayedFrame.point[5] == 65)
+namespace.LayoutManager:ApplySavedPositions({})
+assert(#delayedFrame.points == 2)
+assert(delayedFrame.points[1][1] == 'TOPRIGHT')
+assert(delayedFrame.points[1][2] == relativeFrame)
+assert(delayedFrame.points[1][3] == 'BOTTOMLEFT')
+assert(delayedFrame.points[1][4] == 12 and delayedFrame.points[1][5] == -9)
+assert(delayedFrame.points[2][1] == 'BOTTOMLEFT')
+assert(delayedFrame.points[2][2] == UIParent)
+local frameAnchorBeforeCombat = frame.points[1]
+combatLocked = true
+assert(namespace.LayoutManager:ApplySavedPositions({
+    TestFrame = {'CENTER', 'UIParent', 'CENTER', -20, -30},
+}) == false)
+assert(frame.points[1] == frameAnchorBeforeCombat)
+combatLocked = false
 
 namespace.ThemeManager = {
     DiscardPreview = function() end,
@@ -144,6 +190,7 @@ local copy = manager:GetProfileSettings('Source Copy')
 assert(copy.settings.theme == source.settings.theme)
 assert(copy.settings.qolInventoryCapacity == nil)
 assert(copy.settings.settingsX == nil)
+assert(copy.settings.enhancedQoLPlus == nil)
 assert(copy.enhancedQoLPlus == nil)
 assert(copy.inventoryCache == nil)
 assert(copy.whispers.history == nil)
@@ -164,10 +211,16 @@ assert(source.layouts.TestFrame[4] == 90)
 assert(ArmoryPrototypeDB.profileSystem.profiles.Source.settings.layouts.TestFrame[4] == 90)
 assert(ArmoryPrototypeDB.inventoryUI.profileCategories.Source.custom[1].rule == 'name:ore')
 
+assert(manager:SaveCurrentToProfile('Source', true))
+local savedSource = manager:GetProfileSettings('Source')
+assert(savedSource.enhancedQoLPlus.combatHUD == false)
+assert(savedSource.settings.enhancedQoLPlus.legacyNested == 'preserve')
+assert(ArmoryPrototypeDB.enhancedQoLPlus == qolPreferences)
+
 local defaultCopyOK = manager:DuplicateProfile('Default', 'Default Copy')
 assert(defaultCopyOK)
 local defaultCopy = manager:GetProfileSettings('Default Copy')
-assert(defaultCopy.settings.theme == 'Modern Armory')
+assert(defaultCopy.settings.theme == 'modernarmory')
 assert(defaultCopy.modules.CharacterSheet == true)
 assert(defaultCopy.modules.Bags == true)
 assert(defaultCopy.modules.UnitFrames == nil)

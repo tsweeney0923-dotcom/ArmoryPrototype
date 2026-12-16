@@ -108,7 +108,7 @@ local function DefaultConfiguration()
     end
     return {
         settings = {
-            theme = 'Modern Armory',
+            theme = 'modernarmory',
             accentMode = 'class',
             customColor = {0.85, 0.67, 0.32},
             factionEmblem = true,
@@ -234,7 +234,18 @@ function manager:UpdateProfileSettings(name, settings)
     local profile = self:Initialize().profiles[name]
     if not profile then return false, 'Profile not found.' end
     if profile.protected then return false, 'Protected profile.' end
-    profile.settings = DeepCopy(settings)
+    local updated = DeepCopy(settings)
+    local existing = type(profile.settings) == 'table' and profile.settings or {}
+    if existing.enhancedQoLPlus ~= nil then
+        updated.enhancedQoLPlus = DeepCopy(existing.enhancedQoLPlus)
+    end
+    if type(existing.settings) == 'table'
+        and existing.settings.enhancedQoLPlus ~= nil then
+        updated.settings = type(updated.settings) == 'table' and updated.settings or {}
+        updated.settings.enhancedQoLPlus =
+            DeepCopy(existing.settings.enhancedQoLPlus)
+    end
+    profile.settings = updated
     return true
 end
 
@@ -443,17 +454,6 @@ local function ApplySavedLayouts()
     if ns.LayoutManager.ApplySavedPositions then
         ns.LayoutManager:ApplySavedPositions(saved)
         return
-    end
-    for id, f in pairs(ns.LayoutManager.frames) do
-        if f then
-            local pos = saved[id]
-            f:ClearAllPoints()
-            if type(pos) == 'table' and type(pos[4]) == 'number' and type(pos[5]) == 'number' then
-                f:SetPoint('CENTER', UIParent, 'CENTER', pos[4], pos[5])
-            else
-                f:SetPoint('CENTER', UIParent, 'CENTER', 0, 0)
-            end
-        end
     end
 end
 

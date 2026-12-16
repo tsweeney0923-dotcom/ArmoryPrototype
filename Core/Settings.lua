@@ -1,7 +1,7 @@
 -- Persistent settings foundation. Existing saved fields are never replaced.
 local addonName, ns = ...
 local defaults = {
-  theme = 'Modern Armory', accentMode = 'class', customColor = {0.85, 0.67, 0.32},
+  theme = 'modernarmory', accentMode = 'class', customColor = {0.85, 0.67, 0.32},
   factionEmblem = true, showMinimap = true, showGameMenu = true,
   settingsPage = 'Appearance', settingsX = 0, settingsY = 0,
   developerMode = false, autoGCEnabled = false,
