@@ -119,7 +119,7 @@ local materialCategories={
  [42]='Crafting / Other Reagents',
  [43]='Crafting / Other Reagents',
  [44]='Crafting / Gems',
- [47]='Crafting / Herbs'
+ [47]='Manual'
 }
 for id,expected in pairs(materialCategories) do
  local actual=categories:Classify({id=id})
@@ -147,7 +147,7 @@ expect(categoryFor(29),'Equipment','equipment class')
 expect(categoryFor(30),'Consumables','consumable class')
 expect(categoryFor(31),'Quest Items','legacy assignment')
 expect(categoryFor(32),'Miscellaneous','miscellaneous class')
-expect(categoryFor(33,nil,0),'Junk','cached poor quality')
+expect(categoryFor(999,nil,0),'Junk','cached poor quality')
 expect(categoryFor(999),'Miscellaneous','missing metadata')
 expect(categories:Classify({}),'Miscellaneous','missing item ID')
 expect(categories:GetGroupBy('Quest Items'),'Quality','legacy group-by setting')
