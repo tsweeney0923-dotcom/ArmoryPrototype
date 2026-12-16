@@ -4,7 +4,7 @@ local _, ns = ...
 local manager = ns.ModuleManager
 if manager and manager.modules then
     for _, module in pairs(manager.modules) do
-        module.defaultEnabled = true
+        module.defaultEnabled = module.implemented == true
     end
 end
 -- Existing saved module choices are deliberately respected.
