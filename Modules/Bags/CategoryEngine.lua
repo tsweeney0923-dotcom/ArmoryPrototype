@@ -405,6 +405,7 @@ function C:RenameCategory(old,new)
  if clean==old then return true end
  return mutate(function(store,profile,cfg)
   for _,def in ipairs(store.custom) do if def.name==old then def.name=clean end end
+  -- A colliding built-in keeps its own assignments and presentation state.
   if not isBuiltin(old) then
    for id,category in pairs(store.assignments) do if category==old then store.assignments[id]=clean end end
    for index,name in ipairs(store.order) do if name==old then store.order[index]=clean end end
@@ -422,6 +423,7 @@ function C:DeleteCategory(name)
  if not self:IsCustom(name) then return false,'Built-in categories cannot be deleted; hide them instead.' end
  return mutate(function(store,profile,cfg)
   for index=#store.custom,1,-1 do if store.custom[index].name==name then table.remove(store.custom,index) end end
+  -- Do not drop shared state while the built-in category still exists.
   if not isBuiltin(name) then dropReferences(store,profile,cfg,name) end
  end)
 end
