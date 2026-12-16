@@ -474,8 +474,15 @@ function C:RenameProfileLayout(oldName,newName)
  layouts[newName]=source
  layouts[oldName]=nil
 end
+local function savedGroupBy(groups,category)
+ local value=groups[category]
+ if value~=nil then return value end
+ for alias,target in pairs(C.legacyAliases or {}) do
+  if target==category and groups[alias]~=nil then return groups[alias] end
+ end
+end
 function C:GetGroupBy(category)
- return pending[category] or config().groupBy[category] or 'None'
+ return pending[category] or savedGroupBy(config().groupBy,category) or 'None'
 end
 function C:SetPreviewGroupBy(category,value)
  if not OPTIONS[value] then return false end
