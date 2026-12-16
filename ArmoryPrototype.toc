@@ -29,6 +29,7 @@ Modules\Bags\InventoryWindow.lua
 Modules\Bags\BankWindow.lua
 Modules\Bags\CrossStorageSearch.lua
 UI\LayoutEditor.lua
+Core\BlizzardLayoutIntegration.lua
 UI\CategorySettings.lua
 UI\SettingsPanel.lua
 
