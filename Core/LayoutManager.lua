@@ -22,7 +22,7 @@ function M:Register(id,frame)
  if type(id)~='string' or not frame then return false end
  self.frames[id]=frame
  local saved=db()[id]
- if saved and not combat() and not (frame.IsProtected and frame:IsProtected()) then
+ if saved and not combat() then
   frame:ClearAllPoints()
   frame:SetPoint('CENTER',UIParent,'CENTER',saved[4],saved[5])
  end
@@ -57,7 +57,7 @@ function M:Cancel()
  if not self.original or combat() then return false end
  for id,p in pairs(self.original) do
   local f=self.frames[id]
-  if f and p and not (f.IsProtected and f:IsProtected()) then f:ClearAllPoints();f:SetPoint('CENTER',UIParent,'CENTER',p[4],p[5]) end
+  if f and p then f:ClearAllPoints();f:SetPoint('CENTER',UIParent,'CENTER',p[4],p[5]) end
  end
  self.original=nil;self.pending=nil
  return true

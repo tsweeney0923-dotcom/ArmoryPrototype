@@ -1,4 +1,4 @@
--- Modern Armory theme foundation. Artwork assets will be added separately.
+-- Core dark theme foundation; optional city artwork is supplied by the Art Pack.
 local addonName, ns = ...
 ns.Theme = { background={0.055,0.065,0.075,0.97}, text={0.93,0.91,0.85} }
 local gold = {0.86,0.67,0.32}

@@ -5,7 +5,8 @@ ns.InventoryWindow=ns.InventoryWindow or {}
 local W=ns.InventoryWindow
 local win,scroll,content,search,characterButton,modeButton,cleanupButton,gearButton,subtitle,currencyText,titleText
 local liveSlots,cachedSlots,headers={},{},{}
-local selectedTriageItem
+local selectedTriageItem, selectedTriageButton
+local vendorInfoPending = {}
 local triageManagerButton
 local liveBagParents={}
 local browser, browserRows=nil,{}
@@ -77,6 +78,76 @@ local function lowerItemName(item)
  local name=item and item.name
  if issecretvalue and issecretvalue(name) then return '' end
  return type(name)=='string' and string.lower(name) or ''
+end
+local function getVendorPrice(item)
+ if not item then return nil end
+ local itemID=item.id
+ local itemInfo=item.link or itemID
+ if itemInfo==nil or (issecretvalue and issecretvalue(itemInfo)) then return nil end
+ local getItemInfo=C_Item and C_Item.GetItemInfo or GetItemInfo
+ if type(getItemInfo)~='function' then return nil end
+ local ok,price=pcall(function()
+  return select(11,getItemInfo(itemInfo))
+ end)
+ if ok and type(price)=='number' and not (issecretvalue and issecretvalue(price)) then
+  if type(itemID)=='number' and not (issecretvalue and issecretvalue(itemID)) then
+   vendorInfoPending[itemID]=nil
+  end
+  return price
+ end
+ local itemAPI=C_Item
+ if type(itemID)=='number' and not (issecretvalue and issecretvalue(itemID))
+  and itemID>0 and itemAPI and type(itemAPI.RequestLoadItemDataByID)=='function'
+  and not vendorInfoPending[itemID] then
+  vendorInfoPending[itemID]=true
+  if not pcall(itemAPI.RequestLoadItemDataByID,itemID) then
+   vendorInfoPending[itemID]='failed'
+  end
+ end
+ return nil
+end
+local function addTriageTooltipDetails(button)
+ local item=button.item
+ if not item or not ns.Triage then return end
+ local recommendation=ns.Triage:Classify(item)
+ local protected=ns.Triage:IsProtected(item)
+ local manual=ns.Triage:GetManual(item)
+ GameTooltip:AddLine(' ')
+ GameTooltip:AddLine('Armory Triage: '..recommendation,1,.67,.32)
+ GameTooltip:AddLine('Binding: '..(item.bindStatus or 'Unknown'),.75,.75,.75)
+ local price=getVendorPrice(item)
+ local count=type(item.count)=='number' and not (issecretvalue and issecretvalue(item.count))
+  and item.count or 1
+ local value=price and price*count
+ local valueText=value==nil and 'Unknown'
+  or (type(GetMoneyString)=='function' and GetMoneyString(value) or tostring(value))
+ GameTooltip:AddLine('Vendor value: '..valueText,.75,.75,.75)
+ GameTooltip:AddLine('Auction eligibility: Unknown',.75,.75,.75)
+ if ns.Triage.IsPossibleDisenchant then
+  GameTooltip:AddLine('Disenchant: '..(ns.Triage:IsPossibleDisenchant(item) and 'Possible' or 'Unknown'),.75,.75,.75)
+ end
+ GameTooltip:AddLine('Protection: '..(protected and 'Protected' or 'Not protected'),.75,.75,.75)
+ GameTooltip:AddLine('Manual: '..(manual or 'Automatic'),.75,.75,.75)
+ if item.offline then
+  GameTooltip:AddLine('Cached item - may be outdated',1,.7,.3)
+ end
+end
+local function refreshTriageTooltip(itemID)
+ local button=selectedTriageButton
+ if not button or not button:IsShown() or not button:IsMouseOver()
+  or not button.item or button.item.id~=itemID
+  or not GameTooltip or not GameTooltip:IsShown() then
+  return
+ end
+ GameTooltip:Hide()
+ GameTooltip:SetOwner(button,'ANCHOR_RIGHT')
+ if button.item.link and GameTooltip.SetHyperlink then
+  GameTooltip:SetHyperlink(button.item.link)
+ else
+  GameTooltip:SetText(button.item.name or 'Item')
+ end
+ addTriageTooltipDetails(button)
+ GameTooltip:Show()
 end
 local function resetNewItemVisuals(button)
  if button.NewItemTexture then button.NewItemTexture:Hide() end
@@ -313,29 +384,8 @@ function W:Refresh(reflowOnly)
      b:HookScript('OnEnter',function(self)
       if not self.item or not ns.Triage then return end
       selectedTriageItem=self.item
-      local recommendation=ns.Triage:Classify(self.item)
-      local protected=ns.Triage:IsProtected(self.item)
-      local manual=ns.Triage:GetManual(self.item)
-      GameTooltip:AddLine(' ')
-      GameTooltip:AddLine('Armory Triage: '..recommendation,1,.67,.32)
-      GameTooltip:AddLine('Binding: '..(self.item.bindStatus or 'Unknown'),.75,.75,.75)
-      local vendorValue
-      if self.item.link and C_Item and type(C_Item.GetItemInfo)=='function' then
-       local ok,_,_,_,_,_,_,_,_,_,sellPrice=pcall(C_Item.GetItemInfo,self.item.link)
-       if ok and type(sellPrice)=='number' then vendorValue=sellPrice end
-      end
-      local count=type(self.item.count)=='number' and self.item.count or 1
-      GameTooltip:AddLine('Vendor value: '..(vendorValue and tostring(vendorValue*count) or 'Unknown'),.75,.75,.75)
-      GameTooltip:AddLine('Auction eligibility: Unknown',.75,.75,.75)
-      if ns.Triage.IsPossibleDisenchant then
-       GameTooltip:AddLine('Disenchant: '..(ns.Triage:IsPossibleDisenchant(self.item) and 'Possible' or 'Unknown'),.75,.75,.75)
-      end
-      GameTooltip:AddLine('Protection: '..(protected and 'Protected' or 'Not protected'),.75,.75,.75)
-      GameTooltip:AddLine('Manual: '..(manual or 'Automatic'),.75,.75,.75)
-      if self.item.offline or accountBankMode then
-       GameTooltip:AddLine('Cached item - may be outdated',1,.7,.3)
-      end
-      GameTooltip:Show()
+      selectedTriageButton=self
+      addTriageTooltipDetails(self)
      end)
     end
     b:Show()
@@ -1057,8 +1107,16 @@ function W:Toggle()
 end
 SLASH_ARMORYINVENTORY1='/armoryinventory'
 SlashCmdList.ARMORYINVENTORY=function()W:Toggle()end
-local events=CreateFrame('Frame');events:RegisterEvent('BAG_UPDATE_DELAYED');events:RegisterEvent('PLAYER_EQUIPMENT_CHANGED');events:RegisterEvent('PLAYER_REGEN_ENABLED')
-events:SetScript('OnEvent',function(_,event)
+local events=CreateFrame('Frame');events:RegisterEvent('BAG_UPDATE_DELAYED');events:RegisterEvent('PLAYER_EQUIPMENT_CHANGED');events:RegisterEvent('PLAYER_REGEN_ENABLED');events:RegisterEvent('GET_ITEM_INFO_RECEIVED')
+events:SetScript('OnEvent',function(_,event,itemID,success)
+ if event=='GET_ITEM_INFO_RECEIVED' then
+  if type(itemID)=='number' and vendorInfoPending[itemID] then
+   vendorInfoPending[itemID]=success==true and 'loaded' or 'failed'
+   if win and win:IsShown() then W:Refresh(true) end
+   refreshTriageTooltip(itemID)
+  end
+  return
+ end
  if event=='PLAYER_REGEN_ENABLED' and layoutApplyPending then W:ApplyLayoutSettings() end
  if win and win:IsShown() then W:Refresh() end
  if bagPanel and bagPanel:IsShown() then updateBagSlots() end
@@ -1077,6 +1135,10 @@ local function replacementActive()
  if InCombatLockdown and InCombatLockdown() then return false end
  return true
 end
+local function armoryBankOwnsBags()
+ return ns.BankWindow and ns.BankWindow.ShouldSuppressNativeBags
+  and ns.BankWindow:ShouldSuppressNativeBags()
+end
 local function closeNativeBags()
  if type(CloseAllBags)~='function' then return end
  handlingBagToggle=true
@@ -1084,7 +1146,9 @@ local function closeNativeBags()
  handlingBagToggle=false
 end
 local function nativeBagToggle()
- if handlingBagToggle or not replacementActive() then return end
+ if handlingBagToggle then return end
+ if armoryBankOwnsBags() then closeNativeBags();return end
+ if not replacementActive() then return end
  handlingBagToggle=true
  W:Toggle()
  handlingBagToggle=false
@@ -1092,7 +1156,9 @@ local function nativeBagToggle()
 end
 -- Bank, vendor and other interactions open bags through OpenAllBags, not the toggles.
 local function nativeOpenAllBags(frame)
- if handlingBagToggle or not replacementActive() then return end
+ if handlingBagToggle then return end
+ if armoryBankOwnsBags() then closeNativeBags();return end
+ if not replacementActive() then return end
  if not W:IsOpen() then
   W:Open()
   W.openedByInteraction=type(frame)=='table' and frame.GetName and frame:GetName() or true
@@ -1109,6 +1175,19 @@ local function nativeCloseAllBags(frame)
  W.openedByInteraction=nil
  W:Close()
 end
+local function suppressBankBags()
+ if not armoryBankOwnsBags() then return end
+ if W.openedByInteraction then
+  W.openedByInteraction=nil
+  W:Close()
+ end
+ closeNativeBags()
+end
+local bankBagEvents=CreateFrame('Frame')
+bankBagEvents:RegisterEvent('BANKFRAME_OPENED')
+bankBagEvents:SetScript('OnEvent',function()
+ if C_Timer and C_Timer.After then C_Timer.After(0,suppressBankBags) else suppressBankBags() end
+end)
 -- The user's own keys for Blizzard's bag actions (B = OPENALLBAGS by default) are routed
 -- to an Armory button with override bindings, so B works even if another addon changes how
 -- Blizzard's bag functions are reached. Overrides are cleared when replacement is off.
@@ -1117,6 +1196,7 @@ local bindButton=CreateFrame('Button','ArmoryInventoryBindButton',UIParent)
 bindButton:RegisterForClicks('AnyUp')
 bindButton:SetScript('OnClick',function()
  if handlingBagToggle then return end
+ if armoryBankOwnsBags() then closeNativeBags();return end
  handlingBagToggle=true
  W:Toggle()
  handlingBagToggle=false
@@ -1133,7 +1213,7 @@ function W:SyncBindings()
  for _,action in ipairs({'OPENALLBAGS','TOGGLEBACKPACK'}) do
   local keys={GetBindingKey(action)}
   for _,key in ipairs(keys) do
-   if key then SetOverrideBindingClick(bindOwner,false,key,'ArmoryInventoryBindButton','LeftButton') end
+   if key then SetOverrideBindingClick(bindOwner,true,key,'ArmoryInventoryBindButton','LeftButton') end
   end
  end
 end

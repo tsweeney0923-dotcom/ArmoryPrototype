@@ -255,7 +255,6 @@ local function CaptureConfiguration()
         scales = DeepCopy(db.scales or {}),
         modules = DeepCopy(db.modules or {}),
         statBars = DeepCopy(db.statBars or {}),
-        enhancedQoLPlus = DeepCopy(db.enhancedQoLPlus or {}),
         minimapModule = DeepCopy(db.minimapModule or {}),
         layouts = DeepCopy(db.layouts or {}),
         layoutGrid = DeepCopy(db.layoutGrid or {}),
@@ -289,7 +288,13 @@ function manager:SaveCurrentToProfile(name, confirmedShared)
     if self:IsSharedProfile(name) and not confirmedShared then
         return false, 'Shared profile: confirm changes or create an independent copy.'
     end
-    return self:UpdateProfileSettings(name, CaptureConfiguration())
+    local configuration = CaptureConfiguration()
+    local existingSettings = profile.settings
+    if type(existingSettings) == 'table'
+        and type(existingSettings.enhancedQoLPlus) == 'table' then
+        configuration.enhancedQoLPlus = DeepCopy(existingSettings.enhancedQoLPlus)
+    end
+    return self:UpdateProfileSettings(name, configuration)
 end
 
 local function CopyInto(target, source)
@@ -366,7 +371,6 @@ function manager:ApplyProfile(name)
         CopyInto(db.scales, cfg.scales)
         CopyInto(db.modules, cfg.modules)
         CopyInto(db.statBars, cfg.statBars)
-        if type(cfg.enhancedQoLPlus)=='table' then db.enhancedQoLPlus=DeepCopy(cfg.enhancedQoLPlus) end
         CopyInto(db.minimapModule, cfg.minimapModule)
         CopyInto(db.layouts, cfg.layouts)
         CopyInto(db.layoutGrid, cfg.layoutGrid)

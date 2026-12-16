@@ -3,7 +3,7 @@ local _, ns = ...
 ns.BankWindow = ns.BankWindow or {}
 local BW = ns.BankWindow
 
-local frame, scroll, content, search, statusText
+local frame, scroll, content, search, statusText, moneyText
 local liveTab, selectedType, filter = nil, nil, ''
 local liveTabUserSelected = false
 local liveTransactionsEnabled = false
@@ -17,7 +17,7 @@ local buttons = {}
 local headers = {}
 local categoryHeaders = {}
 local liveMode = true
-local getActiveBankState
+local getActiveBankState, verifyLiveBankState, scheduleRefresh
 
 local function isSecret(value)
     return type(issecretvalue) == 'function' and issecretvalue(value)
@@ -125,14 +125,19 @@ local function nativePurchaseButton()
 end
 
 local function currentBankType()
+    if liveMode and BankFrame and BankFrame.IsShown and BankFrame:IsShown()
+        and BankFrame.GetActiveBankType then
+        local ok, bankType = pcall(BankFrame.GetActiveBankType, BankFrame)
+        if ok and bankType ~= nil then
+            return bankType
+        end
+    end
     if selectedType then
         return selectedType
     end
     if BankFrame and BankFrame.GetActiveBankType then
         local ok, bankType = pcall(BankFrame.GetActiveBankType, BankFrame)
-        if ok and bankType ~= nil then
-            return bankType
-        end
+        if ok and bankType ~= nil then return bankType end
     end
     return Enum and Enum.BankType and Enum.BankType.Character
 end
@@ -224,9 +229,11 @@ local function configureLiveButton(button)
         GameTooltip:Show()
     end)
     button:SetScript('OnClick', function(self, mouseButton)
-        if not liveTransactionsEnabled
+        if not liveTransactionsEnabled or inCombat()
             or self.containerID ~= liveTab
-            or not self.containerID or not self.slot or not C_Container then
+            or not self.containerID or not self.slot or not C_Container
+            or not verifyLiveBankState
+            or not verifyLiveBankState(currentBankType(), liveTab) then
             return
         end
         if IsModifiedClick and IsModifiedClick() then
@@ -236,17 +243,19 @@ local function configureLiveButton(button)
         elseif mouseButton == 'LeftButton' and C_Container.PickupContainerItem then
             C_Container.PickupContainerItem(self.containerID, self.slot)
         elseif mouseButton == 'RightButton' and C_Container.UseContainerItem then
-            C_Container.UseContainerItem(self.containerID, self.slot)
+            C_Container.UseContainerItem(self.containerID, self.slot, nil, currentBankType())
         end
     end)
     button:SetScript('OnDragStart', function(self)
-        if liveTransactionsEnabled and self.containerID == liveTab
+        if liveTransactionsEnabled and not inCombat() and self.containerID == liveTab
+            and verifyLiveBankState and verifyLiveBankState(currentBankType(), liveTab)
             and self.containerID and self.slot and C_Container and C_Container.PickupContainerItem then
             C_Container.PickupContainerItem(self.containerID, self.slot)
         end
     end)
     button:SetScript('OnReceiveDrag', function(self)
-        if liveTransactionsEnabled and self.containerID == liveTab
+        if liveTransactionsEnabled and not inCombat() and self.containerID == liveTab
+            and verifyLiveBankState and verifyLiveBankState(currentBankType(), liveTab)
             and self.containerID and self.slot and C_Container and C_Container.PickupContainerItem then
             C_Container.PickupContainerItem(self.containerID, self.slot)
         end
@@ -438,7 +447,7 @@ local function toggleManagementPanel()
 end
 
 -- Read-only observation of Blizzard's bank state; nothing here changes native state.
-function getActiveBankState()
+getActiveBankState = function()
     local activeType, activeTab
     local panel = getActiveBankPanel()
     if not panel or not panel.IsShown or not panel:IsShown() then
@@ -459,8 +468,8 @@ function getActiveBankState()
     return activeType, activeTab
 end
 
-local function verifyLiveBankState(bankType, tabID)
-    if liveMode ~= true or not BankFrame or not BankFrame.IsShown
+verifyLiveBankState = function(bankType, tabID)
+    if inCombat() or liveMode ~= true or not BankFrame or not BankFrame.IsShown
         or not BankFrame:IsShown() then
         return false
     end
@@ -486,6 +495,18 @@ end
 
 local function replacementActive()
     return bagsEnabled() and replacementPreferred() and not usesBankBags()
+end
+local function nativeBagReplacementPreferred()
+    local cfg = ArmoryPrototypeDB and ArmoryPrototypeDB.inventoryUI
+    return type(cfg) ~= 'table' or cfg.replaceBlizzardBags ~= false
+end
+function BW:ShouldSuppressNativeBags()
+    if presentationSuspended or not replacementActive() or not nativeBagReplacementPreferred()
+        or (InCombatLockdown and InCombatLockdown())
+        or not BankFrame or not BankFrame.IsShown then
+        return false
+    end
+    return BankFrame:IsShown()
 end
 
 -- Blizzard's BankFrame stays shown and fully functional; while Armory presents the bank it
@@ -572,6 +593,33 @@ function BW:Refresh()
     end
 
     local bankType = currentBankType()
+    if moneyText then
+        if not isAccountType(bankType) then
+            moneyText:SetText('')
+        else
+            local moneyAvailable = liveMode and BankFrame and BankFrame.IsShown
+                and BankFrame:IsShown() and C_Bank
+                and type(C_Bank.DoesBankTypeSupportMoneyTransfer) == 'function'
+                and type(C_Bank.FetchDepositedMoney) == 'function'
+            local supported = false
+            if moneyAvailable then
+                local ok, value = pcall(C_Bank.DoesBankTypeSupportMoneyTransfer, bankType)
+                supported = ok and not isSecret(value) and value == true
+            end
+            local amount
+            if supported then
+                local ok, value = pcall(C_Bank.FetchDepositedMoney, bankType)
+                if ok and not isSecret(value) and type(value) == 'number' then
+                    amount = value
+                end
+            end
+            if amount ~= nil and type(GetMoneyString) == 'function' then
+                moneyText:SetText('Warband funds: ' .. GetMoneyString(amount))
+            else
+                moneyText:SetText('Warband funds: Unavailable')
+            end
+        end
+    end
     local snapshot = getSnapshot()
     local bankLayout = ns.InventoryCategories and ns.InventoryCategories.GetBankLayoutSettings
         and ns.InventoryCategories:GetBankLayoutSettings(
@@ -943,8 +991,12 @@ function BW:Build()
     title:SetPoint('TOPLEFT', 18, -16)
     title:SetTextColor(accent())
 
+    moneyText = text(frame, '', 10)
+    moneyText:SetPoint('TOPRIGHT', frame, 'TOPRIGHT', -42, -17)
+    moneyText:SetTextColor(.82, .84, .88)
+
     statusText = text(frame, 'CACHED BANK', 10)
-    statusText:SetPoint('TOPRIGHT', frame, 'TOPRIGHT', -42, -18)
+    statusText:SetPoint('TOPRIGHT', frame, 'TOPRIGHT', -42, -34)
     statusText:SetTextColor(.72, .74, .78)
 
     local close = CreateFrame('Button', nil, frame, 'UIPanelCloseButton')
@@ -1017,6 +1069,7 @@ function BW:Build()
         liveTabUserSelected = false
         liveTransactionsEnabled = false
         BW:Refresh()
+        if scheduleRefresh then scheduleRefresh() end
     end)
 
     local warbandTab = CreateFrame('Button', nil, frame, 'UIPanelButtonTemplate,SecureActionButtonTemplate')
@@ -1033,6 +1086,7 @@ function BW:Build()
         liveTabUserSelected = false
         liveTransactionsEnabled = false
         BW:Refresh()
+        if scheduleRefresh then scheduleRefresh() end
     end)
 
     -- Purchase "+" clicks Blizzard's own purchase button, which shows the native
@@ -1233,7 +1287,7 @@ function BW:Toggle()
 end
 
 local refreshToken = 0
-local function scheduleRefresh()
+scheduleRefresh = function()
     refreshToken = refreshToken + 1
     local token = refreshToken
     local function step(attempt)
@@ -1382,6 +1436,7 @@ event:RegisterEvent('BANKFRAME_CLOSED')
 event:RegisterEvent('BANK_TABS_CHANGED')
 event:RegisterEvent('PLAYERBANKSLOTS_CHANGED')
 event:RegisterEvent('PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED')
+event:RegisterEvent('ACCOUNT_MONEY')
 event:RegisterEvent('BAG_UPDATE_DELAYED')
 event:RegisterEvent('PLAYER_REGEN_ENABLED')
 event:SetScript('OnEvent', function(_, eventName)

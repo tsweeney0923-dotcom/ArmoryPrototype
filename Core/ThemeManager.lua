@@ -117,10 +117,13 @@ function manager:GetTextureFor(component, themeSelection)
     if not self:HasArtPack() then return nil end
     local themeID = self:ResolveThemeID(themeSelection or ns.GetSetting('theme'))
     if component == 'Settings' then
-        return self.textureRoot .. 'Settings\\' .. themeID .. '.png'
+        -- The optional pack has no Settings backgrounds; do not guess an asset path.
+        return nil
     end
     if component == 'Minimap' then
         local shape = ns.MinimapModule and ns.MinimapModule:GetShape() or 'Circle'
+        if shape ~= 'Circle' and shape ~= 'Square' then return nil end
+        if not self.themes[themeID] then return nil end
         return self.textureRoot .. 'Minimap\\' .. shape .. '\\' .. themeID .. '.png'
     end
     return nil
