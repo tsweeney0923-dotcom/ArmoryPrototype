@@ -121,6 +121,7 @@ function ns.BuildCategorySettings(ctx)
  local status=ns.ArmoryCategoryMessage
  ns.ArmoryCategoryMessage=nil
  info:SetText(status or ('One category configuration for the profile "'..profileName..'" is shared by Inventory, Character Bank, Warband Bank and Account Inventory.'
+  ..'\nAutomatic rules use Retail item class information. Crafting materials and recipes are grouped by their classified subtype; unknown metadata falls back to Miscellaneous or Other Professions. Manual assignments and custom rules keep precedence.'
   ..(editable and '' or ' Read-only: '..tostring(lockMessage))))
 
  local function button(text,x,y,width,callback,needsEdit)

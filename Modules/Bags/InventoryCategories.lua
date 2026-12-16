@@ -2,30 +2,125 @@
 local _,ns=...
 ns.InventoryCategories=ns.InventoryCategories or {}
 local C=ns.InventoryCategories
-C.order={'Hearthstones','Consumables','Equipment','Crafting','Quest','Junk','Other'}
+C.order={
+ 'Equipment','Consumables','Crafting',
+ 'Crafting / Herbs','Crafting / Ore and Stone','Crafting / Cloth',
+ 'Crafting / Leather and Scales','Crafting / Gems',
+ 'Crafting / Enchanting Materials','Crafting / Engineering Materials',
+ 'Crafting / Inscription Materials','Crafting / Cooking Ingredients',
+ 'Crafting / Other Reagents',
+ 'Recipes','Recipes / Alchemy','Recipes / Blacksmithing',
+ 'Recipes / Enchanting','Recipes / Engineering','Recipes / Inscription',
+ 'Recipes / Jewelcrafting','Recipes / Leatherworking','Recipes / Tailoring',
+ 'Recipes / Cooking','Recipes / Other Professions',
+ 'Quest Items','Collections','Junk','Miscellaneous'
+}
+C.legacyAliases={Hearthstones='Consumables',Quest='Quest Items',Other='Miscellaneous'}
 local function secret(v) return type(issecretvalue)=='function' and issecretvalue(v) end
-function C:Classify(item)
- if not item then return 'Other' end
- local id=item.id
- if type(id)~='number' or secret(id) then return 'Other' end
- if id==6948 then return 'Hearthstones' end
- local info=(C_Item and C_Item.GetItemInfo) or GetItemInfo
- if type(info)~='function' then return 'Other' end
- local ok,_,_,quality,_,_,class=pcall(info,id)
- if not ok or secret(quality) or secret(class) then return 'Other' end
+local function enumValue(enumName,name,fallback)
+ local values=Enum and Enum[enumName]
+ local value=type(values)=='table' and values[name]
+ if type(value)=='number' and not secret(value) then return value end
+ return fallback
+end
+local function itemClassInfo(id)
+ local fn=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+ if type(fn)~='function' then return nil,nil end
+ local ok,_,_,_,_,_,classID,subclassID=pcall(fn,id)
+ if not ok or secret(classID) or type(classID)~='number' then
+  return nil,nil
+ end
+ if secret(subclassID) or type(subclassID)~='number' then subclassID=nil end
+ return classID,subclassID
+end
+local function legacyClass(itemID)
+ local fn=(C_Item and C_Item.GetItemInfo) or GetItemInfo
+ if type(fn)~='function' then return nil end
+ local ok,_,_,quality,_,_,class=pcall(fn,itemID)
+ if not ok or secret(quality) or secret(class) then return nil end
  if quality==0 then return 'Junk' end
  if class=='Armor' or class=='Weapon' then return 'Equipment' end
  if class=='Consumable' then return 'Consumables' end
- if class=='Trade Goods' then return 'Crafting' end
- if class=='Quest' then return 'Quest' end
- return 'Other'
+ if class=='Trade Goods' then return 'Crafting / Other Reagents' end
+ if class=='Quest' then return 'Quest Items' end
+ if class=='Recipe' then return 'Recipes / Other Professions' end
+ return nil
+end
+local function classifyItem(item,id)
+ local quality=item.quality
+ if type(quality)=='number' and not secret(quality) and quality==0 then return 'Junk' end
+ local classID,subclassID=itemClassInfo(id)
+ if classID==nil then return legacyClass(id) or 'Miscellaneous' end
+
+ local consumable=enumValue('ItemClass','Consumable',0)
+ local weapon=enumValue('ItemClass','Weapon',2)
+ local gem=enumValue('ItemClass','Gem',3)
+ local armor=enumValue('ItemClass','Armor',4)
+ local reagent=enumValue('ItemClass','Reagent',5)
+ local tradeGoods=enumValue('ItemClass','Tradegoods',7)
+ local enhancement=enumValue('ItemClass','ItemEnhancement',8)
+ local recipe=enumValue('ItemClass','Recipe',9)
+ local quest=enumValue('ItemClass','Questitem',12)
+ local miscellaneous=enumValue('ItemClass','Miscellaneous',15)
+ local battlePet=enumValue('ItemClass','Battlepet',17)
+
+ if classID==weapon or classID==armor then return 'Equipment' end
+ if classID==consumable then return 'Consumables' end
+ if classID==quest then return 'Quest Items' end
+ if classID==recipe then
+  local recipeCategories={
+   [enumValue('ItemRecipeSubclass','Alchemy',6)]='Recipes / Alchemy',
+   [enumValue('ItemRecipeSubclass','Blacksmithing',4)]='Recipes / Blacksmithing',
+   [enumValue('ItemRecipeSubclass','Enchanting',8)]='Recipes / Enchanting',
+   [enumValue('ItemRecipeSubclass','Engineering',3)]='Recipes / Engineering',
+   [enumValue('ItemRecipeSubclass','Inscription',11)]='Recipes / Inscription',
+   [enumValue('ItemRecipeSubclass','Jewelcrafting',10)]='Recipes / Jewelcrafting',
+   [enumValue('ItemRecipeSubclass','Leatherworking',1)]='Recipes / Leatherworking',
+   [enumValue('ItemRecipeSubclass','Tailoring',2)]='Recipes / Tailoring',
+   [enumValue('ItemRecipeSubclass','Cooking',5)]='Recipes / Cooking'
+  }
+  return recipeCategories[subclassID] or 'Recipes / Other Professions'
+ end
+ if classID==battlePet then return 'Collections' end
+ if classID==miscellaneous then
+  local companion=enumValue('ItemMiscellaneousSubclass','CompanionPet',2)
+  local mount=enumValue('ItemMiscellaneousSubclass','Mount',5)
+  if subclassID==companion or subclassID==mount then return 'Collections' end
+  if subclassID==enumValue('ItemMiscellaneousSubclass','Junk',0) then return 'Junk' end
+ end
+ if classID==gem then return 'Crafting / Gems' end
+ if classID==reagent or classID==enhancement then return 'Crafting / Other Reagents' end
+ if classID==tradeGoods then
+  -- Trade Goods subclass IDs are the classification returned by GetItemInfoInstant.
+  local materialCategories={
+   [1]='Crafting / Engineering Materials',
+   [4]='Crafting / Gems',
+   [5]='Crafting / Cloth',
+   [6]='Crafting / Leather and Scales',
+   [7]='Crafting / Ore and Stone',
+   [8]='Crafting / Cooking Ingredients',
+   [9]='Crafting / Herbs',
+   [12]='Crafting / Enchanting Materials',
+   [16]='Crafting / Inscription Materials'
+  }
+  return materialCategories[subclassID] or 'Crafting / Other Reagents'
+ end
+ if type(quality)=='number' and not secret(quality) and quality==0 then return 'Junk' end
+ return 'Miscellaneous'
+end
+function C:Classify(item)
+ if not item then return 'Miscellaneous' end
+ local id=item.id
+ if type(id)~='number' or secret(id) then return 'Miscellaneous' end
+ if id==6948 then return 'Consumables' end
+ return classifyItem(item,id)
 end
 function C:Group(items)
  local groups={}
  for _,name in ipairs(self.order) do groups[name]={} end
  for _,item in ipairs(items) do
   local cat=self:Classify(item)
-  table.insert(groups[cat] or groups.Other,item)
+  table.insert(groups[cat] or groups.Miscellaneous,item)
  end
  return groups
 end

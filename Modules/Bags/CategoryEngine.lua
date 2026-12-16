@@ -16,6 +16,7 @@ local QUALITY_NAMES={poor=0,junk=0,common=1,uncommon=2,rare=3,epic=4,legendary=5
 
 local function secret(v) return type(issecretvalue)=='function' and issecretvalue(v)==true end
 local function isBuiltin(name)
+ if C.legacyAliases and C.legacyAliases[name] then return true end
  for _,builtin in ipairs(C.builtinOrder) do if builtin==name then return true end end
  return false
 end
@@ -96,8 +97,8 @@ local function baseOrder(cfg)
  for _,def in ipairs(cfg.custom) do add(def.name) end
  return all
 end
--- Display order: pinned categories first, then the saved order. 'Other' is never hidden
--- so every item always has a visible home.
+-- Display order: pinned categories first, then the saved order. Miscellaneous is never
+-- hidden so every item always has a visible home.
 function C:GetAllNames()
  local cfg=self:GetCategoryConfig()
  local base=baseOrder(cfg)
@@ -109,7 +110,8 @@ function C:GetAllNames()
  return pinned
 end
 function C:IsHidden(name)
- return name~='Other' and self:GetCategoryConfig().hidden[name]==true
+ return name~='Other' and name~='Miscellaneous'
+  and self:GetCategoryConfig().hidden[name]==true
 end
 function C:GetOrder()
  local visible={}
@@ -152,6 +154,9 @@ local function validateName(name,current)
  local lowered=name:lower()
  for _,existing in ipairs(C:GetAllNames()) do
   if existing~=current and existing:lower()==lowered then return nil,'A category named "'..existing..'" already exists.' end
+ end
+ for alias in pairs(C.legacyAliases or {}) do
+  if alias~=current and alias:lower()==lowered then return nil,'A category named "'..alias..'" is reserved for compatibility.' end
  end
  return name
 end
@@ -263,6 +268,7 @@ function C:BuildContext()
  local cfg=self:GetCategoryConfig()
  local ctx={cfg=cfg,rules={},names={}}
  for _,name in ipairs(C.builtinOrder) do ctx.names[name]=true end
+ for alias in pairs(C.legacyAliases or {}) do ctx.names[alias]=true end
  for index,def in ipairs(cfg.custom) do
   ctx.names[def.name]=true
   local terms=parseRule(def.rule)
@@ -277,11 +283,13 @@ function C:BuildContext()
  return ctx
 end
 local function classifyWith(ctx,item)
- if not item then return 'Other' end
+ if not item then return 'Miscellaneous' end
  local id=item.id
  if type(id)=='number' and not secret(id) then
   local assigned=ctx.cfg.assignments[id]
-  if assigned and ctx.names[assigned] then return assigned end
+  if assigned and ctx.names[assigned] then
+   return C.legacyAliases and C.legacyAliases[assigned] or assigned
+  end
  end
  if #ctx.rules>0 then
   local fields=itemFields(item)
@@ -329,10 +337,12 @@ function C:Group(items)
  local ctx=self:BuildContext()
  local groups={}
  for _,name in ipairs(self:GetAllNames()) do groups[name]={} end
- groups.Other=groups.Other or {}
+ groups.Miscellaneous=groups.Miscellaneous or {}
  for _,item in ipairs(items) do
   local category=classifyWith(ctx,item)
-  if not groups[category] or (category~='Other' and ctx.cfg.hidden[category]) then category='Other' end
+  if not groups[category] or (category~='Miscellaneous' and ctx.cfg.hidden[category]) then
+   category='Miscellaneous'
+  end
   table.insert(groups[category],item)
  end
  for name,list in pairs(groups) do self:SortItems(list,self:GetSortMode(name)) end
@@ -412,7 +422,9 @@ function C:SetPinned(name,value)
 end
 function C:SetHidden(name,value)
  if not self:CategoryExists(name) then return false,'Unknown category.' end
- if name=='Other' then return false,'Other always stays visible so every item has a home.' end
+ if name=='Other' or name=='Miscellaneous' then
+  return false,'Miscellaneous always stays visible so every item has a home.'
+ end
  return mutate(function(store) store.hidden[name]=value==true or nil end)
 end
 function C:SetSortMode(name,mode)
@@ -472,7 +484,7 @@ function C:PreviewCategory(name,items,limit)
  local count,samples=0,{}
  for _,item in ipairs(items or {}) do
   local category=classifyWith(ctx,item)
-  if ctx.cfg.hidden[category] and category~='Other' then category='Other' end
+  if ctx.cfg.hidden[category] and category~='Miscellaneous' then category='Miscellaneous' end
   if category==name then
    count=count+1
    if #samples<(limit or 5) and type(item.name)=='string' and not secret(item.name) then samples[#samples+1]=item.name end
@@ -524,6 +536,7 @@ local function parseExport(str)
  local first=true
  local known={}
  for _,name in ipairs(C.builtinOrder) do known[name]=true end
+ for name in pairs(C.legacyAliases or {}) do known[name]=true end
  local lineNumber=0
  local deferred={}
  for line in (str:gsub('\r','')..'\n'):gmatch('(.-)\n') do
