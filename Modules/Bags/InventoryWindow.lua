@@ -249,7 +249,7 @@ local function headerRequiredWidth(label,hasAction)
  headerMeasure:SetText(label or '')
  return math.ceil(headerMeasure:GetStringWidth()+12+(hasAction and 24 or 0))
 end
-function W:Refresh(reflowOnly)
+function W:Refresh(reflowOnly, captureCurrent)
  if not win or not win:IsShown() then return end
  if InCombatLockdown and InCombatLockdown() then return end
  local layout=C:GetLayoutSettings()
@@ -261,12 +261,12 @@ function W:Refresh(reflowOnly)
  local current=not accountBankMode and key==D:GetKey()
  local snapshot
  local items
+ if current and not reflowOnly and captureCurrent~=false then D:Capture() end
  if accountBankMode then
   items,snapshot=getAccountStorageItems(selectedKey=='WARBAND' and 'WARBAND' or selectedKey)
  else
   items=D:GetItems(key)
  end
- if current and not reflowOnly then D:Capture() end
  local pendingItems=current and mode=='category' and D:GetNewItems(key) or {}
  local pendingByIdentity,newItems={},{}
  for _,item in ipairs(pendingItems) do
@@ -913,7 +913,7 @@ function W:Build()
   local value=self:GetText() or ''
   filter=string.lower(value)
   if value~='' then clearSearch:Show() else clearSearch:Hide() end
-  W:Refresh()
+  W:Refresh(false,false)
  end)
  search:SetScript('OnEscapePressed',function(self)self:ClearFocus()end)
  local bagButton=CreateFrame('Button',nil,win)
