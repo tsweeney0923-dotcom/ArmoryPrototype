@@ -473,16 +473,21 @@ function manager:ApplyProfile(name)
     ArmoryPrototypeDB = db
 
     if name == 'Default' then
+        local defaults = DefaultConfiguration()
         if ns.ScaleManager and ns.ScaleManager.ResetAllToDefaults then
             ns.ScaleManager:ResetAllToDefaults()
         end
         if ns.ModuleManager and ns.ModuleManager.ResetDefaults then
             ns.ModuleManager:ResetDefaults()
         end
-        db.layouts = {}
-        db.statBars = {}
-        db.priorityMode = 'recommended'
-        db.showTrueStats = false
+        db.layouts = defaults.layouts
+        db.statBars = defaults.statBars
+        db.layoutGrid = defaults.layoutGrid
+        db.actionBars = defaults.actionBars
+        db.castBars = defaults.castBars
+        db.orders = defaults.orders
+        db.priorityMode = defaults.priorityMode
+        db.showTrueStats = defaults.showTrueStats
         db.windowPos = nil
         db.bankWindowPos = nil
         db.questTracker = type(db.questTracker) == 'table' and db.questTracker or {}
@@ -491,7 +496,7 @@ function manager:ApplyProfile(name)
         db.questTracker.failureReason = nil
         db.questTracker.recoveryPending = nil
         db.questTracker.retryPending = nil
-        db.minimapModule = DefaultConfiguration().minimapModule
+        db.minimapModule = defaults.minimapModule
         if ns.ApplySettingsSnapshot then
             ns.ApplySettingsSnapshot({
                 theme = 'modernarmory',
