@@ -241,7 +241,7 @@ events:SetScript('OnEvent',function(_,event,msg)
   if event=='PLAYER_LOGIN' then createHUD();buildUtility();Q:ApplyPreset() end
   if event=='PLAYER_REGEN_ENABLED' and Q.pendingUtility then Q.pendingUtility=nil;Q:RebuildUtility() end
   if event=='PLAYER_REGEN_ENABLED' and Q.pendingPreset then Q.pendingPreset=nil;Q:ApplyPreset() end
-  if event=='CHAT_MSG_LOOT' and prefs().recentLoot and type(safe(msg))=='string' then
+  if event=='CHAT_MSG_LOOT' and msg~=nil and prefs().recentLoot and type(safe(msg))=='string' then
     table.insert(recent,1,msg)
     while #recent>math.max(1,math.min(100,number(prefs().historyLimit) or 30)) do table.remove(recent) end
   end

@@ -23,21 +23,31 @@ local function makeFrame()
   return frame
 end
 
-local function loadModule(path, namespace)
+local function loadModule(path, namespace, savedDB)
   frames = {}
   CreateFrame = makeFrame
   UIParent = {}
   C_Timer = nil
-  ArmoryPrototypeDB = {}
+  ArmoryPrototypeDB = savedDB or {}
   local chunk = assert(loadfile(path))
   chunk('ArmoryPrototype', namespace)
   return namespace, frames
 end
 
-local plus, plusFrames = loadModule('Core/EnhancedQoLPlus.lua', {})
+local savedSpells = {789}
+local savedPlus = {combatHUD = true, lowSpace = 10, trackedSpells = savedSpells, newItemHighlight = false, retained = 'keep'}
+local savedMerchant = {sellGrey = true, repairMode = 'guild', retained = 'also keep'}
+local plus, plusFrames = loadModule('Core/EnhancedQoLPlus.lua', {}, {
+  enhancedQoLPlus = savedPlus,
+  enhancedQoL = savedMerchant,
+})
 local options = plus.EnhancedQoLPlus:GetOptions()
-assert(options.combatHUD == false and options.recentLoot == true)
+assert(options.combatHUD == true and options.lowSpace == 10 and options.recentLoot == true)
+assert(options.trackedSpells == savedSpells and options.newItemHighlight == false)
+assert(options.historyLimit == 30 and options.retained == 'keep')
+assert(ArmoryPrototypeDB.enhancedQoLPlus == savedPlus and ArmoryPrototypeDB.enhancedQoL == savedMerchant)
 assert(plus.EnhancedQoLPlus:SetOption('lowSpace', 15))
+assert(savedPlus.lowSpace == 15 and savedMerchant.sellGrey == true)
 assert(not plus.EnhancedQoLPlus:SetOption('lowSpace', -1))
 assert(not plus.EnhancedQoLPlus:SetOption('lowSpace', 1.5))
 assert(not plus.EnhancedQoLPlus:SetOption('interruptSpellID', 100000000))
@@ -51,7 +61,11 @@ assert(plus.EnhancedQoLPlus:SetIDs('trackedSpells', '123,123 456'))
 assert(#plus.EnhancedQoLPlus:GetOptions().trackedSpells == 2)
 
 local lootEvent = plusFrames[1].OnEvent
+issecretvalue = function(value) return value == 'secret' end
 for i = 1, 35 do lootEvent(plusFrames[1], 'CHAT_MSG_LOOT', 'loot ' .. i) end
+lootEvent(plusFrames[1], 'CHAT_MSG_LOOT', nil)
+lootEvent(plusFrames[1], 'CHAT_MSG_LOOT', {})
+lootEvent(plusFrames[1], 'CHAT_MSG_LOOT', 'secret')
 local history = plus.EnhancedQoLPlus:GetRecentLoot()
 assert(#history == 30 and history[1] == 'loot 35')
 history[1] = 'changed'
@@ -59,14 +73,16 @@ table.remove(history)
 local nextHistory = plus.EnhancedQoLPlus:GetRecentLoot()
 assert(#nextHistory == 30 and nextHistory[1] == 'loot 35')
 
-local function runRepairCase(mode, moneyFunction, repairFunction, guildFunction)
+local function runRepairCase(mode, moneyFunction, repairFunction, guildFunction, withdrawFunction, bankMoneyFunction, canRepair)
   local messages = {}
   print = function(message) messages[#messages + 1] = message end
   InCombatLockdown = function() return false end
   CanMerchantRepair = function() return true end
-  GetRepairAllCost = function() return 500, true end
+  GetRepairAllCost = function() return 500, canRepair ~= false end
   GetMoney = moneyFunction
   CanGuildBankRepair = guildFunction
+  GetGuildBankWithdrawMoney = withdrawFunction
+  GetGuildBankMoney = bankMoneyFunction
   RepairAllItems = repairFunction
   local namespace, eventFrames = loadModule('Core/EnhancedQoL.lua', {})
   namespace.EnhancedQoL:SetRepairMode(mode)
@@ -88,14 +104,33 @@ runRepairCase('personal', function() return 499 end,
   function(useGuild) repairs[#repairs + 1] = useGuild end)
 assert(#repairs == 0, 'insufficient funds must not authorize repair')
 
+local unavailableRepairMessages = runRepairCase('personal', function() return 500 end,
+  function(...) repairs[#repairs + 1] = ... end, nil, nil, nil, false)
+assert(#repairs == 0 and #unavailableRepairMessages == 0,
+  'repair must be skipped when GetRepairAllCost reports no repair available')
+
 runRepairCase('personal', function() return 500 end,
-  function(useGuild) repairs[#repairs + 1] = useGuild end)
-assert(#repairs == 1 and repairs[1] == false, 'personal repair should use personal funds')
+  function(...)
+    repairs[#repairs + 1] = select('#', ...) == 0 and 'personal' or select(1, ...)
+  end)
+assert(#repairs == 1 and repairs[1] == 'personal', 'personal repair should match the Blizzard UI call')
+
+local insufficientGuildMessages = runRepairCase('guild', nil,
+  function(...) repairs[#repairs + 1] = select(1, ...) end,
+  function() return true end, function() return 600 end, function() return 400 end)
+assert(#repairs == 1 and #insufficientGuildMessages == 1,
+  'guild repair must not use player funds to cover a guild shortfall')
+
+local guildMessages = runRepairCase('guild', nil,
+  function(useGuild) repairs[#repairs + 1] = useGuild end,
+  function() return true end, function() return 600 end, function() return 1000 end)
+assert(#repairs == 2 and repairs[2] == true and #guildMessages == 0,
+  'sufficient guild funds should request guild repair')
 
 runRepairCase('guild', nil,
   function(useGuild) repairs[#repairs + 1] = useGuild end,
-  function() return true end)
-assert(#repairs == 2 and repairs[2] == true, 'guild repair should request guild funds')
+  function() return true end, function() return -1 end, function() return 500 end)
+assert(#repairs == 3 and repairs[3] == true, 'unlimited withdrawal uses available guild balance')
 
 messages = runRepairCase('personal', function() return 500 end,
   function() error('repair API failure') end)
