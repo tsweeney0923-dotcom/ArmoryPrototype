@@ -18,6 +18,7 @@ Core\ProfileManager.lua
 Core\ScaleManager.lua
 Core\LayoutManager.lua
 Core\ThemeManager.lua
+Core\QuestTrackerController.lua
 
 UI\Theme.lua
 Modules\Bags\InventoryData.lua
@@ -59,9 +60,6 @@ Modules\ActionBars\HotkeyMode.lua
 
 Modules\UnitFrames\UnitFramesLive.lua
 Modules\UnitFrames\PreviewGate.lua
-
-Modules\QuestTracker\QuestTrackerLive.lua
-Modules\QuestTracker\PreviewGate.lua
 
 Modules\CastBars\CastBarEngine.lua
 Modules\CastBars\CastBarBlizzard.lua

@@ -15,7 +15,7 @@ M.modules={
 
  UnitFrames={name='Unit Frames',description='Player, target, party and raid frames.',implemented=false,defaultEnabled=false},
  Bags={name='Bags / Inventory',description='Unified inventory, bank, and sorting.',implemented=true,defaultEnabled=true},
- QuestTracker={name='Quest Tracker',description='Quest objective tracking.',implemented=false,defaultEnabled=false},
+ QuestTracker={name='Quest Tracker',description='Blizzard Native is retained; Armory customization is unavailable until safe tracker suppression is verified.',implemented=false,defaultEnabled=false},
  WorldMap={name='World Map',description='World map enhancements.',implemented=false,defaultEnabled=false},
  Tooltips={name='Tooltips',description='Enhanced tooltips.',implemented=false,defaultEnabled=false},
  GearEvaluation={name='Gear Evaluation',description='Equipment comparisons and stat weights.',implemented=false,defaultEnabled=false}
