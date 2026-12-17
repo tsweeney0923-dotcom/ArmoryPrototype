@@ -36,6 +36,7 @@ assert(loadfile('Core/ThemeManager.lua'))('ArmoryPrototype', ns)
 
 local manager = ns.ThemeManager
 local api = ArmoryThemeAPI
+assert(type(manager.OnAddonLoaded) == 'function')
 assert(api.API_VERSION == 1)
 assert(saved.theme == 'modernarmory')
 assert(manager.themes.darkobsidian.name == 'Dark Obsidian')
@@ -43,6 +44,39 @@ assert(manager:GetActiveThemeID() == 'modernarmory')
 assert(manager.raceThemes.Human == 'stormwind')
 assert(manager.raceThemes.Orc == 'orgrimmar')
 assert(manager:GetThemeTokens('darkobsidian').id == 'darkobsidian')
+
+local appliedTexture, appliedPalette, refreshes, choiceRefreshes = nil, nil, 0, 0
+ns.settingsWindow = {
+    themeBackground = {SetTexture = function(_, path) appliedTexture = path end},
+    ApplyThemePalette = function(_, tokens) appliedPalette = tokens end,
+    RefreshThemeChoices = function() choiceRefreshes = choiceRefreshes + 1 end,
+}
+ns.MinimapModule = {
+    GetShape = function() return 'Circle' end,
+    RefreshAppearance = function() refreshes = refreshes + 1 end,
+}
+local eventHandler
+ns.A = {
+    RegisterEvent = function() end,
+    SetScript = function(_, script, handler)
+        if script == 'OnEvent' then eventHandler = handler end
+    end,
+}
+ns.InitSettings = function() return saved end
+ns.Build = function() end
+ns.BuildMinimapButton = function() end
+ns.BuildGameMenuButton = function() end
+SlashCmdList = {}
+loadfile('Core/Events.lua')('ArmoryPrototype', ns)
+eventHandler(ns.A, 'ADDON_LOADED', 'ArmoryPrototype_ArtPack')
+assert(refreshes == 0 and choiceRefreshes == 0)
+eventHandler(ns.A, 'PLAYER_LOGIN')
+assert(refreshes == 0 and choiceRefreshes == 0)
+enabledAddons.ArmoryPrototype_ArtPack = true
+eventHandler(ns.A, 'ADDON_LOADED', 'ArmoryPrototype_ArtPack')
+assert(refreshes == 1 and choiceRefreshes == 1)
+assert(appliedTexture == manager.textureRoot .. 'Cities\\modernarmory\\SettingsPanel.png')
+assert(appliedPalette == manager:GetThemeTokens())
 
 local paletteDescriptor = {
     apiVersion = 1,
@@ -53,6 +87,10 @@ local paletteDescriptor = {
 local paletteOK, paletteID = api:RegisterTheme('Armory_Theme_Palette', paletteDescriptor)
 assert(paletteOK and paletteID == 'tests.palette.one')
 paletteDescriptor.palette.accent[1] = 1
+local refreshesBeforePalette = refreshes
+local choicesBeforePalette = choiceRefreshes
+eventHandler(ns.A, 'ADDON_LOADED', 'Armory_Theme_Palette')
+assert(refreshes == refreshesBeforePalette + 1 and choiceRefreshes == choicesBeforePalette + 1)
 local paletteTokens = manager:GetThemeTokens(paletteID)
 assert(paletteTokens.accent[1] == 0.12)
 assert(paletteTokens.card[1] == 0.2)
@@ -192,6 +230,7 @@ manager:GetPending().accentMode = 'class'
 assert(manager:ApplyPending())
 assert(saved.theme == 'tests.uninstalled.theme')
 
+enabledAddons.ArmoryPrototype_ArtPack = false
 assert(manager:SetTheme('stormwind'))
 assert(not manager:IsThemeAvailable('stormwind'))
 assert(manager:GetTextureFor('Minimap', 'stormwind') == nil)
@@ -231,22 +270,11 @@ assert(not api:RegisterLegacyArtwork('ArmoryPrototype_ArtPack', legacyDescriptor
 assert(manager.themes.stormwind == originalCity and originalCity.name == 'Stormwind')
 assert(manager:GetTextureFor('Settings', 'stormwind') == legacyDescriptor.textures['settings.background'])
 assert(saved.theme == 'stormwind')
-local appliedTexture, appliedPalette, refreshes, choiceRefreshes
-refreshes = 0
-choiceRefreshes = 0
-ns.settingsWindow = {
-    themeBackground = {SetTexture = function(_, path) appliedTexture = path end},
-    ApplyThemePalette = function(_, tokens) appliedPalette = tokens end,
-    RefreshThemeChoices = function() choiceRefreshes = choiceRefreshes + 1 end,
-}
-ns.MinimapModule = {
-    GetShape = function() return 'Circle' end,
-    RefreshAppearance = function() refreshes = refreshes + 1 end,
-}
-manager:OnAddonLoaded('Unrelated')
-assert(refreshes == 0 and choiceRefreshes == 0)
-manager:OnAddonLoaded('ArmoryPrototype_ArtPack')
-assert(refreshes == 1 and choiceRefreshes == 1
+local refreshesBeforeArtPack = refreshes
+local choicesBeforeArtPack = choiceRefreshes
+eventHandler(ns.A, 'ADDON_LOADED', 'ArmoryPrototype_ArtPack')
+assert(refreshes == refreshesBeforeArtPack + 1
+    and choiceRefreshes == choicesBeforeArtPack + 1
     and appliedTexture == legacyDescriptor.textures['settings.background'])
 assert(appliedPalette == manager:GetThemeTokens())
 assert(manager:GetTextureFor('Minimap', 'stormwind') ==

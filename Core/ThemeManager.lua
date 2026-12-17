@@ -629,14 +629,6 @@ function manager:Refresh()
         ns.settingsWindow.themeBackground:SetTexture(self:GetTexture('Settings'))
     end
 
-    function manager:OnAddonLoaded(loadedAddon)
-        if loadedAddon == LEGACY_ART_PACK or registeredProviders[loadedAddon] then
-            self:Refresh()
-            if ns.settingsWindow and ns.settingsWindow.RefreshThemeChoices then
-                ns.settingsWindow:RefreshThemeChoices()
-            end
-        end
-    end
     if ns.ApplyTheme then
         ns.ApplyTheme()
     end
@@ -645,5 +637,14 @@ function manager:Refresh()
     end
     if ns.MinimapModule then
         ns.MinimapModule:RefreshAppearance()
+    end
+end
+
+function manager:OnAddonLoaded(loadedAddon)
+    if loadedAddon == LEGACY_ART_PACK or registeredProviders[loadedAddon] then
+        self:Refresh()
+        if ns.settingsWindow and ns.settingsWindow.RefreshThemeChoices then
+            ns.settingsWindow:RefreshThemeChoices()
+        end
     end
 end

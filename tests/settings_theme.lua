@@ -1,6 +1,7 @@
 local methods = {}
+local widgets = {}
 local function newWidget()
-    return setmetatable({scripts = {}}, {
+    local widget = setmetatable({scripts = {}}, {
         __index = function(_, key)
             if methods[key] then return methods[key] end
             if key:match('^Set') or key:match('^Clear') or key:match('^Enable')
@@ -9,6 +10,8 @@ local function newWidget()
             end
         end,
     })
+    widgets[#widgets + 1] = widget
+    return widget
 end
 function methods:CreateTexture() return newWidget() end
 function methods:CreateFontString() return newWidget() end
@@ -33,7 +36,9 @@ UIParent = newWidget()
 STANDARD_TEXT_FONT = 'font'
 UnitFactionGroup = function() return 'Alliance' end
 UnitRace = function() return 'Human', 'Human' end
-C_AddOns = {IsAddOnLoaded = function(name) return name == 'TestTheme' end}
+C_AddOns = {IsAddOnLoaded = function(name)
+    return name == 'TestTheme' or name == 'TestThemeLate'
+end}
 
 local saved = {
     theme = 'modernarmory',
@@ -62,10 +67,43 @@ assert(ArmoryThemeAPI:RegisterTheme('TestTheme', {
     textures = {['settings.background'] = 'Interface\\AddOns\\TestTheme\\background.png'},
 }))
 assert(ns.ThemeManager:SetTheme('test.palette'))
-assert(ns.OpenSettingsPage('Quest Tracker', 'General'))
+assert(ns.OpenSettingsPage('Appearance', 'Themes'))
 local window = ns.settingsWindow
 assert(window.themeBackground.texture == 'Interface\\AddOns\\TestTheme\\background.png')
 
+assert(ArmoryThemeAPI:RegisterTheme('TestThemeLate', {
+    apiVersion = 1,
+    id = 'test.late',
+    name = 'Test Late Theme',
+    palette = {accent = {0.4, 0.6, 0.8}},
+}))
+ns.ThemeManager:OnAddonLoaded('TestThemeLate')
+local themeButton
+for _, widget in ipairs(widgets) do
+    if widget.label and widget.label.text == 'Theme: Test Palette  v'
+        and widget.scripts.OnClick then
+        themeButton = widget
+        break
+    end
+end
+assert(themeButton, 'Settings theme selector was not rendered')
+local menuChoices = {}
+MenuUtil = {
+    CreateContextMenu = function(_, callback)
+        callback(nil, {
+            CreateTitle = function() end,
+            CreateButton = function(_, label) menuChoices[#menuChoices + 1] = label end,
+        })
+    end,
+}
+themeButton.scripts.OnClick(themeButton)
+local foundLateTheme = false
+for _, label in ipairs(menuChoices) do
+    if label == 'Test Late Theme' then foundLateTheme = true end
+end
+assert(foundLateTheme, 'Settings theme choices did not refresh after addon registration')
+
+assert(ns.OpenSettingsPage('Quest Tracker', 'General'))
 local card
 for texture in pairs(ns.ThemeSurfaces) do
     if texture._themeRole == 'card' then card = texture end
