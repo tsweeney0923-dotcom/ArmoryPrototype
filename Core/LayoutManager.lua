@@ -4,6 +4,9 @@ ns.LayoutManager=ns.LayoutManager or {}
 local M=ns.LayoutManager
 M.frames=M.frames or {}
 M.defaultPositions=M.defaultPositions or {}
+M.displayNames=M.displayNames or {}
+M.alwaysShow=M.alwaysShow or {}
+M.unavailableTargets=M.unavailableTargets or {}
 local pendingDefaults={}
 local pendingPositions={}
 local captureWatcher
@@ -13,9 +16,23 @@ local function db()
  return ArmoryPrototypeDB.layouts
 end
 local function combat() return InCombatLockdown and InCombatLockdown() end
+local function nativeEditModeActive()
+ return EditModeManagerFrame and type(EditModeManagerFrame.IsShown)=='function'
+  and EditModeManagerFrame:IsShown()
+end
 local function copyPoint(point)
  if type(point)~='table' then return nil end
  return {point[1],point[2],point[3],point[4],point[5]}
+end
+local function copySavedPositions(positions)
+ local copy={}
+ if type(positions)~='table' then return copy end
+ for id,position in pairs(positions) do
+  if type(id)=='string' and type(position)=='table' then
+   copy[id]=copyPoint(position)
+  end
+ end
+ return copy
 end
 local function copyPosition(position)
  if type(position)~='table' then return nil end
@@ -74,7 +91,7 @@ local function applyPosition(id,frame,position)
  return false
 end
 function M:ApplyPendingPositions()
- if combat() then return false end
+ if combat() or nativeEditModeActive() then return false end
  for id,position in pairs(pendingPositions) do
   local frame=self.frames[id]
   if frame and self.defaultPositions[id] then
@@ -107,6 +124,8 @@ local function ensureCaptureWatcher()
 end
 function M:Register(id,frame,defaultPosition)
  if type(id)~='string' or not frame then return false end
+ if nativeEditModeActive() then self.deferredProfileApply=true end
+ local isNewFrame=self.frames[id]~=frame
  self.frames[id]=frame
  if not self.defaultPositions[id] then
   local initial=copyDefaultPosition(defaultPosition)
@@ -118,17 +137,23 @@ function M:Register(id,frame,defaultPosition)
   end
  end
  local pending=pendingPositions[id]
- local saved=db()[id]
+ local saved=self.activeSavedPositions and self.activeSavedPositions[id]
+ if self.activeSavedPositions==nil then saved=db()[id] end
  if pending~=nil then
-  if self.defaultPositions[id] and not combat() then
+  if self.defaultPositions[id] and not combat() and not nativeEditModeActive() then
    self:ApplyPendingPositions()
   end
  elseif validSavedPosition(saved) then
-  if self.defaultPositions[id] and not combat() then
+  if self.defaultPositions[id] and not combat() and not nativeEditModeActive() then
    setAnchors(frame,saved)
   else
    pendingPositions[id]=copyPoint(saved)
   end
+ elseif nativeEditModeActive() then
+  pendingPositions[id]=false
+ elseif isNewFrame and self.activeSavedPositions~=nil
+  and self.defaultPositions[id] and not combat() and not nativeEditModeActive() then
+  applyPosition(id,frame,false)
  end
  if pendingDefaults[id] or pendingPositions[id]~=nil then
   ensureCaptureWatcher()
@@ -136,11 +161,16 @@ function M:Register(id,frame,defaultPosition)
  if ns.LayoutEditor and ns.LayoutEditor.active then ns.LayoutEditor:Refresh() end
  return true
 end
-function M:ApplySavedPositions(saved)
+function M:ApplySavedPositions(saved,onlyIDs)
  if combat() then return false end
  saved=type(saved)=='table' and saved or {}
+ self.activeSavedPositions=copySavedPositions(saved)
+ if nativeEditModeActive() then
+  self.deferredProfileApply=true
+  return false,'Blizzard Edit Mode is active; Armory positions will apply when it closes.'
+ end
  for id,frame in pairs(self.frames) do
-  if frame then
+  if frame and (not onlyIDs or onlyIDs[id]) then
    local position=saved[id]
    local requested=validSavedPosition(position) and copyPoint(position) or false
    if not self.defaultPositions[id] then
@@ -158,8 +188,19 @@ function M:ApplySavedPositions(saved)
  end
  return true
 end
+function M:CaptureDefaultPosition(id)
+ local frame=self.frames[id]
+ if not frame or combat() or nativeEditModeActive() then return false end
+ local points=capturePoints(frame)
+ if not points then return false end
+ self.defaultPositions[id]=copyDefaultPosition(points)
+ return true
+end
 function M:Begin()
  if combat() then return false,'Cannot edit layout during combat.' end
+ if nativeEditModeActive() then
+  return false,'Close Blizzard Edit Mode before editing Armory layouts.'
+ end
  self.original={}
  self.pending={}
  for id,frame in pairs(self.frames) do
@@ -169,13 +210,16 @@ function M:Begin()
  return true
 end
 function M:Preview(id)
- if not self.pending or not self.frames[id] or combat() then return false end
+ if not self.pending or not self.frames[id] or combat() or nativeEditModeActive() then return false end
  local p=anchor(self.frames[id]);if not p then return false end
  self.pending[id]=p
  return true
 end
 function M:Apply()
  if not self.pending or combat() then return false end
+ if nativeEditModeActive() then
+  return false,'Close Blizzard Edit Mode before applying Armory layouts.'
+ end
  local store=db()
  for id,p in pairs(self.pending) do store[id]=copyPoint(p) end
  self.original=nil;self.pending=nil
@@ -193,7 +237,7 @@ end
 function M:ResetSelected(id)
  local f=self.frames[id]
  local initial=self.defaultPositions[id]
- if not f or not initial or combat() or not self.pending then return false end
+ if not f or not initial or combat() or nativeEditModeActive() or not self.pending then return false end
  setAnchors(f,initial)
  return self:Preview(id)
 end
@@ -224,7 +268,7 @@ function M:SetGridOption(key,value)
  return true
 end
 function M:SnapPosition(id,ignoreSnap)
- if ignoreSnap or not self:GetGridSettings().snap or combat() then return false end
+ if ignoreSnap or not self:GetGridSettings().snap or combat() or nativeEditModeActive() then return false end
  local f=self.frames[id]
  if not f or (f.IsProtected and f:IsProtected()) then return false end
  local x,y=f:GetCenter();local ux,uy=UIParent:GetCenter()

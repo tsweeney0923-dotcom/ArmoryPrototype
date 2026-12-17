@@ -1786,7 +1786,13 @@ elseif category == 'Whispers' then
           warning:SetJustifyH('LEFT')
           local edit = StyledButton(dialog, 'Edit Shared', 143, 30, true, function()
           local name = dialog.profileName
+          local onConfirmed = dialog.onConfirmed
+          dialog.onConfirmed = nil
           dialog:Hide()
+          if onConfirmed then
+            onConfirmed(name)
+            return
+          end
           local ok, message = pm:SaveCurrentToProfile(name, true)
 info:SetText(ok and ('Saved shared profile: ' .. name)
 or (message or 'Unable to save shared profile.'))
@@ -1795,16 +1801,18 @@ edit:SetPoint('BOTTOMLEFT', 18, 20)
 local copy = StyledButton(dialog, 'Create Duplicate', 143, 30, false, function()
 local name = dialog.profileName
 dialog:Hide()
+dialog.onConfirmed = nil
 frame.profileCreateAssign = nil
 frame:ShowProfileNamePrompt('Duplicate', name)
 end)
 copy:SetPoint('LEFT', edit, 'RIGHT', 8, 0)
 local cancel = StyledButton(dialog, 'Cancel', 143, 30, false,
-function() dialog:Hide() end)
+function() dialog.onConfirmed = nil;dialog:Hide() end)
 cancel:SetPoint('LEFT', copy, 'RIGHT', 8, 0)
 frame.sharedProfileDialog = dialog
-frame.ShowSharedProfilePrompt = function(_, name)
+frame.ShowSharedProfilePrompt = function(_, name, onConfirmed)
 dialog.profileName = name
+dialog.onConfirmed = onConfirmed
 local usage = pm:GetProfileUsage(name)
 warning:SetText(('"%s" has %d character/spec assignment(s). Saving changes affects all users of this profile.'):format(name, #usage))
 dialog:Show()
