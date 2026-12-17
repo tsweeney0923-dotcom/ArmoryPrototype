@@ -51,7 +51,7 @@ The descriptor fields are:
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `apiVersion` | Yes | Must equal `ArmoryThemeAPI.API_VERSION` (currently `1`). |
-| `id` | Yes | Stable, lowercase namespaced identifier matching `publisher.pack.theme`. Do not change it after release. |
+| `id` | Yes | Stable, lowercase namespaced identifier such as `publisher.pack.theme`. At least two dot-separated segments, each starting with `a`–`z` and containing only `a`–`z`, `0`–`9`, `_`, or `-`; at most 96 characters. Do not change it after release. |
 | `name` | Yes | User-facing name, at most 80 characters. |
 | `palette` | No | Partial map of supported color token names to RGB or RGBA arrays. |
 | `textures` | No | Partial map of semantic role names to addon texture paths. |
@@ -73,8 +73,8 @@ Texture paths must be under an addon path and use a BLP, PNG, TGA, or JPEG
 extension. They may refer to this pack's files or to files owned by an addon
 declared as a dependency. API v1 accepts partial role maps; unknown or
 currently unused roles are retained for future core consumers. At present,
-the core consumes `minimap.border.circle` and `minimap.border.square` through
-the existing minimap path.
+the core consumes `minimap.border.circle`, `minimap.border.square`, and
+`settings.background` in the existing minimap and Settings UI.
 
 The API returns `true, id` on success or `false, reason` on rejection. Rejected
 registrations are logged. Invalid descriptors and duplicate IDs cannot replace
@@ -82,12 +82,42 @@ an existing theme. Built-in and legacy IDs are reserved. Registration copies
 the validated palette and texture map so later mutation of the caller's
 descriptor does not alter the registered theme.
 
+### Legacy artwork extension
+
+The existing unnamespaced IDs `modernarmory`, `darkobsidian`, `stormwind`,
+`ironforge`, `darnassus`, `gnomeregan`, `exodar`, `gilneas`, `orgrimmar`,
+`darkspear`, `thunderbluff`, `undercity`, `silvermoon`, and `bilgewater` are
+reserved compatibility exceptions, not valid new theme IDs. Normal
+`RegisterTheme` calls cannot replace them. The existing
+`ArmoryPrototype_ArtPack` may attach artwork to them without modifying their
+name, palette, race mapping, or persisted identity:
+
+```lua
+local addonName = ...
+local ok, reason = ArmoryThemeAPI:RegisterLegacyArtwork(addonName, {
+    apiVersion = 1,
+    id = 'stormwind',
+    textures = {
+        ['settings.background'] =
+            'Interface\\AddOns\\ArmoryPrototype_ArtPack\\Textures\\Themes\\Cities\\stormwind\\SettingsPanel.png',
+    },
+})
+```
+
+Only the existing provider name is currently allowlisted, and its paths must
+belong to that addon. Metadata and palette fields are rejected, as are
+duplicate role registrations. This allowlist is a compatibility policy, **not
+authentication**: WoW addons share a Lua environment and a caller-supplied
+provider name cannot prove identity. Additional providers require a future
+explicit compatibility decision.
+
 ## Fallback and availability behavior
 
 - Partial palettes inherit missing tokens from `modernarmory`.
 - A missing texture role resolves to the corresponding `modernarmory` role;
   if that role has no texture available, the resolver returns `nil` and the
-  caller leaves the decorative layer unapplied.
+  caller leaves the decorative layer unapplied. To preserve its existing
+  appearance, `darkobsidian` does not inherit legacy minimap borders.
 - A provider is available only while WoW reports its addon loaded. Disabling or
   removing it does not rewrite SavedVariables or profile selections. The
   current selection renders with `modernarmory` until that provider registers
@@ -95,9 +125,13 @@ descriptor does not alter the registered theme.
 - The Settings selector enumerates built-in, legacy, and registered themes
   dynamically. If a previously saved external ID is no longer registered, it
   remains visible as an unavailable selection and can be replaced explicitly.
-- Legacy city IDs and race-to-city mapping remain unchanged. The old
-  `ArmoryPrototype_ArtPack` minimap filenames are served only by a compatibility
-  bridge; new registrations are independent of that pack.
+- Legacy city IDs and race-to-city mapping remain unchanged. A compatibility
+  bridge resolves the old `ArmoryPrototype_ArtPack` minimap filenames and the
+  Settings images under `Textures/Themes/Cities/<id>/SettingsPanel.png`, plus
+  `Textures/Themes/DarkObsidian/SettingsPanel.png`. The bridge requires the
+  pack to be loaded; newer registered roles take precedence. Older releases
+  of that pack may lack these Settings images, which cannot be detected by the
+  addon. New theme registrations are independent of that pack.
 - The API validates path shape and extension, but WoW does not provide this
   contract with a filesystem scan. Pack authors must verify every referenced
   file exists in their packaged addon. A role omitted from the descriptor is

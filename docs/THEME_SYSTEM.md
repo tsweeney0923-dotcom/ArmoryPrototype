@@ -14,9 +14,10 @@ renders the `modernarmory` fallback until the provider is available again.
 
 The existing city theme IDs, race-to-city mapping, and minimap artwork paths
 remain supported through a compatibility bridge for
-`ArmoryPrototype_ArtPack`. New packs do not use or depend on that bridge.
-Current module artwork integration remains limited to the existing minimap
-art; registering other roles does not yet skin Character Sheet, bags, bank,
+`ArmoryPrototype_ArtPack`. It also resolves the pack's city and Dark Obsidian
+Settings backgrounds. New packs do not use or depend on that bridge.
+Current artwork consumers are the existing minimap and Settings background;
+registering other roles does not yet skin Character Sheet, bags, bank,
 action bars, Game Menu, Quest Tracker, World Map, or Settings controls.
 
 See [External theme registration](ART_PACK_API.md) for the API v1 contract,

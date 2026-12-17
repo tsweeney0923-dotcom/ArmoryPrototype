@@ -48,13 +48,14 @@ local paletteDescriptor = {
     apiVersion = 1,
     id = 'tests.palette.one',
     name = 'Palette Only',
-    palette = {accent = {0.12, 0.34, 0.56}},
+    palette = {accent = {0.12, 0.34, 0.56}, card = {0.2, 0.3, 0.4, 0.9}},
 }
 local paletteOK, paletteID = api:RegisterTheme('Armory_Theme_Palette', paletteDescriptor)
 assert(paletteOK and paletteID == 'tests.palette.one')
 paletteDescriptor.palette.accent[1] = 1
 local paletteTokens = manager:GetThemeTokens(paletteID)
 assert(paletteTokens.accent[1] == 0.12)
+assert(paletteTokens.card[1] == 0.2)
 assert(paletteTokens.background[1] == manager.themes.modernarmory.tokens.background[1])
 assert(manager:IsThemeAvailable(paletteID))
 
@@ -88,6 +89,8 @@ assert(combinedOK and combinedID == 'tests.combined')
 assert(manager:GetThemeTokens(combinedID).accent[1] == 0.8)
 assert(manager:GetTextureForRole('settings.background', combinedID)
     == 'Interface\\AddOns\\Armory_Theme_Combined\\Textures\\settings.blp')
+assert(manager:GetTextureFor('Settings', combinedID)
+    == 'Interface\\AddOns\\Armory_Theme_Combined\\Textures\\settings.blp')
 
 local duplicateOK, duplicateError = api:RegisterTheme('Armory_Theme_Artwork', {
     apiVersion = 1,
@@ -119,6 +122,10 @@ local invalidDescriptors = {
     {apiVersion = 2, id = 'tests.bad.version', name = 'Bad Version',
         palette = {accent = {1, 1, 1}}},
     {apiVersion = 1, id = 'not-namespaced', name = 'Bad ID',
+        palette = {accent = {1, 1, 1}}},
+    {apiVersion = 1, id = 'tests.2bad', name = 'Bad Segment',
+        palette = {accent = {1, 1, 1}}},
+    {apiVersion = 1, id = 'Tests.uppercase', name = 'Bad Case',
         palette = {accent = {1, 1, 1}}},
     {apiVersion = 1, id = 'tests.empty', name = 'Empty'},
     {apiVersion = 1, id = 'tests.bad.color', name = 'Bad Color',
@@ -190,14 +197,77 @@ assert(not manager:IsThemeAvailable('stormwind'))
 assert(manager:GetTextureFor('Minimap', 'stormwind') == nil)
 enabledAddons.ArmoryPrototype_ArtPack = true
 assert(manager:IsThemeAvailable('stormwind'))
+local cityIDs = {'modernarmory', 'stormwind', 'ironforge', 'darnassus', 'gnomeregan',
+    'exodar', 'gilneas', 'orgrimmar', 'darkspear', 'thunderbluff', 'undercity',
+    'silvermoon', 'bilgewater'}
+for _, id in ipairs(cityIDs) do
+    assert(manager:GetTextureFor('Settings', id)
+        == manager.textureRoot .. 'Cities\\' .. id .. '\\SettingsPanel.png')
+end
+assert(manager:GetTextureFor('Settings', 'darkobsidian')
+    == manager.textureRoot .. 'DarkObsidian\\SettingsPanel.png')
+assert(manager:GetTextureFor('Settings', 'autorace')
+    == manager.textureRoot .. 'Cities\\stormwind\\SettingsPanel.png')
+
+local originalCity = manager.themes.stormwind
+local legacyDescriptor = {
+    apiVersion = 1,
+    id = 'stormwind',
+    textures = {
+        ['settings.background'] =
+            'Interface\\AddOns\\ArmoryPrototype_ArtPack\\Textures\\Themes\\Cities\\stormwind\\SettingsPanel.png',
+    },
+}
+assert(not api:RegisterLegacyArtwork('Armory_Theme_Artwork', legacyDescriptor))
+assert(not api:RegisterLegacyArtwork('ArmoryPrototype_ArtPack', {
+    apiVersion = 1, id = 'stormwind', name = 'Replacement', textures = legacyDescriptor.textures,
+}))
+assert(not api:RegisterLegacyArtwork('ArmoryPrototype_ArtPack', {
+    apiVersion = 1, id = 'stormwind',
+    textures = {['settings.background'] = 'Interface\\AddOns\\Other\\SettingsPanel.png'},
+}))
+assert(api:RegisterLegacyArtwork('ArmoryPrototype_ArtPack', legacyDescriptor))
+assert(not api:RegisterLegacyArtwork('ArmoryPrototype_ArtPack', legacyDescriptor))
+assert(manager.themes.stormwind == originalCity and originalCity.name == 'Stormwind')
+assert(manager:GetTextureFor('Settings', 'stormwind') == legacyDescriptor.textures['settings.background'])
+assert(saved.theme == 'stormwind')
+local appliedTexture, appliedPalette, refreshes, choiceRefreshes
+refreshes = 0
+choiceRefreshes = 0
+ns.settingsWindow = {
+    themeBackground = {SetTexture = function(_, path) appliedTexture = path end},
+    ApplyThemePalette = function(_, tokens) appliedPalette = tokens end,
+    RefreshThemeChoices = function() choiceRefreshes = choiceRefreshes + 1 end,
+}
+ns.MinimapModule = {
+    GetShape = function() return 'Circle' end,
+    RefreshAppearance = function() refreshes = refreshes + 1 end,
+}
+manager:OnAddonLoaded('Unrelated')
+assert(refreshes == 0 and choiceRefreshes == 0)
+manager:OnAddonLoaded('ArmoryPrototype_ArtPack')
+assert(refreshes == 1 and choiceRefreshes == 1
+    and appliedTexture == legacyDescriptor.textures['settings.background'])
+assert(appliedPalette == manager:GetThemeTokens())
 assert(manager:GetTextureFor('Minimap', 'stormwind') ==
     manager.textureRoot .. 'Minimap\\Circle\\stormwind.png')
 assert(manager:GetTextureFor('Minimap', 'darkobsidian') == nil)
 assert(manager:GetTextureFor('Minimap', 'tests.artwork.only') ==
     manager.textureRoot .. 'Minimap\\Circle\\modernarmory.png')
 enabledAddons.ArmoryPrototype_ArtPack = false
+manager:Refresh()
+assert(appliedTexture == nil and saved.theme == 'stormwind')
 assert(manager:GetTextureFor('Minimap', 'stormwind') == nil)
 assert(manager:GetTextureForRole('minimap.border.circle', 'tests.artwork.only') == nil)
+
+UnitClass = function() return 'Unknown', 'UNKNOWN' end
+assert(loadfile('UI/Theme.lua'))('ArmoryPrototype', ns)
+assert(manager:SetTheme(combinedID))
+ns.ApplyTheme()
+assert(appliedTexture == 'Interface\\AddOns\\Armory_Theme_Combined\\Textures\\settings.blp')
+assert(manager:SetTheme(paletteID))
+manager:Refresh()
+assert(appliedTexture == nil and appliedPalette.card[1] == 0.2)
 
 assert(manager:SetTheme('Modern Armory'))
 assert(saved.theme == 'Modern Armory')

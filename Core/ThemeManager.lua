@@ -11,6 +11,8 @@ ns.ThemeManager = {}
 local manager = ns.ThemeManager
 local pendingState = nil
 local LEGACY_ART_PACK = 'ArmoryPrototype_ArtPack'
+local legacyArtwork = {}
+local registeredProviders = {}
 
 -- ============================================================================
 -- THEME REGISTRY
@@ -264,7 +266,53 @@ function manager:RegisterTheme(providerAddon, descriptor)
     end
 
     self.themes[theme.id] = theme
+    registeredProviders[providerAddon] = true
     return true, theme.id
+end
+
+function manager:RegisterLegacyArtwork(providerAddon, descriptor)
+    local function reject(reason)
+        print(('Armory Theme API v1 rejected legacy artwork: %s'):format(reason))
+        return false, reason
+    end
+    if providerAddon ~= LEGACY_ART_PACK then
+        return reject('provider is not authorized for legacy artwork.')
+    end
+    if type(descriptor) ~= 'table' or getmetatable(descriptor) ~= nil
+        or descriptor.apiVersion ~= 1 then
+        return reject('descriptor must be a plain API v1 table.')
+    end
+    for key in pairs(descriptor) do
+        if key ~= 'apiVersion' and key ~= 'id' and key ~= 'textures' then
+            return reject('legacy artwork cannot replace theme metadata or palette.')
+        end
+    end
+    local id = descriptor.id
+    local theme = type(id) == 'string' and self.themes[id]
+    if not theme or (theme.legacyPack ~= LEGACY_ART_PACK
+        and id ~= 'modernarmory' and id ~= 'darkobsidian') then
+        return reject('theme id is not a supported legacy theme.')
+    end
+    local textures, err = CopyTextures(descriptor.textures)
+    if not textures then return reject(err) end
+    if not next(textures) then return reject('at least one texture role is required.') end
+    local existing = legacyArtwork[id]
+    for role, path in pairs(textures) do
+        if not path:match('^Interface\\AddOns\\ArmoryPrototype_ArtPack\\')
+            and not path:match('^Interface/AddOns/ArmoryPrototype_ArtPack/') then
+            return reject('legacy artwork must belong to the authorized provider.')
+        end
+        if existing and existing[role] then
+            return reject(('artwork for "%s" is already registered.'):format(role))
+        end
+    end
+    if not existing then
+        existing = {}
+        legacyArtwork[id] = existing
+    end
+    for role, path in pairs(textures) do existing[role] = path end
+    registeredProviders[providerAddon] = true
+    return true, id
 end
 
 local publicAPI = {
@@ -273,6 +321,10 @@ local publicAPI = {
 
 function publicAPI:RegisterTheme(providerAddon, descriptor)
     return manager:RegisterTheme(providerAddon, descriptor)
+end
+
+function publicAPI:RegisterLegacyArtwork(providerAddon, descriptor)
+    return manager:RegisterLegacyArtwork(providerAddon, descriptor)
 end
 
 _G.ArmoryThemeAPI = publicAPI
@@ -379,10 +431,28 @@ function manager:GetTextureForRole(role, themeSelection)
     if type(role) ~= 'string' then return nil end
     local themeID = self:ResolveThemeID(themeSelection or ns.GetSetting('theme'))
     local theme = self.themes[themeID]
-    if not theme or not self:IsThemeAvailable(themeID) then return nil end
+    if not theme or not self:IsThemeAvailable(themeID) then
+        if themeID ~= 'modernarmory' then
+            return self:GetTextureForRole(role, 'modernarmory')
+        end
+        return nil
+    end
 
     local path = theme.textures and theme.textures[role]
     if path then return path end
+
+    if self:HasArtPack() then
+        local registered = legacyArtwork[themeID]
+        if registered and registered[role] then return registered[role] end
+        if role == 'settings.background' then
+            if themeID == 'darkobsidian' then
+                return self.textureRoot .. 'DarkObsidian\\SettingsPanel.png'
+            end
+            if theme.legacyPack == LEGACY_ART_PACK or themeID == 'modernarmory' then
+                return self.textureRoot .. 'Cities\\' .. themeID .. '\\SettingsPanel.png'
+            end
+        end
+    end
 
     if theme.legacyPack == LEGACY_ART_PACK and self:HasArtPack()
         and (role == 'minimap.border.circle' or role == 'minimap.border.square') then
@@ -391,7 +461,7 @@ function manager:GetTextureForRole(role, themeSelection)
     end
 
     if themeID ~= 'modernarmory' then
-        if theme.core == true then return nil end
+        if themeID == 'darkobsidian' and role:match('^minimap%.') then return nil end
         return self:GetTextureForRole(role, 'modernarmory')
     end
     if self:HasArtPack()
@@ -405,7 +475,7 @@ end
 function manager:GetTextureFor(component, themeSelection)
     local themeID = self:ResolveThemeID(themeSelection or ns.GetSetting('theme'))
     if component == 'Settings' then
-        return nil
+        return self:GetTextureForRole('settings.background', themeID)
     end
     if component == 'Minimap' then
         local shape = ns.MinimapModule and ns.MinimapModule:GetShape() or 'Circle'
@@ -557,6 +627,15 @@ end
 function manager:Refresh()
     if ns.settingsWindow and ns.settingsWindow.themeBackground then
         ns.settingsWindow.themeBackground:SetTexture(self:GetTexture('Settings'))
+    end
+
+    function manager:OnAddonLoaded(loadedAddon)
+        if loadedAddon == LEGACY_ART_PACK or registeredProviders[loadedAddon] then
+            self:Refresh()
+            if ns.settingsWindow and ns.settingsWindow.RefreshThemeChoices then
+                ns.settingsWindow:RefreshThemeChoices()
+            end
+        end
     end
     if ns.ApplyTheme then
         ns.ApplyTheme()

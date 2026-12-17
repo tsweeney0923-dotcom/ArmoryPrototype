@@ -87,6 +87,7 @@ end
 -- ============================================================================
 
 ns.A:RegisterEvent('PLAYER_LOGIN')
+ns.A:RegisterEvent('ADDON_LOADED')
 ns.A:RegisterEvent('PLAYER_EQUIPMENT_CHANGED')
 ns.A:RegisterEvent('PLAYER_SPECIALIZATION_CHANGED')
 ns.A:RegisterEvent('COMBAT_RATING_UPDATE')
@@ -97,9 +98,11 @@ ns.A:RegisterEvent('UNIT_MAXHEALTH')
 -- EVENT HANDLER
 -- ============================================================================
 
-ns.A:SetScript('OnEvent', function(_, event)
+local loggedIn = false
+ns.A:SetScript('OnEvent', function(_, event, loadedAddon)
 
     if event == 'PLAYER_LOGIN' then
+        loggedIn = true
 
         -- ========================================================
         -- ADDON INITIALIZATION
@@ -141,6 +144,8 @@ ns.A:SetScript('OnEvent', function(_, event)
             'Settings: /armorysettings'
         )
 
+    elseif event == 'ADDON_LOADED' then
+        if loggedIn and ns.ThemeManager then ns.ThemeManager:OnAddonLoaded(loadedAddon) end
     elseif (not ns.ModuleManager or ns.ModuleManager:IsEnabled('CharacterSheet'))
         and ns.panel and ns.panel:IsShown() then
 

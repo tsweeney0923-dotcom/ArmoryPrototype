@@ -277,4 +277,15 @@ assert(manager:SaveCurrentToProfile('Source Copy', true))
 assert(ArmoryPrototypeDB.profileSystem.characters.CharacterA.specProfiles[62] == 'Source Copy')
 assert(ArmoryPrototypeDB.profileSystem.characters.CharacterB.profile == 'Source Copy')
 
+assert(manager:CreateProfile('External Theme'))
+namespace.SetSetting('theme', 'example.pack.custom')
+assert(manager:SaveCurrentToProfile('External Theme', true))
+loadAddonFile('Core/ProfileManager.lua')
+manager = namespace.ProfileManager
+assert(manager:GetProfileSettings('External Theme').settings.theme == 'example.pack.custom')
+assert(manager:ApplyProfile('Default'))
+assert(namespace.GetSetting('theme') == 'modernarmory')
+assert(manager:ApplyProfile('External Theme'))
+assert(namespace.GetSetting('theme') == 'example.pack.custom')
+
 print('Profile management tests passed.')

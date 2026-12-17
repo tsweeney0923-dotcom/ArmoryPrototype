@@ -23,6 +23,7 @@ local nav = {
 ns.ThemeStyledButtons = ns.ThemeStyledButtons or setmetatable({}, {__mode='k'})
 ns.ThemeSurfaces = ns.ThemeSurfaces or setmetatable({}, {__mode='k'})
 ns.ThemeBorders = ns.ThemeBorders or setmetatable({}, {__mode='k'})
+ns.ThemeLabels = ns.ThemeLabels or setmetatable({}, {__mode='k'})
 
 local function ThemeTokens()
   return ns.ThemeManager and ns.ThemeManager:GetThemeTokens()
@@ -40,6 +41,7 @@ local function Label(parent, text, size, r, g, b)
   local tokens = ThemeTokens()
   local color = tokens.labelText or tokens.text
   f:SetTextColor(r or color[1], g or color[2], b or color[3])
+  if r == nil and g == nil and b == nil then ns.ThemeLabels[f] = true end
   return f
 end
 
@@ -120,7 +122,7 @@ local function CreateCard(parent, x, y, w, h, bgR, bgG, bgB)
   card.bg._themeBaseColor = {bgR or 0.085, bgG or 0.095, bgB or 0.11, 0.94}
   card.bg._themeRole = 'card'
   local tokens = ThemeTokens()
-  SetColor(card.bg, tokens.id == 'darkobsidian' and tokens.card or card.bg._themeBaseColor)
+  SetColor(card.bg, tokens.id == 'modernarmory' and card.bg._themeBaseColor or tokens.card)
   ns.ThemeSurfaces[card.bg] = true
   ns.ApplyBorder(card, unpack(tokens.cardBorder))
   ns.ThemeBorders[card] = {role='cardBorder', alpha=tokens.cardBorder[4]}
@@ -2681,12 +2683,17 @@ function frame:NavigateToPage(category,subpage)
   RebuildNav()
   return true
 end
+function frame:RefreshThemeChoices()
+  if self:IsShown() and activeCategory == 'Appearance' then
+    Render(activeCategory, activeSubpage)
+  end
+end
 function frame:ApplyThemePalette(tokens)
   tokens = tokens or ThemeTokens()
   for texture in pairs(ns.ThemeSurfaces) do
     local role = texture._themeRole
     local color = tokens[role]
-    if role == 'card' and tokens.id ~= 'darkobsidian' then
+    if role == 'card' and tokens.id == 'modernarmory' then
       color = texture._themeBaseColor
     end
     SetColor(texture, color or texture._themeBaseColor)
@@ -2696,6 +2703,9 @@ function frame:ApplyThemePalette(tokens)
     if color then
       ns.ApplyBorder(themedFrame, color[1], color[2], color[3], color[4] or border.alpha)
     end
+  end
+  for label in pairs(ns.ThemeLabels) do
+    label:SetTextColor(unpack(tokens.labelText or tokens.text))
   end
   for button in pairs(ns.ThemeStyledButtons) do
     if button.RefreshTheme then button:RefreshTheme() end
