@@ -16,6 +16,10 @@ end
 local function isSecret(v)
     return type(issecretvalue) == 'function' and issecretvalue(v)
 end
+local function safeNumber(v)
+    if isSecret(v) then return nil end
+    if type(v) == 'number' and v == v and v ~= math.huge and v ~= -math.huge then return v end
+end
 local function sellGrey()
     if not prefs().sellGrey or not atMerchant or (InCombatLockdown and InCombatLockdown()) then return end
     if type(C_Container) ~= 'table' or type(C_Container.GetContainerNumSlots) ~= 'function'
@@ -46,10 +50,13 @@ end
 local function autoRepair()
     local mode = prefs().repairMode
     if mode == 'off' or not atMerchant or (InCombatLockdown and InCombatLockdown()) then return end
-    if type(CanMerchantRepair) ~= 'function' or not CanMerchantRepair()
-        or type(GetRepairAllCost) ~= 'function' or type(RepairAllItems) ~= 'function' then return end
+    if type(CanMerchantRepair) ~= 'function' then return end
+    local merchantOK, canRepairHere = pcall(CanMerchantRepair)
+    if not merchantOK or isSecret(canRepairHere) or not canRepairHere then return end
+    if type(GetRepairAllCost) ~= 'function' or type(RepairAllItems) ~= 'function' then return end
     local ok, cost, canRepair = pcall(GetRepairAllCost)
-    if not ok or isSecret(cost) or type(cost) ~= 'number' or cost <= 0 or canRepair == false then return end
+    if not ok or isSecret(cost) or isSecret(canRepair) or type(cost) ~= 'number'
+        or cost ~= cost or cost == math.huge or cost == -math.huge or cost <= 0 or canRepair ~= true then return end
     if mode == 'guild' then
         if type(CanGuildBankRepair) ~= 'function' then return end
         local allowed, yes = pcall(CanGuildBankRepair)
@@ -57,14 +64,42 @@ local function autoRepair()
             print('Armory QoL: guild repairs unavailable; no personal funds spent.')
             return
         end
-        pcall(RepairAllItems, true)
-    else
-        if type(GetMoney) == 'function' then
-            local funds = GetMoney()
-            if isSecret(funds) or type(funds) ~= 'number' or funds < cost then return end
+        if type(GetGuildBankWithdrawMoney) ~= 'function' or type(GetGuildBankMoney) ~= 'function' then
+            print('Armory QoL: guild repair funds unavailable; no personal funds spent.')
+            return
         end
-        pcall(RepairAllItems, false)
+        local withdrawOK, withdrawalLimit = pcall(GetGuildBankWithdrawMoney)
+        local balanceOK, bankBalance = pcall(GetGuildBankMoney)
+        withdrawalLimit, bankBalance = safeNumber(withdrawalLimit), safeNumber(bankBalance)
+        if not withdrawOK or not balanceOK or not withdrawalLimit or not bankBalance or bankBalance < 0 then
+            print('Armory QoL: could not verify guild repair funds; no personal funds spent.')
+            return
+        end
+        local guildFunds = withdrawalLimit == -1 and bankBalance
+            or withdrawalLimit >= 0 and math.min(withdrawalLimit, bankBalance)
+        if not guildFunds or guildFunds < cost then
+            print('Armory QoL: guild repair funds are insufficient; no personal funds spent.')
+            return
+        end
+        local repaired, err = pcall(RepairAllItems, true)
+        if not repaired then print('Armory QoL: guild repair failed: ' .. tostring(err)) end
+        return
     end
+    if type(GetMoney) ~= 'function' then
+        print('Armory QoL: money API unavailable; personal repair skipped.')
+        return
+    end
+    local moneyOK, funds = pcall(GetMoney)
+    if not moneyOK or isSecret(funds) or type(funds) ~= 'number' or funds ~= funds
+        or funds == math.huge or funds == -math.huge then
+        print('Armory QoL: could not verify personal funds; repair skipped.')
+        return
+    end
+    if funds < cost then
+        return
+    end
+    local repaired, err = pcall(RepairAllItems)
+    if not repaired then print('Armory QoL: personal repair failed: ' .. tostring(err)) end
 end
 function Q:GetMerchantPreferences()
     return prefs()
@@ -75,10 +110,6 @@ end
 function Q:SetRepairMode(mode)
     if mode ~= 'personal' and mode ~= 'guild' then mode = 'off' end
     prefs().repairMode = mode
-end
-local function safeNumber(v)
-    if type(issecretvalue) == 'function' and issecretvalue(v) then return nil end
-    if type(v) == 'number' and v == v and v ~= math.huge and v ~= -math.huge then return v end
 end
 local function enabled(key)
     return ns.GetSetting and ns.GetSetting(key) == true
@@ -145,7 +176,7 @@ local function repairEstimate()
     if not atMerchant or type(GetRepairAllCost) ~= 'function' then return nil end
     local ok, cost, canRepair = pcall(GetRepairAllCost)
     cost = ok and safeNumber(cost) or nil
-    if not cost or cost <= 0 or canRepair == false then return nil end
+    if not cost or cost <= 0 or isSecret(canRepair) or canRepair ~= true then return nil end
     return 'Repair: ' .. money(cost)
 end
 function Q:Refresh()

@@ -11,24 +11,33 @@ local function number(v)
   v=safe(v)
   return type(v)=='number' and v==v and v~=math.huge and v~=-math.huge and v or nil
 end
+local defaults={combatHUD=false,cooldowns=true,interrupt=true,utility=false,inventoryWarning=true,
+  newItemHighlight=true,recentLoot=true,equipmentSets=true,itemLevel=true,
+  mythic=true,deathCounter=true,keystone=true,battleRes=true,objectives=true,partyUtility=true,
+  combatVisibility=false,lowSpace=5,interruptSpellID=0,trackedSpells={},utilityItems={},
+  layoutPreset='Custom',hudX=0,hudY=-155,historyLimit=30}
+local layoutPresets={Custom=true,Dungeon=true,Raid=true,Solo=true,Minimal=true}
 local function prefs()
   ArmoryPrototypeDB=ArmoryPrototypeDB or {}
   local db=ArmoryPrototypeDB
   db.enhancedQoLPlus=db.enhancedQoLPlus or {}
   local p=db.enhancedQoLPlus
-  local defaults={combatHUD=false,cooldowns=true,interrupt=true,utility=false,inventoryWarning=true,
-    newItemHighlight=true,recentLoot=true,equipmentSets=true,itemLevel=true,
-    mythic=true,deathCounter=true,keystone=true,battleRes=true,objectives=true,partyUtility=true,
-    combatVisibility=false,lowSpace=5,interruptSpellID=0,trackedSpells={},utilityItems={},
-    layoutPreset='Custom',hudX=0,hudY=-155,historyLimit=30}
   for k,v in pairs(defaults) do if p[k]==nil then p[k]=type(v)=='table' and {} or v end end
   return p
 end
 function Q:GetOptions() return prefs() end
 function Q:SetOption(k,v)
+  local default=defaults[k]
+  if default==nil or type(default)~=type(v) or type(v)=='table' then return false end
+  if type(v)=='number' then
+    if not number(v) then return false end
+    if (k=='lowSpace' and (v<0 or v>100 or v~=math.floor(v)))
+      or (k=='interruptSpellID' and (v<0 or v>=100000000 or v~=math.floor(v)))
+      or (k=='historyLimit' and (v<1 or v>100 or v~=math.floor(v))) then return false end
+  elseif k=='layoutPreset' and not layoutPresets[v] then
+    return false
+  end
   local p=prefs()
-  if p[k]==nil then return false end
-  if type(p[k])~=type(v) then return false end
   p[k]=v
   if k=='utility' then self:RebuildUtility() end
   if k=='layoutPreset' then self:ApplyPreset() end
@@ -217,7 +226,11 @@ local function buildUtility()
   Q:RebuildUtility()
 end
 -- Bounded recent loot, with no attempt to treat bank transfers as loot.
-function Q:GetRecentLoot() return recent end
+function Q:GetRecentLoot()
+  local copy={}
+  for i=1,#recent do copy[i]=recent[i] end
+  return copy
+end
 local events=CreateFrame('Frame')
 for _,e in ipairs({'PLAYER_LOGIN','PLAYER_ENTERING_WORLD','PLAYER_REGEN_ENABLED','BAG_UPDATE_DELAYED',
   'SPELL_UPDATE_COOLDOWN','CHALLENGE_MODE_START','CHALLENGE_MODE_COMPLETED',
@@ -228,7 +241,7 @@ events:SetScript('OnEvent',function(_,event,msg)
   if event=='PLAYER_LOGIN' then createHUD();buildUtility();Q:ApplyPreset() end
   if event=='PLAYER_REGEN_ENABLED' and Q.pendingUtility then Q.pendingUtility=nil;Q:RebuildUtility() end
   if event=='PLAYER_REGEN_ENABLED' and Q.pendingPreset then Q.pendingPreset=nil;Q:ApplyPreset() end
-  if event=='CHAT_MSG_LOOT' and prefs().recentLoot and type(safe(msg))=='string' then
+  if event=='CHAT_MSG_LOOT' and msg~=nil and prefs().recentLoot and type(safe(msg))=='string' then
     table.insert(recent,1,msg)
     while #recent>math.max(1,math.min(100,number(prefs().historyLimit) or 30)) do table.remove(recent) end
   end
