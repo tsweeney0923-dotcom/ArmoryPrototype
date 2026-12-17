@@ -97,7 +97,10 @@ local function refreshRows()
                 GameTooltip:SetText(self.result.name or '')
                 GameTooltip:AddLine(self.result.location or '')
                 GameTooltip:AddLine(self.result.character or '')
-                GameTooltip:AddLine(self.result.cached and 'CACHED QUANTITY' or 'LIVE / CACHED', 1, .7, .3)
+                GameTooltip:AddLine(
+                    self.result.cached and 'CACHED SNAPSHOT' or 'CURRENT CHARACTER SNAPSHOT',
+                    1, .7, .3
+                )
                 GameTooltip:Show()
             end)
             row:SetScript('OnLeave', function()

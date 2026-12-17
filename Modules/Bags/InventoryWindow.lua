@@ -17,6 +17,8 @@ local SIZE,GAP,COLS=36,4,11
 local MIN_CATEGORY_WIDTH=180
 local headerMeasure
 local layoutApplyPending=false
+local lastCaptureError
+local lastCaptureSucceeded=false
 local function db()
  ArmoryPrototypeDB=ArmoryPrototypeDB or {}
  ArmoryPrototypeDB.inventoryUI=ArmoryPrototypeDB.inventoryUI or {mode='category',scale=1}
@@ -249,7 +251,7 @@ local function headerRequiredWidth(label,hasAction)
  headerMeasure:SetText(label or '')
  return math.ceil(headerMeasure:GetStringWidth()+12+(hasAction and 24 or 0))
 end
-function W:Refresh(reflowOnly)
+function W:Refresh(reflowOnly, captureCurrent)
  if not win or not win:IsShown() then return end
  if InCombatLockdown and InCombatLockdown() then return end
  local layout=C:GetLayoutSettings()
@@ -261,13 +263,24 @@ function W:Refresh(reflowOnly)
  local current=not accountBankMode and key==D:GetKey()
  local snapshot
  local items
+ local capturePending=D.IsCapturePending and D:IsCapturePending()
+ if current and not reflowOnly and (captureCurrent~=false or capturePending) then
+  local captured,reason=D:Capture()
+  lastCaptureSucceeded=captured==true
+  if lastCaptureSucceeded then
+   lastCaptureError=nil
+  else
+   lastCaptureError=reason or 'unknown'
+  end
+  capturePending=D.IsCapturePending and D:IsCapturePending() or false
+ end
+ local liveSnapshot=current and lastCaptureSucceeded and not capturePending
  if accountBankMode then
   items,snapshot=getAccountStorageItems(selectedKey=='WARBAND' and 'WARBAND' or selectedKey)
  else
   items=D:GetItems(key)
  end
- if current and not reflowOnly then D:Capture() end
- local pendingItems=current and mode=='category' and D:GetNewItems(key) or {}
+ local pendingItems=liveSnapshot and mode=='category' and D:GetNewItems(key) or {}
  local pendingByIdentity,newItems={},{}
  for _,item in ipairs(pendingItems) do
   if not (issecretvalue and issecretvalue(item.identity)) and type(item.identity)=='string' then
@@ -343,10 +356,10 @@ function W:Refresh(reflowOnly)
   local function drawItems(list,x,top,columns)
    for i,item in ipairs(list) do
     used=used+1
-    local pool=current and liveSlots or cachedSlots
+    local pool=liveSnapshot and liveSlots or cachedSlots
     local b=pool[used]
-    if not b then b=makeSlot(current,item);pool[used]=b end
-    if current then
+    if not b then b=makeSlot(liveSnapshot,item);pool[used]=b end
+    if liveSnapshot then
      resetNewItemVisuals(b)
      local parent=getLiveBagParent(item.bag)
      if b:GetParent()~=parent then b:SetParent(parent) end
@@ -366,7 +379,7 @@ function W:Refresh(reflowOnly)
      b.border:SetBackdrop({edgeFile='Interface\\Tooltips\\UI-Tooltip-Border',edgeSize=borderSize})
      b.armoryBorderSize=borderSize
     end
-    if current and type(SetItemButtonCount)=='function' then
+    if liveSnapshot and type(SetItemButtonCount)=='function' then
      SetItemButtonCount(b,type(n)=='number' and n>1 and n or nil)
      if b.Count then b.Count:Hide() end
     end
@@ -497,7 +510,7 @@ function W:Refresh(reflowOnly)
   end
   if #blocks>0 then y=y+rowHeight+9 end
   if W.emptySummary then W.emptySummary:Hide() end
-  if current then
+  if liveSnapshot then
    local empty=getEmptyBagSlots()
    if #empty>0 then
     drawHeader('Empty',0,y,viewportWidth)
@@ -522,8 +535,8 @@ function W:Refresh(reflowOnly)
     y=y+SIZE+GAP+9
    end
   end
-  local activeSlots=current and liveSlots or cachedSlots
-  local inactiveSlots=current and cachedSlots or liveSlots
+  local activeSlots=liveSnapshot and liveSlots or cachedSlots
+  local inactiveSlots=liveSnapshot and cachedSlots or liveSlots
   for i=used+1,#activeSlots do activeSlots[i]:Hide() end
   for i=1,#inactiveSlots do inactiveSlots[i]:Hide() end
  for i=headerCount+1,#headers do headers[i]:Hide() end
@@ -557,7 +570,12 @@ function W:Refresh(reflowOnly)
   subtitle:SetText('READ ONLY | '..displayCount..' cached items | '..
    (timestamp and type(date)=='function' and date('%Y-%m-%d %H:%M',timestamp) or 'Cache unavailable'))
  elseif not snapshot then
-  subtitle:SetText((current and 'LIVE' or 'CACHED')..' | '..displayCount..' items | '..(record and date('%Y-%m-%d %H:%M',record.updated or time()) or 'Not recorded'))
+  local freshness=liveSnapshot and 'LIVE'
+   or (current and (record and 'STALE SNAPSHOT' or 'SNAPSHOT UNAVAILABLE') or 'CACHED')
+  local captureFailure=current and not liveSnapshot and lastCaptureError
+   and (' | Capture failed: '..tostring(lastCaptureError)) or ''
+  subtitle:SetText(freshness..captureFailure..' | '..displayCount..' items | '..
+   (record and date('%Y-%m-%d %H:%M',record.updated or time()) or 'Not recorded'))
  end
 end
 local function buildBrowser()
@@ -913,7 +931,7 @@ function W:Build()
   local value=self:GetText() or ''
   filter=string.lower(value)
   if value~='' then clearSearch:Show() else clearSearch:Hide() end
-  W:Refresh()
+  W:Refresh(false,false)
  end)
  search:SetScript('OnEscapePressed',function(self)self:ClearFocus()end)
  local bagButton=CreateFrame('Button',nil,win)
@@ -1107,7 +1125,7 @@ function W:Toggle()
 end
 SLASH_ARMORYINVENTORY1='/armoryinventory'
 SlashCmdList.ARMORYINVENTORY=function()W:Toggle()end
-local events=CreateFrame('Frame');events:RegisterEvent('BAG_UPDATE_DELAYED');events:RegisterEvent('PLAYER_EQUIPMENT_CHANGED');events:RegisterEvent('PLAYER_REGEN_ENABLED');events:RegisterEvent('GET_ITEM_INFO_RECEIVED')
+local events=CreateFrame('Frame');events:RegisterEvent('PLAYER_ENTERING_WORLD');events:RegisterEvent('BAG_UPDATE_DELAYED');events:RegisterEvent('PLAYER_EQUIPMENT_CHANGED');events:RegisterEvent('PLAYER_REGEN_ENABLED');events:RegisterEvent('ITEM_PUSH');events:RegisterEvent('BANKFRAME_OPENED');events:RegisterEvent('BANKFRAME_CLOSED');events:RegisterEvent('GET_ITEM_INFO_RECEIVED')
 events:SetScript('OnEvent',function(_,event,itemID,success)
  if event=='GET_ITEM_INFO_RECEIVED' then
   if type(itemID)=='number' and vendorInfoPending[itemID] then
