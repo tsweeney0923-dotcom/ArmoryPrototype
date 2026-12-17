@@ -1,0 +1,7 @@
+## Interface: 120001
+## Title: Armory Theme API Example
+## Notes: Minimal color-only external theme registration example
+## Version: 1.0.0
+## Dependencies: ArmoryPrototype
+
+Armory_Theme_Example.lua

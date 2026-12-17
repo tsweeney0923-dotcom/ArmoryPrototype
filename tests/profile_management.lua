@@ -54,7 +54,7 @@ ArmoryPrototypeDB = {
                         preferredEngine = 'armory',
                         legacyPreference = {preserve = true},
                     },
-                    orders = {62 = {'health', 'power'}},
+                    orders = {[62] = {'health', 'power'}},
                     whispers = {tabs = {'one'}, history = {'do not copy'}},
                     enhancedQoLPlus = {combatHUD = false},
                     inventoryCache = {characters = {ShouldNotCopy = true}},

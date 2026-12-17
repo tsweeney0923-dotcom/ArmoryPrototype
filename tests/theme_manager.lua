@@ -1,14 +1,24 @@
-local artPackLoaded = false
+local enabledAddons = {
+    Armory_Theme_Palette = true,
+    Armory_Theme_Artwork = true,
+    Armory_Theme_Combined = true,
+    Armory_Theme_Unloaded = false,
+}
 local saved = {
     theme = 'modernarmory',
     accentMode = 'class',
     customColor = {0.85, 0.67, 0.32},
     factionEmblem = true,
 }
+local originalPrint = print
+local printedErrors = {}
 
+print = function(message)
+    printedErrors[#printedErrors + 1] = message
+end
 C_AddOns = {
     IsAddOnLoaded = function(name)
-        return name == 'ArmoryPrototype_ArtPack' and artPackLoaded
+        return enabledAddons[name] == true
     end,
 }
 UnitFactionGroup = function() return 'Alliance' end
@@ -25,48 +35,174 @@ local ns = {
 assert(loadfile('Core/ThemeManager.lua'))('ArmoryPrototype', ns)
 
 local manager = ns.ThemeManager
+local api = ArmoryThemeAPI
+assert(api.API_VERSION == 1)
 assert(saved.theme == 'modernarmory')
 assert(manager.themes.darkobsidian.name == 'Dark Obsidian')
-assert(manager:IsThemeAvailable('darkobsidian'))
 assert(manager:GetActiveThemeID() == 'modernarmory')
-local darkTokens = manager:GetThemeTokens('darkobsidian')
-assert(darkTokens.id == 'darkobsidian')
-assert(darkTokens.selected[3] > darkTokens.selected[1])
+assert(manager.raceThemes.Human == 'stormwind')
+assert(manager.raceThemes.Orc == 'orgrimmar')
+assert(manager:GetThemeTokens('darkobsidian').id == 'darkobsidian')
 
-assert(manager:SetTheme('darkobsidian'))
-assert(saved.theme == 'darkobsidian')
-assert(manager:GetActiveThemeID() == 'darkobsidian')
-assert(manager:GetTextureFor('Minimap', 'darkobsidian') == nil)
+local paletteDescriptor = {
+    apiVersion = 1,
+    id = 'tests.palette.one',
+    name = 'Palette Only',
+    palette = {accent = {0.12, 0.34, 0.56}},
+}
+local paletteOK, paletteID = api:RegisterTheme('Armory_Theme_Palette', paletteDescriptor)
+assert(paletteOK and paletteID == 'tests.palette.one')
+paletteDescriptor.palette.accent[1] = 1
+local paletteTokens = manager:GetThemeTokens(paletteID)
+assert(paletteTokens.accent[1] == 0.12)
+assert(paletteTokens.background[1] == manager.themes.modernarmory.tokens.background[1])
+assert(manager:IsThemeAvailable(paletteID))
+
+local artworkOK, artworkID = api:RegisterTheme('Armory_Theme_Artwork', {
+    apiVersion = 1,
+    id = 'tests.artwork.only',
+    name = 'Artwork Only',
+    textures = {
+        ['inventory.slot.normal'] =
+            'Interface\\AddOns\\Armory_Theme_Artwork\\Textures\\slot.png',
+    },
+})
+assert(artworkOK and artworkID == 'tests.artwork.only')
+assert(manager:GetTextureForRole('inventory.slot.normal', artworkID)
+    == 'Interface\\AddOns\\Armory_Theme_Artwork\\Textures\\slot.png')
+assert(manager:GetThemeTokens(artworkID).text[1]
+    == manager.themes.modernarmory.tokens.text[1])
+assert(manager:IsThemeAvailable(artworkID))
+
+local combinedOK, combinedID = api:RegisterTheme('Armory_Theme_Combined', {
+    apiVersion = 1,
+    id = 'tests.combined',
+    name = 'Combined Theme',
+    palette = {accent = {0.8, 0.6, 0.2}},
+    textures = {
+        ['settings.background'] =
+            'Interface\\AddOns\\Armory_Theme_Combined\\Textures\\settings.blp',
+    },
+})
+assert(combinedOK and combinedID == 'tests.combined')
+assert(manager:GetThemeTokens(combinedID).accent[1] == 0.8)
+assert(manager:GetTextureForRole('settings.background', combinedID)
+    == 'Interface\\AddOns\\Armory_Theme_Combined\\Textures\\settings.blp')
+
+local duplicateOK, duplicateError = api:RegisterTheme('Armory_Theme_Artwork', {
+    apiVersion = 1,
+    id = 'tests.artwork.only',
+    name = 'Duplicate',
+    palette = {accent = {1, 0, 0}},
+})
+assert(not duplicateOK and duplicateError:match('already registered'))
+assert(manager.themes['tests.artwork.only'].name == 'Artwork Only')
+local reservedOK = api:RegisterTheme('Armory_Theme_Artwork', {
+    apiVersion = 1,
+    id = 'modernarmory',
+    name = 'Replacement',
+    palette = {accent = {1, 0, 0}},
+})
+assert(not reservedOK and manager.themes.modernarmory.name == 'Modern Armory')
+
+local unloadedOK, unloadedID = api:RegisterTheme('Armory_Theme_Unloaded', {
+    apiVersion = 1,
+    id = 'tests.unloaded',
+    name = 'Not Loaded Yet',
+    palette = {accent = {0.4, 0.4, 0.4}},
+})
+assert(unloadedOK and not manager:IsThemeAvailable(unloadedID))
+enabledAddons.Armory_Theme_Unloaded = true
+assert(manager:IsThemeAvailable(unloadedID))
+
+local invalidDescriptors = {
+    {apiVersion = 2, id = 'tests.bad.version', name = 'Bad Version',
+        palette = {accent = {1, 1, 1}}},
+    {apiVersion = 1, id = 'not-namespaced', name = 'Bad ID',
+        palette = {accent = {1, 1, 1}}},
+    {apiVersion = 1, id = 'tests.empty', name = 'Empty'},
+    {apiVersion = 1, id = 'tests.bad.color', name = 'Bad Color',
+        palette = {accent = {1, 2, 1}}},
+    {apiVersion = 1, id = 'tests.bad.role', name = 'Bad Role',
+        textures = {['../bad'] = 'Interface\\AddOns\\Bad\\bad.png'}},
+    {apiVersion = 1, id = 'tests.bad.path', name = 'Bad Path',
+        textures = {['panel.background'] = 'Interface\\AddOns\\Bad\\missing.txt'}},
+}
+for index, descriptor in ipairs(invalidDescriptors) do
+    local ok = api:RegisterTheme('Armory_Theme_Invalid', descriptor)
+    assert(not ok, 'invalid descriptor ' .. index .. ' was accepted')
+end
+assert(not api:RegisterTheme('Bad Provider!', {
+    apiVersion = 1,
+    id = 'tests.bad.provider',
+    name = 'Bad Provider',
+    palette = {accent = {1, 1, 1}},
+}))
+assert(not api:RegisterTheme('Armory_Theme_Invalid', setmetatable({
+    apiVersion = 1,
+    id = 'tests.bad.metatable',
+    name = 'Metatable',
+    palette = {accent = {1, 1, 1}},
+}, {__index = function() error('descriptor metamethod executed') end})))
+assert(#printedErrors >= #invalidDescriptors + 2)
+
+local options = manager:GetThemeOptions()
+local listed = {}
+for _, option in ipairs(options) do
+    listed[option.id] = true
+end
+assert(listed.modernarmory and listed.darkobsidian and listed.stormwind)
+assert(listed['tests.palette.one'] and listed['tests.artwork.only'] and listed['tests.combined'])
+
+assert(manager:SetTheme(paletteID))
+assert(saved.theme == paletteID)
+enabledAddons.Armory_Theme_Palette = false
+assert(manager:GetActiveThemeID() == 'modernarmory')
+assert(saved.theme == paletteID)
+options = manager:GetThemeOptions(saved.theme)
+local preservedUnavailable = false
+for _, option in ipairs(options) do
+    if option.id == paletteID then
+        preservedUnavailable = not option.available
+    end
+end
+assert(preservedUnavailable)
+
+manager:BeginPreview()
+manager:GetPending().accentMode = 'gold'
+assert(manager:ApplyPending())
+assert(saved.theme == paletteID)
+assert(saved.accentMode == 'gold')
+enabledAddons.Armory_Theme_Palette = true
+assert(manager:GetActiveThemeID() == paletteID)
+
+saved.theme = 'tests.uninstalled.theme'
+assert(manager:GetActiveThemeID() == 'modernarmory')
+options = manager:GetThemeOptions(saved.theme)
+assert(options[#options].id == saved.theme and not options[#options].available)
+manager:BeginPreview()
+manager:GetPending().accentMode = 'class'
+assert(manager:ApplyPending())
+assert(saved.theme == 'tests.uninstalled.theme')
 
 assert(manager:SetTheme('stormwind'))
-assert(saved.theme == 'stormwind')
 assert(not manager:IsThemeAvailable('stormwind'))
-assert(manager:GetActiveThemeID() == 'modernarmory')
 assert(manager:GetTextureFor('Minimap', 'stormwind') == nil)
-
-manager:BeginPreview()
-local pending = manager:GetPending()
-pending.theme = 'unknown-theme'
-pending.accentMode = 'gold'
-assert(not manager:ApplyPending())
-assert(saved.theme == 'stormwind')
-assert(saved.accentMode == 'class')
-
-manager:BeginPreview()
-pending = manager:GetPending()
-pending.theme = 'stormwind'
-assert(manager:ApplyPending())
-assert(saved.theme == 'stormwind')
-assert(manager:GetActiveThemeID() == 'modernarmory')
-
-artPackLoaded = true
+enabledAddons.ArmoryPrototype_ArtPack = true
 assert(manager:IsThemeAvailable('stormwind'))
-assert(manager:GetActiveThemeID() == 'stormwind')
 assert(manager:GetTextureFor('Minimap', 'stormwind') ==
     manager.textureRoot .. 'Minimap\\Circle\\stormwind.png')
 assert(manager:GetTextureFor('Minimap', 'darkobsidian') == nil)
+assert(manager:GetTextureFor('Minimap', 'tests.artwork.only') ==
+    manager.textureRoot .. 'Minimap\\Circle\\modernarmory.png')
+enabledAddons.ArmoryPrototype_ArtPack = false
+assert(manager:GetTextureFor('Minimap', 'stormwind') == nil)
+assert(manager:GetTextureForRole('minimap.border.circle', 'tests.artwork.only') == nil)
 
 assert(manager:SetTheme('Modern Armory'))
 assert(saved.theme == 'Modern Armory')
 assert(manager:GetActiveThemeID() == 'modernarmory')
+assert(not manager:SetTheme('unknown-theme'))
+
+print = originalPrint
 print('Theme manager tests passed')

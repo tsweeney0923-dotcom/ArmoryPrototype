@@ -1479,40 +1479,29 @@ elseif category == 'Whispers' then
         info:SetText('Theme Manager not loaded. Check ArmoryPrototype.toc.')
       else
         local p = manager:GetPending()
-        local choices = {
-          {'Modern Armory','modernarmory'},
-          {'Dark Obsidian','darkobsidian'},
-          {'Auto Faction','autofaction'},
-          {'Auto Race','autorace'},
-          {'Stormwind','stormwind'}, {'Ironforge','ironforge'},
-          {'Darnassus','darnassus'}, {'Gnomeregan','gnomeregan'},
-          {'Exodar','exodar'}, {'Gilneas','gilneas'},
-          {'Orgrimmar','orgrimmar'}, {'Darkspear','darkspear'},
-          {'Thunder Bluff','thunderbluff'}, {'Undercity','undercity'},
-          {'Silvermoon','silvermoon'}, {'Bilgewater','bilgewater'},
-        }
+        local choices = manager:GetThemeOptions(p.theme)
         info:SetText('Preview your appearance. Only Apply changes the active theme.')
         previewTitle:SetText('BASE THEME')
         frame.accentPreview:Hide()
         accentText:Hide()
         local themeName = 'Modern Armory'
         for _, choice in ipairs(choices) do
-          if p.theme == choice[2] then themeName = choice[1] break end
-        end
-        local selectedTheme = manager.themes[manager:ResolveThemeID(p.theme)]
-        if selectedTheme and selectedTheme.core ~= true
-            and not manager:IsThemeAvailable(manager:ResolveThemeID(p.theme)) then
-          themeName = themeName .. ' (Art Pack unavailable)'
+          if p.theme == choice.id then
+            themeName = choice.name
+            if not choice.available then
+              themeName = themeName .. ' (unavailable)'
+            end
+            break
+          end
         end
         AddButton('Theme: ' .. themeName .. '  v', 248, -215, 220, function(owner)
           if MenuUtil and MenuUtil.CreateContextMenu then
             MenuUtil.CreateContextMenu(owner, function(_, root)
               root:CreateTitle('Select Theme')
               for _, choice in ipairs(choices) do
-                local label, id = choice[1], choice[2]
-                local record = manager.themes[id]
-                if record and record.core ~= true and not manager:IsThemeAvailable(id) then
-                  label = label .. ' (Art Pack unavailable)'
+                local label, id = choice.name, choice.id
+                if not choice.available then
+                  label = label .. ' (unavailable)'
                 end
                 root:CreateButton(label, function()
                   p.theme = id
@@ -1522,8 +1511,8 @@ elseif category == 'Whispers' then
             end)
           else
             for i, choice in ipairs(choices) do
-              if choice[2] == p.theme then
-                p.theme = choices[(i % #choices) + 1][2]
+              if choice.id == p.theme then
+                p.theme = choices[(i % #choices) + 1].id
                 Render('Appearance', 'Themes')
                 return
               end
