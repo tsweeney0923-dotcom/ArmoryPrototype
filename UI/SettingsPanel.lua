@@ -20,11 +20,26 @@ local nav = {
   {'Developer Tools',{'Performance','Module Profiler','Bug Catcher','Debug Log','Garbage Collection'}},
 }
 
+ns.ThemeStyledButtons = ns.ThemeStyledButtons or setmetatable({}, {__mode='k'})
+ns.ThemeSurfaces = ns.ThemeSurfaces or setmetatable({}, {__mode='k'})
+ns.ThemeBorders = ns.ThemeBorders or setmetatable({}, {__mode='k'})
+
+local function ThemeTokens()
+  return ns.ThemeManager and ns.ThemeManager:GetThemeTokens()
+    or {text={0.88,0.86,0.80},muted={0.78,0.77,0.73}}
+end
+
+local function SetColor(texture, color)
+  if texture and color then texture:SetColorTexture(unpack(color)) end
+end
+
 local function Label(parent, text, size, r, g, b)
   local f = parent:CreateFontString(nil, 'OVERLAY', 'GameFontNormal')
   f:SetFont(STANDARD_TEXT_FONT, size or 12, 'OUTLINE')
   f:SetText(text or '')
-  f:SetTextColor(r or 0.92, g or 0.90, b or 0.84)
+  local tokens = ThemeTokens()
+  local color = tokens.labelText or tokens.text
+  f:SetTextColor(r or color[1], g or color[2], b or color[3])
   return f
 end
 
@@ -37,47 +52,62 @@ local function StyledButton(parent, text, width, height, isPrimary, callback)
 
   b.hl = b:CreateTexture(nil, 'HIGHLIGHT')
   b.hl:SetAllPoints()
-  b.hl:SetColorTexture(1, 0.85, 0.45, 0.12)
 
   b.label = Label(b, text, 12)
   b.label:SetPoint('CENTER', 0, 0)
 
   function b:SetSelected(selected)
     self._selected = selected
-    if selected or self._isPrimary then
-      self.bg:SetColorTexture(0.28, 0.22, 0.11, 0.96)
-      ns.ApplyBorder(self, 0.86, 0.67, 0.32, 0.95)
-      self.label:SetTextColor(1, 0.92, 0.65)
+    self:RefreshTheme()
+  end
+
+  function b:RefreshTheme()
+    local tokens = ThemeTokens()
+    SetColor(self.hl, tokens.hover)
+    if self._disabled then
+      SetColor(self.bg, tokens.disabled)
+      self.label:SetTextColor(unpack(tokens.disabledText))
+      ns.ApplyBorder(self, unpack(tokens.borderDisabled))
+    elseif self._selected then
+      SetColor(self.bg, tokens.selected)
+      self.label:SetTextColor(unpack(tokens.accentText))
+      ns.ApplyBorder(self, unpack(tokens.borderAccent))
+    elseif self._isPrimary then
+      SetColor(self.bg, tokens.primary)
+      self.label:SetTextColor(unpack(tokens.accentText))
+      ns.ApplyBorder(self, unpack(tokens.borderAccent))
     else
-      self.bg:SetColorTexture(0.10, 0.11, 0.13, 0.95)
-      ns.ApplyBorder(self, 0.32, 0.29, 0.23, 0.85)
-      self.label:SetTextColor(0.88, 0.86, 0.80)
+      SetColor(self.bg, tokens.button)
+      self.label:SetTextColor(unpack(tokens.text))
+      ns.ApplyBorder(self, unpack(tokens.border))
     end
   end
 
   function b:SetDisabledState(disabled)
+    self._disabled = disabled == true
     if disabled then
       self:Disable()
-      self.bg:SetColorTexture(0.08, 0.09, 0.10, 0.70)
-      ns.ApplyBorder(self, 0.20, 0.19, 0.17, 0.50)
-      self.label:SetTextColor(0.45, 0.44, 0.42)
     else
       self:Enable()
-      self:SetSelected(self._selected)
     end
+    self:RefreshTheme()
   end
 
   b._isPrimary = isPrimary
+  ns.ThemeStyledButtons[b] = true
   b:SetSelected(false)
   if callback then b:SetScript('OnClick', callback) end
   return b
 end
 
-local function Block(parent, x, y, w, h, r, g, b, a)
+local function Block(parent, x, y, w, h, r, g, b, a, themeRole)
   local t = parent:CreateTexture(nil, 'BACKGROUND')
   t:SetPoint('TOPLEFT', x, y)
   t:SetSize(w, h)
-  t:SetColorTexture(r or 0.10, g or 0.11, b or 0.13, a or 0.96)
+  t._themeBaseColor = {r or 0.10, g or 0.11, b or 0.13, a or 0.96}
+  t._themeRole = themeRole
+  SetColor(t, (themeRole and ThemeTokens()[themeRole]) or t._themeBaseColor)
+  if themeRole then ns.ThemeSurfaces[t] = true end
   return t
 end
 
@@ -87,9 +117,21 @@ local function CreateCard(parent, x, y, w, h, bgR, bgG, bgB)
   card:SetSize(w, h)
   card.bg = card:CreateTexture(nil, 'BACKGROUND')
   card.bg:SetAllPoints()
-  card.bg:SetColorTexture(bgR or 0.085, bgG or 0.095, bgB or 0.11, 0.94)
-  ns.ApplyBorder(card, 0.26, 0.24, 0.19, 0.85)
+  card.bg._themeBaseColor = {bgR or 0.085, bgG or 0.095, bgB or 0.11, 0.94}
+  card.bg._themeRole = 'card'
+  local tokens = ThemeTokens()
+  SetColor(card.bg, tokens.id == 'darkobsidian' and tokens.card or card.bg._themeBaseColor)
+  ns.ThemeSurfaces[card.bg] = true
+  ns.ApplyBorder(card, unpack(tokens.cardBorder))
+  ns.ThemeBorders[card] = {role='cardBorder', alpha=tokens.cardBorder[4]}
   return card
+end
+
+local function ApplyThemeBorder(frame, role)
+  local tokens = ThemeTokens()
+  local color = tokens[role] or tokens.border
+  ns.ApplyBorder(frame, unpack(color))
+  ns.ThemeBorders[frame] = {role=role, alpha=color[4]}
 end
 
 -- ColorPicker changes are preview-only until the user presses Apply.
@@ -183,21 +225,21 @@ local function Build()
   ns.EnableWindowFocus(frame)
 
   -- Outer obsidian frame + 1px gold rim
-  Block(frame, 0, 0, 960, 660, 0.055, 0.062, 0.072, 0.97)
-  ns.ApplyBorder(frame, 0.56, 0.44, 0.22, 0.95)
+  Block(frame, 0, 0, 960, 660, 0.055, 0.062, 0.072, 0.97, 'background')
+  ApplyThemeBorder(frame, 'windowBorder')
 
   -- Header bar + full-width divider line
-  Block(frame, 1, -1, 958, 72, 0.075, 0.082, 0.095, 0.98)
+  Block(frame, 1, -1, 958, 72, 0.075, 0.082, 0.095, 0.98, 'header')
   frame.accentLine = Block(frame, 1, -73, 958, 1, 0.56, 0.44, 0.22, 0.95)
 
   -- Left Sidebar & Main Content Backdrop Panels
-  Block(frame, 1, -74, 224, 534, 0.065, 0.072, 0.084, 0.96)
-  Block(frame, 225, -74, 1, 534, 0.28, 0.25, 0.19, 0.85) -- vertical divider
-  Block(frame, 226, -74, 733, 534, 0.078, 0.086, 0.098, 0.96)
+  Block(frame, 1, -74, 224, 534, 0.065, 0.072, 0.084, 0.96, 'sidebar')
+  Block(frame, 225, -74, 1, 534, 0.28, 0.25, 0.19, 0.85, 'divider') -- vertical divider
+  Block(frame, 226, -74, 733, 534, 0.078, 0.086, 0.098, 0.96, 'content')
 
   -- Footer bar + top divider line
-  Block(frame, 1, -608, 958, 1, 0.28, 0.25, 0.19, 0.85)
-  Block(frame, 1, -609, 958, 50, 0.062, 0.068, 0.078, 0.98)
+  Block(frame, 1, -608, 958, 1, 0.28, 0.25, 0.19, 0.85, 'divider')
+  Block(frame, 1, -609, 958, 50, 0.062, 0.068, 0.078, 0.98, 'footer')
 
   -- Theme art overlays the existing flat background blocks, not interactive controls.
   -- It is created once and its texture path is updated on Apply.
@@ -237,7 +279,7 @@ local function Build()
   info:SetWidth(685)
   info:SetJustifyH('LEFT')
 
-  local headerDivider = Block(frame, 248, -142, 688, 1, 0.26, 0.24, 0.19, 0.80)
+  local headerDivider = Block(frame, 248, -142, 688, 1, 0.26, 0.24, 0.19, 0.80, 'subtleDivider')
 
   -- ============================================================
   -- BUG CATCHER: SCROLLABLE ERROR DETAILS VIEWER
@@ -1390,6 +1432,7 @@ elseif category == 'Whispers' then
         local p = manager:GetPending()
         local choices = {
           {'Modern Armory','modernarmory'},
+          {'Dark Obsidian','darkobsidian'},
           {'Auto Faction','autofaction'},
           {'Auto Race','autorace'},
           {'Stormwind','stormwind'}, {'Ironforge','ironforge'},
@@ -1407,12 +1450,21 @@ elseif category == 'Whispers' then
         for _, choice in ipairs(choices) do
           if p.theme == choice[2] then themeName = choice[1] break end
         end
+        local selectedTheme = manager.themes[manager:ResolveThemeID(p.theme)]
+        if selectedTheme and selectedTheme.core ~= true
+            and not manager:IsThemeAvailable(manager:ResolveThemeID(p.theme)) then
+          themeName = themeName .. ' (Art Pack unavailable)'
+        end
         AddButton('Theme: ' .. themeName .. '  v', 248, -215, 220, function(owner)
           if MenuUtil and MenuUtil.CreateContextMenu then
             MenuUtil.CreateContextMenu(owner, function(_, root)
               root:CreateTitle('Select Theme')
               for _, choice in ipairs(choices) do
                 local label, id = choice[1], choice[2]
+                local record = manager.themes[id]
+                if record and record.core ~= true and not manager:IsThemeAvailable(id) then
+                  label = label .. ' (Art Pack unavailable)'
+                end
                 root:CreateButton(label, function()
                   p.theme = id
                   Render('Appearance', 'Themes')
@@ -1498,7 +1550,13 @@ elseif category == 'Whispers' then
           livePreview:SetTexture(nil)
           livePreview:Hide()
           livePreviewLabel:Hide()
-          livePreviewCaption:SetText('No matching optional theme artwork is available.')
+          if resolved == 'darkobsidian' then
+            livePreviewCaption:SetText('Dark Obsidian uses core colors; optional artwork is not required.')
+          elseif manager.themes[resolved] and not manager:IsThemeAvailable(resolved) then
+            livePreviewCaption:SetText('Optional artwork unavailable; Modern Armory colors are active until the pack loads.')
+          else
+            livePreviewCaption:SetText('No matching optional theme artwork is available.')
+          end
         end
         livePreviewCaption:Show()
         pendingNotice:SetText(manager:HasPendingChanges() and 'Unsaved appearance changes' or 'No pending appearance changes')
@@ -2231,11 +2289,12 @@ local function NavItem(key, kind)
     item:SetSize(180, 28)
     item.activeBg = item:CreateTexture(nil, 'BACKGROUND')
     item.activeBg:SetAllPoints()
-    item.activeBg:SetColorTexture(0.24, 0.19, 0.10, 0.72)
+    SetColor(item.activeBg, ThemeTokens().navSelectedCategory)
     item.activeBg:Hide()
     local hl = item:CreateTexture(nil, 'HIGHLIGHT')
     hl:SetAllPoints()
-    hl:SetColorTexture(1, 0.85, 0.45, 0.08)
+    SetColor(hl, ThemeTokens().navHover)
+    item.highlight = hl
     item.arrow = Label(item, '', 11, 0.86, 0.72, 0.42)
     item.arrow:SetPoint('LEFT', 6, 0)
     item.caption = Label(item, '', 13)
@@ -2246,14 +2305,18 @@ local function NavItem(key, kind)
     local branch = item:CreateTexture(nil, 'ARTWORK')
     branch:SetPoint('LEFT', -10, 0)
     branch:SetSize(8, 1)
-    branch:SetColorTexture(0.32, 0.30, 0.25, 0.85)
+    SetColor(branch, ThemeTokens().border)
+    branch._themeRole = 'border'
+    ns.ThemeSurfaces[branch] = true
+    item.branch = branch
     item.activeBg = item:CreateTexture(nil, 'BACKGROUND')
     item.activeBg:SetAllPoints()
-    item.activeBg:SetColorTexture(0.24, 0.19, 0.10, 0.92)
+    SetColor(item.activeBg, ThemeTokens().navSelectedSub)
     item.activeBg:Hide()
     local subHl = item:CreateTexture(nil, 'HIGHLIGHT')
     subHl:SetAllPoints()
-    subHl:SetColorTexture(1, 0.85, 0.45, 0.07)
+    SetColor(subHl, ThemeTokens().navHover)
+    item.highlight = subHl
     item.caption = Label(item, '', 12)
     item.caption:SetPoint('LEFT', 8, 0)
     ns.ApplyBorder(item, 0.65, 0.50, 0.24, 0.90)
@@ -2264,11 +2327,14 @@ end
 local navSpine = CreateFrame('Frame', nil, navChild)
 local spineTex = navSpine:CreateTexture(nil, 'ARTWORK')
 spineTex:SetAllPoints()
-spineTex:SetColorTexture(0.32, 0.30, 0.25, 0.85)
+SetColor(spineTex, ThemeTokens().border)
+spineTex._themeRole = 'border'
+ns.ThemeSurfaces[spineTex] = true
 navSpine:Hide()
 local function RebuildNav()
   ClearNav()
   navSpine:Hide()
+  local tokens = ThemeTokens()
   local y = 0
   for _, entry in ipairs(nav) do
     local category = entry[1]
@@ -2278,12 +2344,15 @@ local function RebuildNav()
     catBtn:ClearAllPoints()
     catBtn:SetPoint('TOPLEFT', 0, y)
     catBtn.arrow:SetText(isOpen and 'v' or '>')
-    catBtn.arrow:SetTextColor(isCatActive and 1.0 or 0.86, isCatActive and 0.85 or 0.72, isCatActive and 0.42 or 0.42)
+    catBtn.arrow:SetTextColor(unpack(isCatActive and tokens.accentText or tokens.muted))
     catBtn.caption:SetText(category)
-    catBtn.caption:SetTextColor(isCatActive and 1.0 or 0.90,
-      isCatActive and 0.92 or 0.88, isCatActive and 0.72 or 0.82)
+    catBtn.caption:SetTextColor(unpack(isCatActive and tokens.accentText or tokens.text))
+    SetColor(catBtn.activeBg, tokens.navSelectedCategory)
+    SetColor(catBtn.highlight, tokens.navHover)
     catBtn.activeBg:SetShown(isCatActive)
-    ns.ApplyBorder(catBtn, 0.65, 0.50, 0.24, isCatActive and 0.65 or 0)
+    local categoryBorder = isCatActive and tokens.navActiveBorder or tokens.border
+    ns.ApplyBorder(catBtn, categoryBorder[1], categoryBorder[2], categoryBorder[3],
+      isCatActive and 0.65 or 0)
     catBtn:SetScript('OnClick', function()
       local wasOpen = expanded[category]
       wipe(expanded)
@@ -2303,10 +2372,13 @@ local function RebuildNav()
         subBtn:ClearAllPoints()
         subBtn:SetPoint('TOPLEFT', 18, y)
         subBtn.caption:SetText(sub)
-        subBtn.caption:SetTextColor(isSubActive and 0.98 or 0.78,
-          isSubActive and 0.94 or 0.77, isSubActive and 0.82 or 0.73)
+        subBtn.caption:SetTextColor(unpack(isSubActive and tokens.accentText or tokens.muted))
+        SetColor(subBtn.activeBg, tokens.navSelectedSub)
+        SetColor(subBtn.highlight, tokens.navHover)
         subBtn.activeBg:SetShown(isSubActive)
-        ns.ApplyBorder(subBtn, 0.65, 0.50, 0.24, isSubActive and 0.90 or 0)
+        local subBorder = isSubActive and tokens.navActiveBorder or tokens.border
+        ns.ApplyBorder(subBtn, subBorder[1], subBorder[2], subBorder[3],
+          isSubActive and subBorder[4] or 0)
         subBtn:SetScript('OnClick', function()
           Render(category, sub)
           RebuildNav()
@@ -2420,7 +2492,10 @@ end
   elseif activeCategory == 'General' and activeSubpage == 'Scaling' and ns.ScaleManager then
 ns.ScaleManager:ApplyPending()
 elseif activeCategory == 'Appearance' and ns.ThemeManager then
-if ns.ThemeManager:HasPendingChanges() then ns.ThemeManager:ApplyPending() end
+if ns.ThemeManager:HasPendingChanges() and not ns.ThemeManager:ApplyPending() then
+  info:SetText('Could not apply this appearance selection. Your saved preferences were kept.')
+  return
+end
 else
 ns.ApplyTheme()
 end
@@ -2567,6 +2642,27 @@ function frame:NavigateToPage(category,subpage)
   Render(category,subpage)
   RebuildNav()
   return true
+end
+function frame:ApplyThemePalette(tokens)
+  tokens = tokens or ThemeTokens()
+  for texture in pairs(ns.ThemeSurfaces) do
+    local role = texture._themeRole
+    local color = tokens[role]
+    if role == 'card' and tokens.id ~= 'darkobsidian' then
+      color = texture._themeBaseColor
+    end
+    SetColor(texture, color or texture._themeBaseColor)
+  end
+  for themedFrame, border in pairs(ns.ThemeBorders) do
+    local color = tokens[border.role] or tokens.border
+    if color then
+      ns.ApplyBorder(themedFrame, color[1], color[2], color[3], color[4] or border.alpha)
+    end
+  end
+  for button in pairs(ns.ThemeStyledButtons) do
+    if button.RefreshTheme then button:RefreshTheme() end
+  end
+  RebuildNav()
 end
 frame:Hide()
 return frame
