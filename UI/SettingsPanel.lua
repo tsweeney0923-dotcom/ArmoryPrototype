@@ -10,7 +10,7 @@ local nav = {
   {'Cast Bars',{'Player','Target','Focus'}},
   {'Unit Frames',{'Player Frame','Target Frame','Party Frames','Raid Frames'}},
   {'Enhanced QoL',{'General','Dungeon','Inventory','Layout','Mythic+'}},
-  {'Bags',{'Inventory','Character Bank','Warband Bank','Bank','Sorting','Categories'}},
+  {'Bags',{'Inventory','Character Bank','Warband Bank','Bank','Sorting','Categories','Triage'}},
   {'Quest Tracker',{'General','Objectives','Tracking'}},
   {'World Map',{'General','Map Pins'}},
   {'Tooltips',{'General','Appearance','Content'}},
@@ -1094,6 +1094,44 @@ local function Build()
         searchInfo:SetPoint('TOPLEFT',248,-310)
         searchInfo:SetWidth(650)
         searchInfo:SetWordWrap(true)
+       elseif category == 'Bags' and subpage == 'Triage' then
+         frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
+         if not ns.Triage or not ns.Triage.GetPreferences then
+           info:SetText('Obsidian Triage is unavailable. Check the TOC load order.')
+         else
+           local triage=ns.Triage
+           local p=triage:GetPreferences()
+           info:SetText('Obsidian Triage recommendations, explanations and optional economy intelligence. Recommendation-only controls do not sell or move items.')
+           local toggleKeys={
+             {'Enable Triage','enabled'}, {'Quest Intelligence','quest'},
+             {'Profession Intelligence','profession'}, {'Collection Intelligence','collection'},
+             {'Account-wide Counts','accountCounts'}, {'Auctionator Integration','auctionator'},
+             {'Vendor Comparison','vendorCompare'}, {'Cached-data Warnings','cachedDataWarnings'},
+             {'Vendor Safety Safeguards','autoVendorSafeguards'}, {'Decision History','decisionHistory'},
+             {'Personal Notes','personalNotes'}
+           }
+           for index,entry in ipairs(toggleKeys) do
+             local key=entry[2]
+             local row=math.floor((index-1)/2)
+             local column=(index-1)%2
+             local x=248+column*360
+             local y=-175-row*53
+             local button=AddButton(entry[1]..': '..(p[key] and 'ON' or 'OFF'),x,y,330,function()
+               triage:SetPreference(key,not triage:GetPreferences()[key])
+               Render('Bags','Triage')
+             end)
+             if key=='enabled' then button:SetSelected(p[key]) end
+           end
+           local verbosity=AddButton('Tooltip Detail: '..string.upper(p.tooltipVerbosity or 'compact'),248,-450,330,function()
+             triage:SetPreference('tooltipVerbosity',(triage:GetPreferences().tooltipVerbosity=='compact') and 'expanded' or 'compact')
+             Render('Bags','Triage')
+           end)
+           verbosity:SetSelected(p.tooltipVerbosity=='expanded')
+           local history=RegisterWidget(Label(frame,'Automatic grey selling remains optional and defaults OFF. Triage safeguards default ON and block protected, quest, reservation, set, collectible and unknown unsafe states.',11,.78,.77,.70))
+           history:SetPoint('TOPLEFT',248,-490)
+           history:SetWidth(650)
+           history:SetWordWrap(true)
+         end
        elseif category == 'Bags' and subpage == 'Categories' then
         frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
         if ns.BuildCategorySettings then

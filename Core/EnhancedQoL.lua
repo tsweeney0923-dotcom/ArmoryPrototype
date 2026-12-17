@@ -38,8 +38,31 @@ local function sellGrey()
                     if not isSecret(quality) and quality == 0
                         and not isSecret(locked) and locked ~= true
                         and not isSecret(noValue) and noValue ~= true then
-                        local success = pcall(C_Container.UseContainerItem, bag, slot)
-                        if success then sold = sold + 1 end
+                        local link
+                        if type(C_Container.GetContainerItemLink) == 'function' then
+                            local linkOK, value = pcall(C_Container.GetContainerItemLink, bag, slot)
+                            if linkOK and not isSecret(value) and type(value) == 'string' then link = value end
+                        end
+                        local triageItem = {
+                            id = item.itemID,
+                            link = link,
+                            quality = quality,
+                            count = item.stackCount,
+                            isLocked = locked,
+                            hasNoValue = noValue,
+                            bag = bag,
+                            slot = slot,
+                        }
+                        if ns.Triage and type(ns.Triage.CanAutoVendor) == 'function' then
+                            local safe, reason = ns.Triage:CanAutoVendor(triageItem)
+                            if not safe then
+                                if reason == 'combat-lockdown' then return end
+                            else
+                                local success = pcall(C_Container.UseContainerItem, bag, slot)
+                                if success then sold = sold + 1 end
+                            end
+                        elseif isSecret(item.itemID) or type(item.itemID) ~= 'number' then
+                        end
                     end
                 end
             end
