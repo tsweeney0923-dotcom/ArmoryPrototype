@@ -20,6 +20,38 @@ local nav = {
   {'Developer Tools',{'Performance','Module Profiler','Bug Catcher','Debug Log','Garbage Collection'}},
 }
 
+local categoryModules = {
+  ['Character Sheet'] = 'CharacterSheet',
+  ['Stat Priority'] = 'CharacterSheet',
+  ['Developer Tools'] = 'DeveloperTools',
+  ['Minimap'] = 'Minimap',
+  ['Whispers'] = 'Whispers',
+  ['Action Bars'] = 'ActionBars',
+  ['Cast Bars'] = 'CastBars',
+  ['Unit Frames'] = 'UnitFrames',
+  ['Bags'] = 'Bags',
+  ['Quest Tracker'] = 'QuestTracker',
+  ['World Map'] = 'WorldMap',
+  ['Tooltips'] = 'Tooltips',
+  ['Gear Evaluation'] = 'GearEvaluation',
+}
+local loadedModuleState = {}
+local initialModuleManager = ns.ModuleManager
+if initialModuleManager then
+  for category, moduleID in pairs(categoryModules) do
+    local module = initialModuleManager:GetModule(moduleID)
+    loadedModuleState[moduleID] = module ~= nil and module.implemented == true
+      and initialModuleManager:IsEnabled(moduleID) == true
+  end
+end
+local function IsCategoryAvailable(category)
+  local moduleID = categoryModules[category]
+  if not moduleID then return true end
+  local manager = ns.ModuleManager
+  local module = manager and manager.GetModule and manager:GetModule(moduleID)
+  return loadedModuleState[moduleID] == true and module ~= nil and module.implemented == true
+end
+
 ns.ThemeStyledButtons = ns.ThemeStyledButtons or setmetatable({}, {__mode='k'})
 ns.ThemeSurfaces = ns.ThemeSurfaces or setmetatable({}, {__mode='k'})
 ns.ThemeBorders = ns.ThemeBorders or setmetatable({}, {__mode='k'})
@@ -618,6 +650,9 @@ local function Build()
   local castPreview
 
   local function Render(category, subpage)
+    if not IsCategoryAvailable(category) then
+      category, subpage = 'General', 'Modules'
+    end
     activeCategory = category
     activeSubpage = subpage
     frame.SyncInventoryLayoutDimensions = nil
@@ -2044,7 +2079,19 @@ if not manager then
 info:SetText('Module Manager is not loaded. Check ArmoryPrototype.toc.')
 else
 manager:Initialize()
-info:SetText('Stage multiple module selections, then Apply once. Reload required for supported modules.')
+local savedModules = manager:Initialize().modules
+local pendingChanges = manager:HasPendingChanges()
+local reloadNeeded = false
+for moduleID, module in pairs(manager:GetModules()) do
+  if module.implemented and savedModules[moduleID] ~= (loadedModuleState[moduleID] == true) then
+    reloadNeeded = true
+    break
+  end
+end
+info:SetText(pendingChanges and
+  'Pending selections are not saved. Apply to save them; a reload is required to activate module changes.'
+  or reloadNeeded and 'Module selections are saved, but differ from this session. Reload to activate them.'
+  or 'Module selections match the current session. Stage selections, Apply to save, then reload to activate.')
 -- ============================================================
 -- DYNAMIC MODULE REGISTRY
 --
@@ -2088,10 +2135,16 @@ local description = Label(card, module.description, 11, 0.74, 0.73, 0.69)
 description:SetPoint('TOPLEFT', 12, -30)
 description:SetWidth(470)
 description:SetJustifyH('LEFT')
+local pendingEnabled = manager:GetPendingEnabled(moduleID)
+local savedEnabled = savedModules[moduleID] == true
+local loadedEnabled = loadedModuleState[moduleID] == true
+local state = Label(card, ('Loaded: %s  |  Saved: %s  |  Pending: %s'):format(
+  loadedEnabled and 'ON' or 'OFF', savedEnabled and 'ON' or 'OFF',
+  pendingEnabled and 'ON' or 'OFF'), 10, 0.68, 0.67, 0.63)
+state:SetPoint('TOPLEFT', 12, -49)
 if module.implemented then
-local enabled = manager:GetPendingEnabled(moduleID)
 local toggle = StyledButton(card,
-enabled and 'Preference: ON' or 'Preference: OFF', 154, 27, enabled,
+pendingEnabled and 'Selection: ON' or 'Selection: OFF', 154, 27, pendingEnabled,
 function()
 manager:SetPendingEnabled(moduleID, not manager:GetPendingEnabled(moduleID))
 Render('General', 'Modules')
@@ -2121,7 +2174,7 @@ AddButton('Reset Module Defaults', 695, -540, 235, function()
   manager:ResetPendingDefaults()
   Render('General', 'Modules')
 end)
-AddButton('Reload Confirmation: '..(manager:GetSuppressReloadPrompt() and 'OFF' or 'ON'),
+AddButton('Auto-Reload on Apply: '..(manager:GetSuppressReloadPrompt() and 'ON' or 'OFF'),
   695, -572, 235, function()
   manager:SetSuppressReloadPrompt(not manager:GetSuppressReloadPrompt())
   Render('General', 'Modules')
@@ -2372,11 +2425,20 @@ spineTex._themeRole = 'border'
 ns.ThemeSurfaces[spineTex] = true
 navSpine:Hide()
 local function RebuildNav()
+  if not IsCategoryAvailable(activeCategory) then
+    wipe(expanded)
+    expanded.General = true
+    Render('General', 'Modules')
+  end
   ClearNav()
   navSpine:Hide()
   local tokens = ThemeTokens()
   local y = 0
+  local visibleNav = {}
   for _, entry in ipairs(nav) do
+    if IsCategoryAvailable(entry[1]) then visibleNav[#visibleNav + 1] = entry end
+  end
+  for _, entry in ipairs(visibleNav) do
     local category = entry[1]
     local isOpen = expanded[category] == true
     local isCatActive = activeCategory == category
@@ -2660,9 +2722,9 @@ defaultSub = (activeCategory == cat and activeSubpage) or entry [2] [1]
 break
 end
 end
-wipe(expanded)
-expanded[cat] = true
 Render(cat, defaultSub)
+wipe(expanded)
+expanded[activeCategory] = true
 RebuildNav()
 end)
 function frame:NavigateToPage(category,subpage)
@@ -2675,6 +2737,13 @@ function frame:NavigateToPage(category,subpage)
       end
       break
     end
+  end
+  if validCategory and validSubpage and not IsCategoryAvailable(category) then
+    wipe(expanded)
+    expanded.General=true
+    Render('General','Modules')
+    RebuildNav()
+    return false
   end
   if not validCategory or not validSubpage then return false end
   wipe(expanded)
