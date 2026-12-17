@@ -1,4 +1,4 @@
--- Modern Armory theme foundation. Artwork assets will be added separately.
+-- Core dark theme foundation; optional city artwork is supplied by the Art Pack.
 local addonName, ns = ...
 ns.Theme = { background={0.055,0.065,0.075,0.97}, text={0.93,0.91,0.85} }
 local gold = {0.86,0.67,0.32}
@@ -26,7 +26,7 @@ function ns.ApplyTheme()
     -- Update existing Settings artwork only when the applied theme changes.
     if ns.settingsWindow and ns.settingsWindow.themeBackground and ns.ThemeManager then
       local path = ns.ThemeManager:GetTexture('Settings')
-      if path then ns.settingsWindow.themeBackground:SetTexture(path) end
+      ns.settingsWindow.themeBackground:SetTexture(path)
     end
   -- Apply accent color to Settings Window
   if ns.settingsWindow then

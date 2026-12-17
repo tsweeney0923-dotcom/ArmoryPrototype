@@ -4,11 +4,14 @@
 ## Author: Timothy
 ## Version: 0.1-modular-dev
 ## SavedVariables: ArmoryPrototypeDB
+## OptionalDeps: ArmoryPrototype_ArtPack
 
 Character\SpecPresets.lua
 
 Core\Shared.lua
 Core\Settings.lua
+Core\EnhancedQoL.lua
+Core\EnhancedQoLPlus.lua
 Core\ModuleManager.lua
 Core\ModuleDefaultsPatch.lua
 Core\ProfileManager.lua
@@ -18,9 +21,16 @@ Core\ThemeManager.lua
 
 UI\Theme.lua
 Modules\Bags\InventoryData.lua
+Modules\Bags\BankData.lua
 Modules\Bags\InventoryCategories.lua
+Modules\Bags\CategoryEngine.lua
+Modules\Bags\Triage.lua
 Modules\Bags\InventoryWindow.lua
+Modules\Bags\BankWindow.lua
+Modules\Bags\CrossStorageSearch.lua
 UI\LayoutEditor.lua
+Core\BlizzardLayoutIntegration.lua
+UI\CategorySettings.lua
 UI\SettingsPanel.lua
 
 Character\Stats.lua

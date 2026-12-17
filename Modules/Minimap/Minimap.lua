@@ -49,9 +49,12 @@ local function CaptureBlizzardState()
 end
 
 local originalAnchor
+local originalLayoutPosition
+local events
 local handle
 local initialized = false
 local deferred = false
+local layoutRegistered = false
 local border
 
 -- ============================================================
@@ -88,10 +91,13 @@ local function ApplyAppearance()
         if s.followTheme ~= false and ns.ThemeManager then
             themeID = ns.ThemeManager:GetActiveThemeID()
         end
-        local path = 'Interface\\AddOns\\ArmoryPrototype\\Textures\\Themes\\Minimap\\'
-            .. s.shape .. '\\' .. themeID .. '.png'
-        border:SetTexture(path)
-        border:Show()
+        local path = ns.ThemeManager and ns.ThemeManager:GetTextureFor('Minimap', themeID)
+        if path then
+            border:SetTexture(path)
+            border:Show()
+        else
+            border:Hide()
+        end
     end
     if ns.UpdateMinimapButtonPosition then ns.UpdateMinimapButtonPosition() end
 end
@@ -129,10 +135,46 @@ local function SavePosition()
     s.customPosition = true
 end
 
+local function RegisterLayoutFrame()
+    if layoutRegistered or not originalLayoutPosition or not ns.LayoutManager then return end
+    layoutRegistered = ns.LayoutManager:Register('Minimap', Minimap, originalLayoutPosition) == true
+end
+
+local function CaptureOriginalAnchor()
+    if originalAnchor or not Minimap then return originalAnchor ~= nil end
+    local points = {}
+    for i = 1, Minimap:GetNumPoints() do
+        local point, relative, relativePoint, x, y = Minimap:GetPoint(i)
+        if point then
+            points[#points + 1] = {point, relative, relativePoint, x, y}
+        end
+    end
+    if #points == 0 then return false end
+    originalAnchor = points
+    originalLayoutPosition = points
+    return true
+end
+
 local function ApplyPosition()
     if not ModuleEnabled() then return end
     if not Minimap or not UIParent then return end
     if InCombat() then deferred = true return end
+    if not CaptureOriginalAnchor() then
+        deferred = true
+        if events then
+            events:SetScript('OnUpdate', function(self)
+                if CaptureOriginalAnchor() then
+                    self:SetScript('OnUpdate', nil)
+                    if deferred and not InCombat() then
+                        deferred = false
+                        ApplyPosition()
+                        if ModuleEnabled() then RegisterLayoutFrame() end
+                    end
+                end
+            end)
+        end
+        return
+    end
     local s = Settings()
     if s.customPosition and type(s.x) == 'number' and type(s.y) == 'number' then
         local w, h = UIParent:GetWidth(), UIParent:GetHeight()
@@ -142,9 +184,11 @@ local function ApplyPosition()
                 Clamp(s.x, -0.5, 0.5) * w,
                 Clamp(s.y, -0.5, 0.5) * h)
         end
-    elseif originalAnchor then
+    else
         Minimap:ClearAllPoints()
-        Minimap:SetPoint(unpack(originalAnchor))
+        for _, point in ipairs(originalAnchor) do
+            Minimap:SetPoint(point[1], point[2], point[3], point[4], point[5])
+        end
     end
     if handle then handle:SetShown(not s.locked) end
     if ns.UpdateMinimapButtonPosition then ns.UpdateMinimapButtonPosition() end
@@ -182,7 +226,7 @@ function module:Initialize()
     initialized = true
     Settings()
     CaptureBlizzardState()
-    originalAnchor = {Minimap:GetPoint(1)}
+    CaptureOriginalAnchor()
 
     handle = CreateFrame('Button', nil, Minimap)
     handle:SetSize(72, 20)
@@ -213,14 +257,14 @@ function module:Initialize()
     border:SetPoint('CENTER', Minimap, 'CENTER', 0, 0)
     border:SetSize(Minimap:GetWidth() * 1.12, Minimap:GetHeight() * 1.12)
       ApplyPosition()
-      if ns.LayoutManager then ns.LayoutManager:Register('Minimap',Minimap) end
+      RegisterLayoutFrame()
       ApplyAppearance()
 
     if ns.ScaleManager then ns.ScaleManager:RegisterFrame('Minimap', Minimap) end
     return true
 end
 
-local events = CreateFrame('Frame')
+events = CreateFrame('Frame')
 events:RegisterEvent('PLAYER_ENTERING_WORLD')
 events:RegisterEvent('PLAYER_REGEN_ENABLED')
 events:SetScript('OnEvent', function(_, event)
@@ -229,6 +273,7 @@ events:SetScript('OnEvent', function(_, event)
     elseif event == 'PLAYER_REGEN_ENABLED' and deferred and ModuleEnabled() then
         deferred = false
         ApplyPosition()
+        RegisterLayoutFrame()
         ApplyAppearance()
     end
 end)

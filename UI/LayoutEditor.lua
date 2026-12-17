@@ -180,6 +180,7 @@ function E:Refresh()
       o.border=border
       local label=o:CreateFontString(nil,'OVERLAY','GameFontNormal')
       label:SetPoint('CENTER');label:SetText(id)
+      o.label=label
       o:SetScript('OnDragStart',function(self)
         local target = self.targetFrame
         if combat() or not target then return end
@@ -212,6 +213,7 @@ function E:Refresh()
       self.overlays[id]=o
     end
     o.targetFrame = frame
+    o.label:SetText(ns.LayoutManager.displayNames[id] or id)
     o:SetScale(frame:GetScale() or 1)
     o:SetSize(math.max(40,frame:GetWidth()),math.max(24,frame:GetHeight()))
     if not o.moving then
@@ -230,7 +232,8 @@ function E:Refresh()
     b:ClearAllPoints();b:SetPoint('BOTTOMLEFT');b:SetPoint('BOTTOMRIGHT');b:SetHeight(2)
     c:ClearAllPoints();c:SetPoint('TOPLEFT');c:SetPoint('BOTTOMLEFT');c:SetWidth(2)
     d:ClearAllPoints();d:SetPoint('TOPRIGHT');d:SetPoint('BOTTOMRIGHT');d:SetWidth(2)
-    local showOverlay = frame:IsShown() or id == 'CharacterSheet' or id == 'Minimap' or id:match('^CastBar')
+    local showOverlay = frame:IsShown() or ns.LayoutManager.alwaysShow[id]
+      or id == 'CharacterSheet' or id == 'Minimap' or id:match('^CastBar')
     o:SetShown(showOverlay)
   end
 end
@@ -238,30 +241,70 @@ end
 function E:Open()
   if combat() then print('Armory: Exit combat before editing layouts.');return end
   if self.active then return end
+  local editMode=EditModeManagerFrame
+  if editMode and editMode:IsShown() then
+    print('Armory Layout: Close Blizzard Edit Mode before opening Armory Layout Mode.')
+    return
+  end
+  local pm=ns.ProfileManager
+  if pm and pm.GetActiveProfileName and pm:GetActiveProfileName()=='Default' then
+    print('Armory Layout: Default is read-only. Duplicate it to customize positions.')
+    return
+  end
   if not ns.panel and type(ns.Build) == 'function' then
     ns.Build()
   end
   local ok=ns.LayoutManager:Begin();if not ok then return end
   self.active=true;self:Refresh()
+  if not self.unavailableTargetsReported then
+    for _,message in pairs(ns.LayoutManager.unavailableTargets or {}) do
+      print(('Armory Layout: %s'):format(message))
+    end
+    self.unavailableTargetsReported=true
+  end
 end
 
-function E:Close(save)
+function E:Close(save,confirmedShared)
   if not self.active or combat() then return end
   if save then
-    ns.LayoutManager:Apply()
-    if ns.ProfileManager and ns.ProfileManager.GetActiveProfileName then
-      local activeName = ns.ProfileManager:GetActiveProfileName()
-      if activeName and activeName ~= 'Default' then
-        ns.ProfileManager:SaveCurrentToProfile(activeName, true)
-        print(('Armory Layout: Positions saved to profile "%s".'):format(activeName))
+    local pm=ns.ProfileManager
+    local activeName=pm and pm.GetActiveProfileName and pm:GetActiveProfileName()
+    if activeName=='Default' then
+      print('Armory Layout: Default is read-only. Duplicate it to customize positions.')
+      return
+    end
+    if activeName and pm.IsSharedProfile and pm:IsSharedProfile(activeName) and not confirmedShared then
+      if ns.panel and ns.panel.ShowSharedProfilePrompt then
+        ns.panel:Show()
+        ns.panel:ShowSharedProfilePrompt(activeName,function()
+          E:Close(true,true)
+        end)
       else
-        print('Armory Layout: Positions saved.')
+        print('Armory Layout: Confirm shared-profile edits in Settings > Profiles before saving.')
       end
+      return
+    end
+    local applied,message=ns.LayoutManager:Apply()
+    if not applied then
+      print(('Armory Layout: %s'):format(message or 'Unable to apply positions.'))
+      return
+    end
+    if activeName and pm and pm.SaveCurrentToProfile then
+      local saved,saveMessage=pm:SaveCurrentToProfile(activeName,confirmedShared==true)
+      if not saved then
+        print(('Armory Layout: %s'):format(saveMessage or 'Unable to save profile positions.'))
+        return
+      end
+      print(('Armory Layout: Positions saved to profile "%s".'):format(activeName))
     else
       print('Armory Layout: Positions saved.')
     end
   else
-    ns.LayoutManager:Cancel()
+    local canceled,message=ns.LayoutManager:Cancel()
+    if canceled==false then
+      print(('Armory Layout: %s'):format(message or 'Unable to cancel layout changes.'))
+      return
+    end
     print('Armory Layout: Changes canceled.')
   end
   self.active=false

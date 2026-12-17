@@ -10,6 +10,29 @@ local manager = ns.ProfileManager
 manager.schemaVersion = 2
 
 local DEFAULT_SETTINGS = {}
+local PROFILE_SETTING_KEYS = {
+    theme = true,
+    accentMode = true,
+    customColor = true,
+    factionEmblem = true,
+    showMinimap = true,
+    showGameMenu = true,
+}
+local ACCOUNT_SETTINGS_KEYS = {
+    settingsPage = true,
+    settingsX = true,
+    settingsY = true,
+    developerMode = true,
+    autoGCEnabled = true,
+}
+local PROFILE_INVENTORY_FIELDS = {
+    'profilePositions',
+    'profileLayouts',
+    'profileCategories',
+    'profileGroups',
+    'characterBankLayouts',
+    'warbandBankLayouts',
+}
 local lastAppliedProfile = nil
 local pendingSpecApply = false
 
@@ -28,8 +51,101 @@ end
 local function ValidName(name)
     if type(name) ~= 'string' then return nil end
     name = name:match('^%s*(.-)%s*$')
-    if name == '' or #name > 64 then return nil end
+    if name == '' or #name > 64 or name:find('[%c]') then return nil end
     return name
+end
+
+local function ProfileNameExists(profiles, name, except)
+    local lowered = name:lower()
+    for existing in pairs(profiles) do
+        if existing ~= except and type(existing) == 'string'
+            and existing:lower() == lowered then
+            return true
+        end
+    end
+    return false
+end
+
+local function ProfileSettings(settings)
+    local result = {}
+    if type(settings) ~= 'table' then return result end
+    for key in pairs(PROFILE_SETTING_KEYS) do
+        if settings[key] ~= nil then result[key] = DeepCopy(settings[key]) end
+    end
+    return result
+end
+
+local function SanitizeProfileConfiguration(configuration)
+    local result = DeepCopy(type(configuration) == 'table' and configuration or {})
+    result.enhancedQoLPlus = nil
+    result.inventoryCache = nil
+    result.bankCache = nil
+    if type(result.whispers) == 'table' then result.whispers.history = nil end
+    if type(result.settings) == 'table' then
+        for key in pairs(result.settings) do
+            if ACCOUNT_SETTINGS_KEYS[key] or key:match('^qol') then
+                result.settings[key] = nil
+            end
+        end
+        result.settings.enhancedQoLPlus = nil
+    end
+    return result
+end
+
+local function DefaultConfiguration()
+    local modules, scales = {}, {global = 1, modules = {}}
+    if ns.ModuleManager and ns.ModuleManager.modules then
+        for id, module in pairs(ns.ModuleManager.modules) do
+            if module.implemented then
+                modules[id] = module.defaultEnabled == true
+            end
+        end
+    end
+    if ns.ScaleManager and ns.ScaleManager.moduleIDs then
+        for _, id in ipairs(ns.ScaleManager.moduleIDs) do
+            scales.modules[id] = 1
+        end
+    end
+    return {
+        settings = {
+            theme = 'modernarmory',
+            accentMode = 'class',
+            customColor = {0.85, 0.67, 0.32},
+            factionEmblem = true,
+            showMinimap = true,
+            showGameMenu = true,
+        },
+        scales = scales,
+        modules = modules,
+        statBars = {},
+        minimapModule = {
+            locked = true,
+            drawerEnabled = true,
+            drawerAutoCollect = true,
+            shape = 'Circle',
+        },
+        layouts = {},
+        layoutGrid = {
+            show = false, snap = false, centerlines = true, size = 32, opacity = 0.25,
+        },
+        actionBars = {},
+        castBars = {},
+        priorityMode = 'recommended',
+        orders = {},
+        showTrueStats = false,
+    }
+end
+
+local function CopyInventoryProfileData(sourceName, targetName)
+    if sourceName == 'Default' then return end
+    local inventoryUI = ArmoryPrototypeDB and ArmoryPrototypeDB.inventoryUI
+    if type(inventoryUI) ~= 'table' then return end
+    for _, field in ipairs(PROFILE_INVENTORY_FIELDS) do
+        local profiles = inventoryUI[field]
+        if type(profiles) == 'table' and type(profiles[sourceName]) == 'table' then
+            profiles[targetName] = DeepCopy(profiles[sourceName])
+        end
+    end
 end
 
 local function InCombat()
@@ -42,16 +158,24 @@ function manager:Initialize()
     db.profileSystem = db.profileSystem or {}
     local system = db.profileSystem
     system.schemaVersion = system.schemaVersion or self.schemaVersion
-    system.profiles = system.profiles or {}
-    system.characters = system.characters or {}
-      system.sharedEditPromptDismissed = system.sharedEditPromptDismissed or {}
+    if type(system.profiles) ~= 'table' then system.profiles = {} end
+    if type(system.characters) ~= 'table' then system.characters = {} end
+    if type(system.sharedEditPromptDismissed) ~= 'table' then
+        system.sharedEditPromptDismissed = {}
+    end
 
-    if not system.profiles.Default then
+    if type(system.profiles.Default) ~= 'table' then
         system.profiles.Default = {
             name = 'Default',
             protected = true,
             settings = DeepCopy(DEFAULT_SETTINGS)
         }
+    else
+        system.profiles.Default.name = 'Default'
+        system.profiles.Default.protected = true
+        if type(system.profiles.Default.settings) ~= 'table' then
+            system.profiles.Default.settings = DeepCopy(DEFAULT_SETTINGS)
+        end
     end
     return system
 end
@@ -80,15 +204,24 @@ function manager:CreateProfile(name, sourceName)
     name = ValidName(name)
     if not name then return false, 'Invalid profile name.' end
     local profiles = self:Initialize().profiles
-    if profiles[name] then return false, 'Profile already exists.' end
-    local source = profiles[sourceName or 'Default']
+    if ProfileNameExists(profiles, name) then return false, 'Profile already exists.' end
+    sourceName = sourceName or 'Default'
+    local source = profiles[sourceName]
     if not source then return false, 'Source profile not found.' end
+    local settings = sourceName == 'Default'
+        and DefaultConfiguration()
+        or SanitizeProfileConfiguration(source.settings)
     profiles[name] = {
         name = name,
         protected = false,
-        settings = DeepCopy(source.settings)
+        settings = DeepCopy(settings)
     }
+    CopyInventoryProfileData(sourceName, name)
     return true, name
+end
+
+function manager:DuplicateProfile(sourceName, name)
+    return self:CreateProfile(name, sourceName)
 end
 
 function manager:UpdateProfileSettings(name, settings)
@@ -101,7 +234,18 @@ function manager:UpdateProfileSettings(name, settings)
     local profile = self:Initialize().profiles[name]
     if not profile then return false, 'Profile not found.' end
     if profile.protected then return false, 'Protected profile.' end
-    profile.settings = DeepCopy(settings)
+    local updated = DeepCopy(settings)
+    local existing = type(profile.settings) == 'table' and profile.settings or {}
+    if existing.enhancedQoLPlus ~= nil then
+        updated.enhancedQoLPlus = DeepCopy(existing.enhancedQoLPlus)
+    end
+    if type(existing.settings) == 'table'
+        and existing.settings.enhancedQoLPlus ~= nil then
+        updated.settings = type(updated.settings) == 'table' and updated.settings or {}
+        updated.settings.enhancedQoLPlus =
+            DeepCopy(existing.settings.enhancedQoLPlus)
+    end
+    profile.settings = updated
     return true
 end
 
@@ -112,12 +256,12 @@ function manager:RenameProfile(oldName, newName)
     local system = self:Initialize()
     local profiles = system.profiles
     if not profiles[oldName] then return false, 'Profile not found.' end
-    if profiles[newName] then return false, 'Profile already exists.' end
+    if ProfileNameExists(profiles, newName, oldName) then return false, 'Profile already exists.' end
     local profile = profiles[oldName]
     if profile.protected then return false, 'Protected profile.' end
-      local dismissed = system.sharedEditPromptDismissed
-      dismissed[newName] = dismissed[oldName]
-      dismissed[oldName] = nil
+    local dismissed = system.sharedEditPromptDismissed
+    dismissed[newName] = dismissed[oldName]
+    dismissed[oldName] = nil
     profiles[oldName] = nil
     profiles[newName] = profile
     profile.name = newName
@@ -130,31 +274,46 @@ function manager:RenameProfile(oldName, newName)
             if assigned == oldName then character.specProfiles[specID] = newName end
         end
     end
+    if ns.InventoryCategories and ns.InventoryCategories.RenameProfileLayout then
+        ns.InventoryCategories:RenameProfileLayout(oldName, newName)
+    end
+    if ns.InventoryWindow and ns.InventoryWindow.ApplyLayoutSettings then
+        ns.InventoryWindow:ApplyLayoutSettings()
+    end
     return true
 end
 
 function manager:GetCharacterData()
     local system = self:Initialize()
     local key = self:GetCharacterKey()
-    if not system.characters[key] then
+    if type(system.characters[key]) ~= 'table' then
         system.characters[key] = {
             profile = 'Default',
             specProfilesEnabled = false,
             specProfiles = {}
         }
     end
-    return system.characters[key]
+    local character = system.characters[key]
+    if type(character.specProfiles) ~= 'table' then character.specProfiles = {} end
+    if not system.profiles[character.profile] then character.profile = 'Default' end
+    return character
 end
 
 function manager:SetCharacterProfile(name)
     if not self:Initialize().profiles[name] then return false end
     self:GetCharacterData().profile = name
+    if ns.InventoryWindow and ns.InventoryWindow.ApplyLayoutSettings then
+        ns.InventoryWindow:ApplyLayoutSettings()
+    end
     return true
 end
 
 function manager:SetSpecProfilesEnabled(enabled)
     self:GetCharacterData().specProfilesEnabled = enabled == true
     self:SyncSpecializationProfile(true)
+    if ns.InventoryWindow and ns.InventoryWindow.ApplyLayoutSettings then
+        ns.InventoryWindow:ApplyLayoutSettings()
+    end
 end
 
 function manager:AssignSpecProfile(specID, name)
@@ -165,6 +324,9 @@ function manager:AssignSpecProfile(specID, name)
     self:GetCharacterData().specProfiles[specID] = name
     if self:GetCharacterData().specProfilesEnabled then
         self:SyncSpecializationProfile(true)
+        if ns.InventoryWindow and ns.InventoryWindow.ApplyLayoutSettings then
+            ns.InventoryWindow:ApplyLayoutSettings()
+        end
     end
     return true
 end
@@ -235,8 +397,9 @@ end
 
 local function CaptureConfiguration()
     local db = ArmoryPrototypeDB or {}
+    local settings = ns.GetSettingsSnapshot and ns.GetSettingsSnapshot() or {}
     return {
-        settings = ns.GetSettingsSnapshot and ns.GetSettingsSnapshot() or {},
+        settings = ProfileSettings(settings),
         scales = DeepCopy(db.scales or {}),
         modules = DeepCopy(db.modules or {}),
         statBars = DeepCopy(db.statBars or {}),
@@ -256,14 +419,14 @@ function manager:CaptureCurrentConfiguration()
     return CaptureConfiguration()
 end
 
-  function manager:IsSharedEditPromptDismissed(name)
-      return self:Initialize().sharedEditPromptDismissed[name] == true
-  end
-  function manager:SetSharedEditPromptDismissed(name, dismissed)
-      if name == 'Default' or not self:Initialize().profiles[name] then return false end
-      self:Initialize().sharedEditPromptDismissed[name] = dismissed == true or nil
-      return true
-  end
+function manager:IsSharedEditPromptDismissed(name)
+    return self:Initialize().sharedEditPromptDismissed[name] == true
+end
+function manager:SetSharedEditPromptDismissed(name, dismissed)
+    if name == 'Default' or not self:Initialize().profiles[name] then return false end
+    self:Initialize().sharedEditPromptDismissed[name] = dismissed == true or nil
+    return true
+end
 function manager:SaveCurrentToProfile(name, confirmedShared)
     if name == 'Default' then
         return false, 'Default is read-only. Create a copy to customize.'
@@ -273,7 +436,8 @@ function manager:SaveCurrentToProfile(name, confirmedShared)
     if self:IsSharedProfile(name) and not confirmedShared then
         return false, 'Shared profile: confirm changes or create an independent copy.'
     end
-    return self:UpdateProfileSettings(name, CaptureConfiguration())
+    local configuration = CaptureConfiguration()
+    return self:UpdateProfileSettings(name, configuration)
 end
 
 local function CopyInto(target, source)
@@ -287,16 +451,9 @@ local function ApplySavedLayouts()
     if not ns.LayoutManager or not ns.LayoutManager.frames then return end
     if InCombat() then return end
     local saved = ArmoryPrototypeDB and ArmoryPrototypeDB.layouts or {}
-    for id, f in pairs(ns.LayoutManager.frames) do
-        if f then
-            local pos = saved[id]
-            f:ClearAllPoints()
-            if pos and pos[4] and pos[5] then
-                f:SetPoint('CENTER', UIParent, 'CENTER', pos[4], pos[5])
-            else
-                f:SetPoint('CENTER', UIParent, 'CENTER', 0, 0)
-            end
-        end
+    if ns.LayoutManager.ApplySavedPositions then
+        ns.LayoutManager:ApplySavedPositions(saved)
+        return
     end
 end
 
@@ -319,9 +476,12 @@ function manager:ApplyProfile(name)
             ns.ModuleManager:ResetDefaults()
         end
         db.layouts = {}
-        db.statBars = nil
+        db.statBars = {}
         db.priorityMode = 'recommended'
         db.showTrueStats = false
+        db.windowPos = nil
+        db.bankWindowPos = nil
+        db.minimapModule = DefaultConfiguration().minimapModule
         if ns.ApplySettingsSnapshot then
             ns.ApplySettingsSnapshot({
                 theme = 'modernarmory',
@@ -332,30 +492,38 @@ function manager:ApplyProfile(name)
                 showGameMenu = true,
             })
         end
+        if ns.MinimapModule and ns.MinimapModule.ResetPosition then
+            ns.MinimapModule:ResetPosition()
+        end
     else
         if type(cfg) ~= 'table' then return false, 'Invalid profile settings.' end
         if type(cfg.settings) == 'table' and ns.ApplySettingsSnapshot then
-            ns.ApplySettingsSnapshot(cfg.settings)
+            ns.ApplySettingsSnapshot(ProfileSettings(cfg.settings))
         end
-        db.scales = db.scales or {}
-        db.modules = db.modules or {}
-        db.statBars = db.statBars or {}
-        db.minimapModule = db.minimapModule or {}
-        db.layouts = {}
-        db.layoutGrid = db.layoutGrid or {}
-        db.actionBars = db.actionBars or {}
-        db.castBars = db.castBars or {}
-        db.orders = db.orders or {}
-
-        CopyInto(db.scales, cfg.scales)
-        CopyInto(db.modules, cfg.modules)
-        CopyInto(db.statBars, cfg.statBars)
-        CopyInto(db.minimapModule, cfg.minimapModule)
-        CopyInto(db.layouts, cfg.layouts)
-        CopyInto(db.layoutGrid, cfg.layoutGrid)
-        CopyInto(db.actionBars, cfg.actionBars)
+        if ns.ScaleManager and ns.ScaleManager.ResetAllToDefaults then
+            ns.ScaleManager:ResetAllToDefaults()
+        end
+        local function ReplaceTable(key, source)
+            if type(db[key]) ~= 'table' then db[key] = {} end
+            for existing in pairs(db[key]) do db[key][existing] = nil end
+            CopyInto(db[key], source)
+        end
+        ReplaceTable('scales', cfg.scales)
+        ReplaceTable('modules', cfg.modules)
+        if ns.ModuleManager and ns.ModuleManager.modules then
+            for id, module in pairs(ns.ModuleManager.modules) do
+                if module.implemented and db.modules[id] == nil then
+                    db.modules[id] = module.defaultEnabled == true
+                end
+            end
+        end
+        ReplaceTable('statBars', cfg.statBars)
+        ReplaceTable('minimapModule', cfg.minimapModule)
+        ReplaceTable('layouts', cfg.layouts)
+        ReplaceTable('layoutGrid', cfg.layoutGrid)
+        ReplaceTable('actionBars', cfg.actionBars)
         if type(cfg.castBars) == "table" then db.castBars = DeepCopy(cfg.castBars) end
-        CopyInto(db.orders, cfg.orders)
+        ReplaceTable('orders', cfg.orders)
 
         if type(cfg.whispers) == 'table' then
             local preservedHistory = db.whispers and db.whispers.history or {}
@@ -368,6 +536,9 @@ function manager:ApplyProfile(name)
 
     lastAppliedProfile = name
     ApplySavedLayouts()
+    if name == 'Default' and ns.MinimapModule and ns.MinimapModule.ResetPosition then
+        ns.MinimapModule:ResetPosition()
+    end
 
     if ns.ScaleManager then
         ns.ScaleManager:DiscardPreview()
@@ -388,6 +559,10 @@ function manager:ApplyProfile(name)
     if ns.WhisperWindow and ns.WhisperWindow.RefreshAll then ns.WhisperWindow:RefreshAll() end
     if ns.UpdateMinimapButtonVisibility then ns.UpdateMinimapButtonVisibility() end
     if ns.panel and ns.panel:IsShown() and ns.Refresh then ns.Refresh() end
+    if self:GetActiveProfileName() == name
+        and ns.InventoryWindow and ns.InventoryWindow.ApplyLayoutSettings then
+        ns.InventoryWindow:ApplyLayoutSettings()
+    end
     return true
 end
 

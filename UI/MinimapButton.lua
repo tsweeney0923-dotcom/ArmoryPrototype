@@ -28,19 +28,28 @@ function ns.OpenCommandMenu(owner)
         if ns.OpenSettings then ns.OpenSettings() end
       end)
 
-      rootDescription:CreateButton('Resource Monitor (/armoryperf)', function()
-        SlashCmdList.ARMORYPERF()
+      rootDescription:CreateButton('Layout Editor', function()
+        if ns.LayoutEditor and ns.LayoutEditor.Open then ns.LayoutEditor:Open() end
       end)
-
-      rootDescription:CreateButton('Reset Window Position (/armoryresetpos)', function()
-        SlashCmdList.ARMORYRESETPOS()
+      local whispers = rootDescription:CreateButton('Whispers', function()
+        if ns.WhisperWindow and ns.WhisperWindow.Toggle then ns.WhisperWindow:Toggle() end
       end)
+      if whispers and whispers.CreateButton and ns.WhisperManager then
+        whispers:CreateButton('Combined Window', function()
+          if ns.WhisperWindow and ns.WhisperWindow.OpenCombined then ns.WhisperWindow:OpenCombined() end
+        end)
+        for _, conv in ipairs(ns.WhisperManager:GetConversations() or {}) do
+          local key, name = conv.key, conv.name
+          if type(key) == 'string' then
+            whispers:CreateButton(tostring(name or key), function()
+              if ns.WhisperWindow and ns.WhisperWindow.OpenConversation then
+                ns.WhisperWindow:OpenConversation(key)
+              end
+            end)
+          end
+        end
+      end
 
-      rootDescription:CreateDivider()
-
-      rootDescription:CreateButton('Reload UI (/rl)', function()
-        ReloadUI()
-      end)
     end)
 else
     -- ========================================================

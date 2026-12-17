@@ -55,7 +55,16 @@ manager.raceThemes = {
     Goblin   = 'bilgewater',
 }
 
-manager.textureRoot = 'Interface\\AddOns\\ArmoryPrototype\\Textures\\Themes\\'
+manager.textureRoot = 'Interface\\AddOns\\ArmoryPrototype_ArtPack\\Textures\\Themes\\'
+-- The artwork addon is optional. Its presence unlocks decorative themes.
+function manager:HasArtPack()
+    return type(C_AddOns) == 'table' and type(C_AddOns.IsAddOnLoaded) == 'function'
+        and C_AddOns.IsAddOnLoaded('ArmoryPrototype_ArtPack') == true
+end
+function manager:IsThemeAvailable(id)
+    return id == 'modernarmory' or (self:HasArtPack() and self.themes[id] ~= nil)
+end
+
 
 -- ============================================================================
 -- THEME RESOLUTION HELPERS
@@ -104,12 +113,17 @@ function manager:GetActiveTheme()
 end
 
 function manager:GetTextureFor(component, themeSelection)
+    -- Preserve saved selections, but never return a path to absent artwork.
+    if not self:HasArtPack() then return nil end
     local themeID = self:ResolveThemeID(themeSelection or ns.GetSetting('theme'))
     if component == 'Settings' then
-        return self.textureRoot .. 'Settings\\' .. themeID .. '.png'
+        -- The optional pack has no Settings backgrounds; do not guess an asset path.
+        return nil
     end
     if component == 'Minimap' then
         local shape = ns.MinimapModule and ns.MinimapModule:GetShape() or 'Circle'
+        if shape ~= 'Circle' and shape ~= 'Square' then return nil end
+        if not self.themes[themeID] then return nil end
         return self.textureRoot .. 'Minimap\\' .. shape .. '\\' .. themeID .. '.png'
     end
     return nil
@@ -126,7 +140,7 @@ end
 function manager:SetTheme(themeID)
     if themeID ~= 'autofaction'
         and themeID ~= 'autorace'
-        and not self.themes[themeID] then
+        and not self:IsThemeAvailable(themeID) then
         return false
     end
     ns.SetSetting('theme', themeID)
