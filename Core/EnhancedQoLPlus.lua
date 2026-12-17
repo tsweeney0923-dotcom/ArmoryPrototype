@@ -117,19 +117,38 @@ local function challengeLine()
   local p=prefs();if not p.mythic then return nil end
   if not C_ChallengeMode or type(C_ChallengeMode.IsChallengeModeActive)~='function' then return 'Mythic+: unavailable' end
   local ok,active=pcall(C_ChallengeMode.IsChallengeModeActive)
-  if not ok or not safe(active) then return 'Mythic+: inactive' end
+  if not ok then return 'Mythic+: unavailable' end
+  active=safe(active)
+  if active == nil then return 'Mythic+: unavailable' end
+  if active ~= true then return 'Mythic+: inactive' end
   local lines={'Mythic+: active'}
-  if p.keystone and type(C_ChallengeMode.GetActiveKeystoneInfo)=='function' then
-    local yes,level=pcall(C_ChallengeMode.GetActiveKeystoneInfo)
-    if yes and number(level) then lines[#lines+1]='Key +'..level end
+  if p.keystone then
+    if type(C_ChallengeMode.GetActiveKeystoneInfo)=='function' then
+      local yes,level=pcall(C_ChallengeMode.GetActiveKeystoneInfo)
+      if yes and number(level) then lines[#lines+1]='Key +'..level
+      else lines[#lines+1]='Key: unavailable' end
+    else
+      lines[#lines+1]='Key: unavailable'
+    end
   end
-  if p.deathCounter and type(C_ChallengeMode.GetDeathCount)=='function' then
-    local yes,deaths=pcall(C_ChallengeMode.GetDeathCount)
-    if yes and number(deaths) then lines[#lines+1]='Deaths '..deaths end
+  if p.deathCounter then
+    if type(C_ChallengeMode.GetDeathCount)=='function' then
+      local yes,deaths=pcall(C_ChallengeMode.GetDeathCount)
+      if yes and number(deaths) then lines[#lines+1]='Deaths '..deaths
+      else lines[#lines+1]='Deaths: unavailable' end
+    else
+      lines[#lines+1]='Deaths: unavailable'
+    end
   end
   if type(C_ChallengeMode.GetStartTime)=='function' then
     local yes,start=pcall(C_ChallengeMode.GetStartTime)
-    if yes and number(start) and start>0 then lines[#lines+1]='Elapsed '..math.floor(math.max(0,GetTime()-start))..'s' end
+    if yes and number(start) and start>0 then
+      lines[#lines+1]='Elapsed '..math.floor(math.max(0,GetTime()-start))..'s'
+    else
+      lines[#lines+1]='Elapsed: unavailable'
+    end
+  else
+    lines[#lines+1]='Elapsed: unavailable'
   end
   return table.concat(lines,' | ')
 end

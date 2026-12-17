@@ -49,6 +49,51 @@ local saved = {
     settingsX = 0,
     settingsY = 0,
 }
+local savedModules = {
+    CharacterSheet = true,
+    DeveloperTools = true,
+    Minimap = true,
+    Whispers = true,
+    ActionBars = true,
+    CastBars = true,
+    UnitFrames = false,
+    Bags = false,
+    QuestTracker = false,
+    WorldMap = false,
+    Tooltips = false,
+    GearEvaluation = false,
+}
+local moduleDefinitions = {}
+for id, enabled in pairs(savedModules) do
+    moduleDefinitions[id] = {name = id, description = 'Test module', implemented = id ~= 'QuestTracker'}
+end
+local moduleDB = {modules = savedModules, preferences = {suppressModuleReloadPrompt = false}}
+local modulePending
+local function beginModuleChanges()
+    modulePending = {}
+    for id, enabled in pairs(moduleDB.modules) do modulePending[id] = enabled end
+end
+local moduleManager = {
+    GetModule = function(_, id) return moduleDefinitions[id] end,
+    GetModules = function() return moduleDefinitions end,
+    Initialize = function() return moduleDB end,
+    IsEnabled = function(_, id)
+      return moduleDefinitions[id] and moduleDefinitions[id].implemented and moduleDB.modules[id] == true
+    end,
+    GetPending = function()
+      if not modulePending then beginModuleChanges() end
+      return modulePending
+    end,
+    GetPendingEnabled = function(self, id) return self:GetPending()[id] == true end,
+    SetPendingEnabled = function(self, id, enabled) self:GetPending()[id] = enabled == true; return true end,
+    HasPendingChanges = function(self)
+      for id, enabled in pairs(self:GetPending()) do
+        if enabled ~= (moduleDB.modules[id] == true) then return true end
+      end
+      return false
+    end,
+    GetSuppressReloadPrompt = function() return false end,
+}
 local ns = {
     InitSettings = function() return saved end,
     GetSetting = function(key) return saved[key] end,
@@ -56,6 +101,7 @@ local ns = {
     ApplyTheme = function() end,
     ApplyBorder = function() end,
     EnableWindowFocus = function() end,
+    ModuleManager = moduleManager,
 }
 assert(loadfile('Core/ThemeManager.lua'))('ArmoryPrototype', ns)
 assert(loadfile('UI/SettingsPanel.lua'))('ArmoryPrototype', ns)
@@ -103,7 +149,22 @@ for _, label in ipairs(menuChoices) do
 end
 assert(foundLateTheme, 'Settings theme choices did not refresh after addon registration')
 
-assert(ns.OpenSettingsPage('Quest Tracker', 'General'))
+assert(ns.OpenSettingsPage('General', 'Modules'))
+assert(ns.OpenSettingsPage('Character Sheet', 'Equipment'))
+assert(not ns.OpenSettingsPage('Bags', 'Inventory'), 'disabled module categories should be hidden')
+moduleDefinitions.CharacterSheet.implemented = false
+assert(not ns.OpenSettingsPage('Character Sheet', 'Equipment'), 'unavailable modules should reject navigation')
+assert(saved.settingsPage == 'General', 'unavailable module navigation should return to General > Modules')
+moduleDefinitions.CharacterSheet.implemented = true
+moduleManager:SetPendingEnabled('CharacterSheet', false)
+assert(ns.OpenSettingsPage('General', 'Modules'))
+local foundLoadedState, foundPendingState = false, false
+for _, widget in ipairs(widgets) do
+    if widget.text == 'Loaded: ON  |  Saved: ON  |  Pending: ON' then foundLoadedState = true end
+    if widget.text == 'Loaded: ON  |  Saved: ON  |  Pending: OFF' then foundPendingState = true end
+end
+assert(foundLoadedState, 'module page should distinguish currently loaded and saved state')
+assert(foundPendingState, 'module page should display staged selections separately')
 local card
 for texture in pairs(ns.ThemeSurfaces) do
     if texture._themeRole == 'card' then card = texture end

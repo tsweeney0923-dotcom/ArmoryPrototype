@@ -1,5 +1,6 @@
 local originalPrint = print
 local frames = {}
+local fontStrings = {}
 local function makeFrame()
   local frame = {}
   function frame:RegisterEvent() end
@@ -9,15 +10,26 @@ local function makeFrame()
   function frame:SetFrameStrata() end
   function frame:SetBackdrop() end
   function frame:SetBackdropColor() end
+  function frame:SetBackdropBorderColor() end
+  function frame:SetMovable() end
+  function frame:EnableMouse() end
+  function frame:RegisterForDrag() end
+  function frame:RegisterForClicks() end
+  function frame:SetAttribute() end
+  function frame:SetNormalTexture() end
+  function frame:ClearAllPoints() end
   function frame:Hide() end
   function frame:SetShown() end
+  function frame:CreateTexture()
+    return {SetAllPoints = function() end, SetTexture = function() end}
+  end
   function frame:CreateFontString()
-    return {
-      SetPoint = function() end,
-      SetFont = function() end,
-      SetTextColor = function() end,
-      SetText = function() end,
-    }
+    local fontString = {SetPoint = function() end, SetFont = function() end,
+      SetTextColor = function() end, SetWidth = function() end, SetJustifyH = function() end,
+      SetJustifyV = function() end}
+    function fontString:SetText(text) self.text = text end
+    fontStrings[#fontStrings + 1] = fontString
+    return fontString
   end
   frames[#frames + 1] = frame
   return frame
@@ -25,8 +37,9 @@ end
 
 local function loadModule(path, namespace, savedDB)
   frames = {}
+  fontStrings = {}
   CreateFrame = makeFrame
-  UIParent = {}
+  UIParent = {GetCenter = function() return 0, 0 end}
   C_Timer = nil
   ArmoryPrototypeDB = savedDB or {}
   local chunk = assert(loadfile(path))
@@ -60,14 +73,57 @@ assert(not plus.EnhancedQoLPlus:SetOption('trackedSpells', {}))
 assert(plus.EnhancedQoLPlus:SetIDs('trackedSpells', '123,123 456'))
 assert(#plus.EnhancedQoLPlus:GetOptions().trackedSpells == 2)
 
+local challengeMode = {
+  IsChallengeModeActive = function() return true end,
+  GetActiveKeystoneInfo = function() return 12, {1, 2}, false end,
+  GetDeathCount = function() return 3, 60 end,
+  GetStartTime = function() return 25 end,
+}
+C_ChallengeMode = challengeMode
+GetTime = function() return 100 end
+plus.EnhancedQoLPlus:SetOption('combatHUD', true)
+plus.EnhancedQoLPlus:SetOption('cooldowns', false)
+plus.EnhancedQoLPlus:SetOption('interrupt', false)
+plus.EnhancedQoLPlus:SetOption('inventoryWarning', false)
+plus.EnhancedQoLPlus:SetOption('equipmentSets', false)
+plus.EnhancedQoLPlus:SetOption('objectives', false)
+plus.EnhancedQoLPlus:SetOption('recentLoot', false)
+plus.EnhancedQoLPlus:SetOption('partyUtility', false)
+plusFrames[1].OnEvent(plusFrames[1], 'PLAYER_LOGIN')
+local challengeText = fontStrings[#fontStrings].text
+assert(challengeText:find('Mythic+: active', 1, true))
+assert(challengeText:find('Key +12', 1, true))
+assert(challengeText:find('Deaths 3', 1, true))
+assert(challengeText:find('Elapsed 75s', 1, true))
+
+challengeMode.GetActiveKeystoneInfo = function() return nil end
+challengeMode.GetDeathCount = function() return nil end
+challengeMode.GetStartTime = function() return 0 end
+plus.EnhancedQoLPlus:Refresh()
+challengeText = fontStrings[#fontStrings].text
+assert(challengeText:find('Key: unavailable', 1, true))
+assert(challengeText:find('Deaths: unavailable', 1, true))
+assert(challengeText:find('Elapsed: unavailable', 1, true))
+
+challengeMode.IsChallengeModeActive = function() return false end
+plus.EnhancedQoLPlus:Refresh()
+assert(fontStrings[#fontStrings].text == 'Mythic+: inactive',
+  'an explicit false challenge state must be reported as inactive')
+challengeMode.IsChallengeModeActive = function() error('API unavailable') end
+plus.EnhancedQoLPlus:Refresh()
+assert(fontStrings[#fontStrings].text == 'Mythic+: unavailable',
+  'challenge API errors must be reported as unavailable: ' .. tostring(fontStrings[#fontStrings].text))
+
 local lootEvent = plusFrames[1].OnEvent
 issecretvalue = function(value) return value == 'secret' end
+plus.EnhancedQoLPlus:SetOption('recentLoot', true)
 for i = 1, 35 do lootEvent(plusFrames[1], 'CHAT_MSG_LOOT', 'loot ' .. i) end
 lootEvent(plusFrames[1], 'CHAT_MSG_LOOT', nil)
 lootEvent(plusFrames[1], 'CHAT_MSG_LOOT', {})
 lootEvent(plusFrames[1], 'CHAT_MSG_LOOT', 'secret')
 local history = plus.EnhancedQoLPlus:GetRecentLoot()
-assert(#history == 30 and history[1] == 'loot 35')
+assert(#history == 30 and history[1] == 'loot 35',
+  'recent loot changed after Mythic+ test: ' .. #history .. ' / ' .. tostring(history[1]))
 history[1] = 'changed'
 table.remove(history)
 local nextHistory = plus.EnhancedQoLPlus:GetRecentLoot()
