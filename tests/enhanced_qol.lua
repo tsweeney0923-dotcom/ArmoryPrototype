@@ -73,69 +73,80 @@ table.remove(history)
 local nextHistory = plus.EnhancedQoLPlus:GetRecentLoot()
 assert(#nextHistory == 30 and nextHistory[1] == 'loot 35')
 
-local function runRepairCase(mode, moneyFunction, repairFunction, guildFunction, withdrawFunction, bankMoneyFunction, canRepair)
-  local messages = {}
+local function runRepairCase(overrides)
+  local messages, calls = {}, {}
   print = function(message) messages[#messages + 1] = message end
   InCombatLockdown = function() return false end
   CanMerchantRepair = function() return true end
-  GetRepairAllCost = function() return 500, canRepair ~= false end
-  GetMoney = moneyFunction
-  CanGuildBankRepair = guildFunction
-  GetGuildBankWithdrawMoney = withdrawFunction
-  GetGuildBankMoney = bankMoneyFunction
-  RepairAllItems = repairFunction
+  GetRepairAllCost = function() return 500, true end
+  GetMoney = function() return 500 end
+  CanGuildBankRepair = function() return true end
+  GetGuildBankWithdrawMoney = function() return 500 end
+  GetGuildBankMoney = function() return 500 end
+  RepairAllItems = function(...)
+    local count = select('#', ...)
+    local guild
+    if count > 0 then guild = select(1, ...) end
+    calls[#calls + 1] = {count = count, guild = guild}
+    if overrides.repairError then error('repair API failure') end
+  end
+  if overrides.setup then overrides.setup() end
   local namespace, eventFrames = loadModule('Core/EnhancedQoL.lua', {})
-  namespace.EnhancedQoL:SetRepairMode(mode)
+  namespace.EnhancedQoL:SetRepairMode(overrides.mode or 'personal')
   eventFrames[1].OnEvent(eventFrames[1], 'MERCHANT_SHOW')
-  return messages
+  return calls, messages
 end
 
-local repairs = {}
-local missingMoneyMessages = runRepairCase('personal', nil,
-  function(useGuild) repairs[#repairs + 1] = useGuild end)
-assert(#repairs == 0 and #missingMoneyMessages == 1,
-  'personal repair must be skipped and reported when money cannot be checked')
+local calls, messages = runRepairCase({})
+assert(#calls == 1 and calls[1].count == 0, 'personal repair must use no arguments')
 
-local messages = runRepairCase('personal', function() error('money API failure') end,
-  function(useGuild) repairs[#repairs + 1] = useGuild end)
-assert(#repairs == 0 and #messages == 1, 'failed money lookup must not authorize repair')
+local blockedCases = {
+  {'false permission', function() GetRepairAllCost = function() return 500, false end end},
+  {'nil permission', function() GetRepairAllCost = function() return 500, nil end end},
+  {'nil cost', function() GetRepairAllCost = function() return nil, true end end},
+  {'zero cost', function() GetRepairAllCost = function() return 0, true end end},
+  {'NaN cost', function() GetRepairAllCost = function() return 0/0, true end end},
+  {'merchant unavailable', function() CanMerchantRepair = function() return false end end},
+  {'merchant API missing', function() CanMerchantRepair = nil end},
+  {'missing personal funds', function() GetMoney = nil end, true},
+  {'failed personal funds', function() GetMoney = function() error('money API failure') end end, true},
+  {'insufficient personal funds', function() GetMoney = function() return 499 end end},
+  {'combat', function() InCombatLockdown = function() return true end end},
+}
+for _, case in ipairs(blockedCases) do
+  calls, messages = runRepairCase({setup = case[2]})
+  assert(#calls == 0, case[1] .. ' must not authorize repair')
+  if case[3] then assert(#messages == 1, case[1] .. ' must be reported') end
+end
 
-runRepairCase('personal', function() return 499 end,
-  function(useGuild) repairs[#repairs + 1] = useGuild end)
-assert(#repairs == 0, 'insufficient funds must not authorize repair')
+local guildBlockedCases = {
+  {'guild permission unavailable', function() CanGuildBankRepair = function() return false end end},
+  {'guild permission API missing', function() CanGuildBankRepair = nil end},
+  {'insufficient withdrawal allowance', function() GetGuildBankWithdrawMoney = function() return 499 end end},
+  {'insufficient bank balance', function() GetGuildBankMoney = function() return 499 end end},
+  {'missing withdrawal information', function() GetGuildBankWithdrawMoney = nil end},
+  {'invalid bank balance', function() GetGuildBankMoney = function() return nil end end},
+  {'failed guild balance lookup', function() GetGuildBankMoney = function() error('bank failure') end end},
+}
+for _, case in ipairs(guildBlockedCases) do
+  calls = runRepairCase({mode = 'guild', setup = case[2]})
+  assert(#calls == 0, case[1] .. ' must not spend guild or personal funds')
+end
 
-local unavailableRepairMessages = runRepairCase('personal', function() return 500 end,
-  function(...) repairs[#repairs + 1] = ... end, nil, nil, nil, false)
-assert(#repairs == 0 and #unavailableRepairMessages == 0,
-  'repair must be skipped when GetRepairAllCost reports no repair available')
+calls = runRepairCase({mode = 'guild'})
+assert(#calls == 1 and calls[1].count == 1 and calls[1].guild == true,
+  'guild repair must make exactly one call with true')
+calls = runRepairCase({mode = 'guild', setup = function()
+  GetGuildBankWithdrawMoney = function() return -1 end
+end})
+assert(#calls == 1 and calls[1].count == 1 and calls[1].guild == true,
+  'unlimited withdrawal must use the available guild balance')
 
-runRepairCase('personal', function() return 500 end,
-  function(...)
-    repairs[#repairs + 1] = select('#', ...) == 0 and 'personal' or select(1, ...)
-  end)
-assert(#repairs == 1 and repairs[1] == 'personal', 'personal repair should match the Blizzard UI call')
-
-local insufficientGuildMessages = runRepairCase('guild', nil,
-  function(...) repairs[#repairs + 1] = select(1, ...) end,
-  function() return true end, function() return 600 end, function() return 400 end)
-assert(#repairs == 1 and #insufficientGuildMessages == 1,
-  'guild repair must not use player funds to cover a guild shortfall')
-
-local guildMessages = runRepairCase('guild', nil,
-  function(useGuild) repairs[#repairs + 1] = useGuild end,
-  function() return true end, function() return 600 end, function() return 1000 end)
-assert(#repairs == 2 and repairs[2] == true and #guildMessages == 0,
-  'sufficient guild funds should request guild repair')
-
-runRepairCase('guild', nil,
-  function(useGuild) repairs[#repairs + 1] = useGuild end,
-  function() return true end, function() return -1 end, function() return 500 end)
-assert(#repairs == 3 and repairs[3] == true, 'unlimited withdrawal uses available guild balance')
-
-messages = runRepairCase('personal', function() return 500 end,
-  function() error('repair API failure') end)
-assert(#messages == 1 and messages[1]:find('personal repair failed', 1, true),
-  'repair failures should be surfaced')
+for _, mode in ipairs({'personal', 'guild'}) do
+  calls, messages = runRepairCase({mode = mode, repairError = true})
+  assert(#calls == 1 and #messages == 1 and messages[1]:find(mode .. ' repair failed', 1, true),
+    mode .. ' repair errors must be reported without retry')
+end
 
 print = originalPrint
 print('Enhanced QoL tests passed')
