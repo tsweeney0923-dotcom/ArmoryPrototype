@@ -5,6 +5,7 @@ local D=ns.InventoryData
 local bankAccessOpen=false
 local rebaselineAfterBank=false
 local pushHints={}
+local queueToken=0
 local function secret(v) return type(issecretvalue)=='function' and issecretvalue(v)==true end
 local function safe(v) if secret(v) then return nil end return v end
 local function root()
@@ -253,8 +254,11 @@ function D:GetCharacter(key)
  return root().characters[key]
 end
 function D:GetCurrent() return self:GetCharacter(self:GetKey()) end
+function D:IsCapturePending() return captureQueued end
 function D:Capture()
  if InCombatLockdown and InCombatLockdown() then return false,'combat' end
+ queueToken=queueToken+1
+ captureQueued=false
  local key=self:GetKey()
  local characters=root().characters
  local old=characters[key] or {}
@@ -501,7 +505,6 @@ for _,e in ipairs({'PLAYER_ENTERING_WORLD','BAG_UPDATE_DELAYED','PLAYER_REGEN_EN
  'PLAYER_EQUIPMENT_CHANGED','ITEM_PUSH','BANKFRAME_OPENED','BANKFRAME_CLOSED'}) do
  event:RegisterEvent(e)
 end
-local queueToken=0
 local function queue(delay)
  queueToken=queueToken+1
  local token=queueToken
