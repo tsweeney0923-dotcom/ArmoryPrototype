@@ -9,6 +9,15 @@ Enum = {
 
 C_Item = {
   GetItemInfo = function(item)
+    if type(item) == 'string' and item:find('501', 1, true) then
+      return 'Bind on Equip', nil, 2, nil, nil, nil, 'Armor', nil, nil, nil, 100, nil, nil, 2
+    end
+    if type(item) == 'string' and item:find('502', 1, true) then
+      return 'Soulbound', nil, 2, nil, nil, nil, 'Armor', nil, nil, nil, 100, nil, nil, 1
+    end
+    if type(item) == 'string' and item:find('503', 1, true) then
+      return 'Account Bound', nil, 2, nil, nil, nil, 'Armor', nil, nil, nil, 100, nil, nil, 3
+    end
     if item == 999 then
       return 'Quest Token', nil, 1, nil, nil, nil, 'Quest'
     end
@@ -28,6 +37,11 @@ C_Item = {
 C_EquipmentSet = {
   GetEquipmentSetIDs = function() return {} end,
   GetEquipmentSetInfo = function() return nil, nil, nil, false, 0, 0, 0, 0, 0 end,
+  GetItemLocations = function() return {} end,
+}
+C_PetJournal = {
+  GetPetInfoByItemID = function() return nil end,
+  GetNumCollectedInfo = function() return nil end,
 }
 C_QuestLog = {
   GetAllQuestIDs = function() return {} end,
@@ -80,6 +94,50 @@ assert(T:IsAuctionEligible({id = 500, bindStatus = 'WARBOUND', warbound = true, 
   'warbound item must not be auction eligible')
 assert(T:IsAuctionEligible({id = 500, bindStatus = nil, quality = 2}) == false,
   'unknown binding must not establish auction eligibility')
+assert(T:IsAuctionEligible({id = 501, link = '|Hitem:501::::::::::|h[BoE]|h', quality = 2}) == true,
+  'Bind on Equip item must be eligible')
+assert(T:IsAuctionEligible({id = 502, link = '|Hitem:502::::::::::|h[Soulbound]|h', quality = 2}) == false,
+  'Soulbound item must not be eligible')
+assert(T:IsAuctionEligible({id = 503, link = '|Hitem:503::::::::::|h[Account]|h', quality = 2}) == false,
+  'Account-bound item must not be eligible')
+
+C_EquipmentSet.GetEquipmentSetIDs = function() return {1, 2} end
+C_EquipmentSet.GetItemLocations = function(setID)
+  if setID == 1 then return {101} end
+  if setID == 2 then return {} end
+end
+EquipmentManager_UnpackLocation = function(location)
+  if location == 101 then return true, false, true, false, 7, 2 end
+end
+C_Container = C_Container or {}
+C_Container.GetContainerItemID = function(bag, slot)
+  if bag == 2 and slot == 7 then return 501 end
+end
+T:InvalidateEquipmentSetCache()
+assert(T:IsEquipmentSetItem({id = 501}) == true,
+  'item in a saved set location must be protected')
+assert(T:IsEquipmentSetItem({id = 502}) == false,
+  'unrelated equipped item must not be protected')
+
+C_PetJournal.GetPetInfoByItemID = function(itemID)
+  if itemID == 600 then
+    return 'Owned Pet', 1, 1, 10, 'source', 'desc', false, true, true, true, true, 10, 600
+  elseif itemID == 601 then
+    return 'Unowned Pet', 1, 1, 11, 'source', 'desc', false, true, true, true, true, 11, 601
+  end
+  return nil
+end
+C_PetJournal.GetNumCollectedInfo = function(speciesID)
+  if speciesID == 600 then return 1, 3 end
+  if speciesID == 601 then return 0, 3 end
+  return nil
+end
+assert(T:GetCollectionStatus({id = 600}).status == 'COLLECTED',
+  'owned pet must be collected')
+assert(T:GetCollectionStatus({id = 601}).status == 'UNCOLLECTED',
+  'unowned pet must be uncollected')
+assert(T:GetCollectionStatus({id = 602}).status == 'UNKNOWN',
+  'missing pet association must remain unknown')
 
 T:RegisterQuestAssociation(999, 812, 'objective', 'test-verified-mapping', 'high')
 assert(T:GetQuestAssociations({id = 999})[1].questID == 812,
@@ -129,6 +187,68 @@ T:SetManual(grey, nil)
 local unknown = {id = 'secret', quality = nil}
 local unknownEval = T:Evaluate(unknown)
 assert(unknownEval.state == 'REVIEW')
+
+local inventoryRevision = 1
+triageNS.InventoryData = {
+  GetRevision = function() return inventoryRevision end,
+  GetKey = function() return 'Test-Realm' end,
+  GetCharacters = function() return {['Test-Realm'] = true, ['Alt-Realm'] = true} end,
+  GetItems = function(_, key)
+    if key == 'Test-Realm' then return {{id = 700, count = 2}} end
+    if key == 'Alt-Realm' then return {{id = 700, count = 3}} end
+    return {}
+  end,
+}
+local bankRevision = 1
+triageNS.BankData = {
+  GetRevision = function() return bankRevision end,
+  SearchAll = function()
+    return {
+      {bankType = 'Character', character = 'Test-Realm', tabID = 1, slot = 1,
+        item = {id = 700, count = 4}},
+      {bankType = 'Account', character = 'Warband', tabID = 2, slot = 1,
+        item = {id = 700, count = 5}},
+    }
+  end,
+}
+T:InvalidateAccountItemCache()
+local countsA = T:GetAccountItemCounts({id = 700})
+local countsB = T:GetAccountItemCounts({id = 700})
+assert(countsA == countsB, 'repeated account count evaluation must reuse the cache')
+assert(countsA.total == 14 and countsA.live == 2 and countsA.cached == 12,
+  'live, character bank and Warband counts must be accurate')
+inventoryRevision = 2
+local countsC = T:GetAccountItemCounts({id = 700})
+assert(countsC.total == 14, 'inventory revision invalidation must rebuild counts')
+
+ArmoryPrototypeDB.triage.professionCache.characters = {
+  ['Test-Realm'] = {
+    updated = 1234,
+    knownRecipes = {
+      {recipeID = 900, name = 'Test Recipe', profession = 'Blacksmithing',
+        reagents = {{itemID = 700, quantity = 2}}},
+    },
+  },
+}
+T:InvalidateProfessionCache()
+local professionA = T:GetKnownProfessions({id = 700})
+local professionB = T:GetKnownProfessions({id = 700})
+assert(professionA == professionB and #professionA == 1,
+  'repeated profession lookup must reuse an item index')
+
+local inventorySourceFile = assert(io.open('Modules/Bags/InventoryWindow.lua', 'r'))
+local inventorySource = inventorySourceFile:read('*a')
+inventorySourceFile:close()
+local hookCount = 0
+local start = 1
+while true do
+  local found = inventorySource:find("HookScript('OnEnter'", start, true)
+  if not found then break end
+  hookCount = hookCount + 1
+  start = found + 1
+end
+assert(hookCount == 1,
+  'inventory refresh must not install repeated Triage tooltip callbacks')
 
 triageNS.GetSetting = function(key)
   if key == 'qolDurabilityWarning' then return false end

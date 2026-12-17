@@ -27,11 +27,16 @@ local function db()
     cfg.questCache.zones = cfg.questCache.zones or {}
     cfg.professionCache = cfg.professionCache or {schema = 1, characters = {}}
     cfg.professionCache.characters = cfg.professionCache.characters or {}
+    cfg.professionCache.itemIndex = cfg.professionCache.itemIndex or {}
     cfg.collectionCache = cfg.collectionCache or {schema = 1, items = {}}
     cfg.collectionCache.items = cfg.collectionCache.items or {}
     cfg.economyCache = cfg.economyCache or {schema = 1, estimates = {}}
     cfg.economyCache.estimates = cfg.economyCache.estimates or {}
     cfg.reservations = cfg.reservations or {}
+    cfg.accountCountCache = cfg.accountCountCache or {signature = nil, items = {}}
+    cfg.accountCountCache.items = cfg.accountCountCache.items or {}
+    cfg.equipmentSetCache = cfg.equipmentSetCache or {signature = nil, setIDs = {}, complete = false}
+    cfg.equipmentSetCache.setIDs = cfg.equipmentSetCache.setIDs or {}
     return cfg
 end
 
@@ -246,37 +251,105 @@ function T:SetPreference(key, value)
 end
 
 function T:GetEquipmentSetItemIDs()
+    local cache = db().equipmentSetCache
+    local now = type(time) == 'function' and time() or 0
+    if cache.complete == true and cache.updated
+        and type(cache.updated) == 'number' and now - cache.updated < 5 then
+        return cache.setIDs
+    end
+
     local setIDs = {}
     if not C_EquipmentSet or type(C_EquipmentSet.GetEquipmentSetIDs) ~= 'function'
-        or type(C_EquipmentSet.GetEquipmentSetInfo) ~= 'function'
-        or type(GetInventoryItemID) ~= 'function' then
+        or type(C_EquipmentSet.GetItemLocations) ~= 'function' then
+        cache.setIDs = setIDs
+        cache.complete = false
+        cache.updated = now
         return setIDs
     end
+
     local ok, ids = pcall(C_EquipmentSet.GetEquipmentSetIDs)
-    if not ok or secret(ids) or type(ids) ~= 'table' then return setIDs end
+    if not ok or secret(ids) or type(ids) ~= 'table' then
+        cache.setIDs = setIDs
+        cache.complete = false
+        cache.updated = now
+        return setIDs
+    end
+
+    local complete = true
     for _, setID in ipairs(ids) do
         if not secret(setID) and type(setID) == 'number' then
-            local setOK, _, _, _, isEquipped = pcall(C_EquipmentSet.GetEquipmentSetInfo, setID)
-            if setOK then
-                for slot = 1, 19 do
-                    local itemOK, itemID = pcall(GetInventoryItemID, 'player', slot)
-                    if itemOK and not secret(itemID) and type(itemID) == 'number' then
-                        setIDs[itemID] = true
+            local locationOK, locations = pcall(C_EquipmentSet.GetItemLocations, setID)
+            if not locationOK or secret(locations) or type(locations) ~= 'table' then
+                complete = false
+            else
+                for _, location in ipairs(locations) do
+                    if type(location) == 'table' and C_Item
+                        and type(C_Item.GetItemID) == 'function' then
+                        local itemOK, itemID = pcall(C_Item.GetItemID, location)
+                        if itemOK and type(itemID) == 'number'
+                            and not secret(itemID) and itemID > 0 then
+                            setIDs[itemID] = true
+                        end
+                    elseif type(location) == 'number'
+                        and location ~= -1 and location ~= 0 and location ~= 1
+                        and type(EquipmentManager_UnpackLocation) == 'function' then
+                        local unpackOK, player, bank, bags, voidStorage, slot, bag =
+                            pcall(EquipmentManager_UnpackLocation, location)
+                        if unpackOK and player == true and bank ~= true and voidStorage ~= true then
+                            local itemID
+                            if bags == true and type(bag) == 'number' and type(slot) == 'number'
+                                and C_Container and type(C_Container.GetContainerItemID) == 'function' then
+                                local itemOK, value = pcall(C_Container.GetContainerItemID, bag, slot)
+                                if itemOK then itemID = value end
+                            elseif bags ~= true and type(slot) == 'number'
+                                and type(GetInventoryItemID) == 'function' then
+                                local itemOK, value = pcall(GetInventoryItemID, 'player', slot)
+                                if itemOK then itemID = value end
+                            end
+                            if type(itemID) == 'number' and not secret(itemID) and itemID > 0 then
+                                setIDs[itemID] = true
+                            end
+                        end
                     end
-                end
-                if isEquipped ~= true then
-                    -- numInInventory membership is not exposed in this ID-only loop.
-                    -- Live per-slot inventory membership remains covered below by item IDs.
                 end
             end
         end
     end
+
+    cache.setIDs = setIDs
+    cache.complete = complete
+    cache.updated = now
     return setIDs
 end
 
 function T:IsEquipmentSetItem(item)
     if not item or secret(item.id) or type(item.id) ~= 'number' then return false end
     return self:GetEquipmentSetItemIDs()[item.id] == true
+end
+
+function T:InvalidateEquipmentSetCache()
+    local cache = db().equipmentSetCache
+    cache.updated = nil
+    cache.complete = false
+    cache.setIDs = {}
+end
+
+if type(CreateFrame) == 'function' then
+    local equipmentEvents = CreateFrame('Frame')
+    if type(equipmentEvents.RegisterEvent) == 'function' then
+        equipmentEvents:RegisterEvent('EQUIPMENT_SETS_CHANGED')
+        equipmentEvents:RegisterEvent('PLAYER_EQUIPMENT_CHANGED')
+        equipmentEvents:RegisterEvent('BAG_UPDATE_DELAYED')
+        equipmentEvents:RegisterEvent('BANKFRAME_OPENED')
+        equipmentEvents:RegisterEvent('BANKFRAME_CLOSED')
+        equipmentEvents:RegisterEvent('PLAYER_ENTERING_WORLD')
+    end
+    if type(equipmentEvents.SetScript) == 'function' then
+        equipmentEvents:SetScript('OnEvent', function()
+            T:InvalidateEquipmentSetCache()
+            T:InvalidateAccountItemCache()
+        end)
+    end
 end
 
 local function isEquipment(item)
@@ -317,35 +390,30 @@ function T:IsAuctionEligible(item)
     if type(item.link) == 'string' then
         local getInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
         if type(getInfo) == 'function' then
-            local packed = {pcall(getInfo, item.link)}
-            local ok = packed[1]
-            local bindType = packed[15]
+            local ok, itemName, itemLink, itemQuality, itemLevel, itemMinLevel,
+                itemType, itemSubType, itemStackCount, itemEquipLoc, itemTexture,
+                sellPrice, classID, subclassID, bindType =
+                pcall(getInfo, item.link)
             if ok and not secret(bindType) and type(bindType) == 'number' then
-                if bindType == 1 or bindType == 3 or bindType == 4 then return false end
-                if bindType == 0 then return true end
-                if bindType == 2 then
-                    if C_Item and type(C_Item.IsBoundToAccountUntilEquip) == 'function' then
-                        local boundOK, accountUntilEquip = pcall(C_Item.IsBoundToAccountUntilEquip, item.link)
-                        if boundOK and type(accountUntilEquip) == 'boolean' and not secret(accountUntilEquip) then
-                            return accountUntilEquip ~= true
-                        end
-                    end
+                local bindNone = Enum and Enum.ItemBind and Enum.ItemBind.None or 0
+                local bindPickup = Enum and Enum.ItemBind
+                    and (Enum.ItemBind.OnAcquire or Enum.ItemBind.OnPickup) or 1
+                local bindEquip = Enum and Enum.ItemBind and Enum.ItemBind.OnEquip or 2
+                local bindAccount = Enum and Enum.ItemBind
+                    and (Enum.ItemBind.Account or Enum.ItemBind.BnetAccount) or 3
+                local bindQuest = Enum and Enum.ItemBind and Enum.ItemBind.Quest or 4
+                if bindType == bindNone then return true end
+                if bindType == bindEquip then
+                    if item.bindStatus == 'BOUND' or item.bindStatus == 'WARBOUND' then return false end
                     return true
                 end
-            end
-        end
-        if C_Item and type(C_Item.IsItemBindToAccountUntilEquip) == 'function' then
-            local ok, warbound = pcall(C_Item.IsItemBindToAccountUntilEquip, item.link)
-            if ok and type(warbound) == 'boolean' and not secret(warbound) then
-                if warbound then return false end
-            else
+                if bindType == bindPickup or bindType == bindAccount or bindType == bindQuest then
+                    return false
+                end
                 return false
             end
-        elseif item.offline == true then
-            return false
-        elseif item.bindStatus == nil then
-            return false
         end
+        return false
     end
     return false
 end
@@ -501,12 +569,24 @@ function T:GetCraftingReservation(item)
     return type(quantity) == 'number' and quantity or nil
 end
 
+function T:InvalidateProfessionCache()
+    local cfg = db()
+    cfg.professionCache = cfg.professionCache or {schema = 1, characters = {}, itemIndex = {}}
+    cfg.professionCache.itemIndex = {}
+end
+
 function T:GetKnownProfessions(item)
     local result = {}
     if self:GetPreferences().profession == false then return result end
     local id = item and item.id
     if type(id) ~= 'number' or secret(id) then return result end
-    local cache = db().professionCache.characters
+    local professionCache = db().professionCache
+    professionCache.itemIndex = professionCache.itemIndex or {}
+    local key = tostring(id)
+    if type(professionCache.itemIndex[key]) == 'table' then
+        return professionCache.itemIndex[key]
+    end
+    local cache = professionCache.characters
     for characterKey, character in pairs(cache) do
         if type(character) == 'table' then
             local recipes = character.knownRecipes
@@ -528,6 +608,15 @@ function T:GetKnownProfessions(item)
                     end
                 end
             end
+        end
+    end
+    professionCache.itemIndex[key] = result
+    local count = 0
+    for indexKey in pairs(professionCache.itemIndex) do
+        count = count + 1
+        if count > 500 then
+            professionCache.itemIndex[indexKey] = nil
+            break
         end
     end
     return result
@@ -571,13 +660,22 @@ function T:GetCollectionStatus(item)
     end
 
     if C_PetJournal and type(C_PetJournal.GetPetInfoByItemID) == 'function' then
-        local ok, speciesID = pcall(C_PetJournal.GetPetInfoByItemID, itemID)
-        if ok and type(speciesID) == 'number' and speciesID > 0 then
-            if type(C_PetJournal.GetOwnedBattlePetString) == 'function' then
-                local ownedOK, owned = pcall(C_PetJournal.GetOwnedBattlePetString, speciesID)
-                if ownedOK and type(owned) == 'string' then
+        local infoPacked = {pcall(C_PetJournal.GetPetInfoByItemID, itemID)}
+        local infoOK = infoPacked[1]
+        local speciesID = infoPacked[14]
+        if infoOK and type(speciesID) == 'number' and speciesID > 0
+            and type(C_PetJournal.GetNumCollectedInfo) == 'function' then
+            local countOK, numCollected, limit =
+                pcall(C_PetJournal.GetNumCollectedInfo, speciesID)
+            if countOK and type(numCollected) == 'number'
+                and not secret(numCollected) then
+                if numCollected > 0 then
+                    return {status = 'COLLECTED', kind = 'pet',
+                        source = 'C_PetJournal.GetNumCollectedInfo', confidence = 'high'}
+                end
+                if type(limit) == 'number' and not secret(limit) and limit > 0 then
                     return {status = 'UNCOLLECTED', kind = 'pet',
-                        source = 'C_PetJournal', confidence = 'low'}
+                        source = 'C_PetJournal.GetNumCollectedInfo', confidence = 'high'}
                 end
             end
         end
@@ -643,11 +741,33 @@ function T:GetAccountItemCounts(item)
     if type(id) ~= 'number' or secret(id) then
         return {live = 0, cached = 0, total = 0, partial = true, stale = true}
     end
+
+    local inventory = ns.InventoryData
+    local bank = ns.BankData
+    local inventoryRevision = inventory and type(inventory.GetRevision) == 'function'
+        and inventory:GetRevision() or 0
+    local bankRevision = bank and type(bank.GetRevision) == 'function'
+        and bank:GetRevision() or 0
+    local characterKey = inventory and type(inventory.GetKey) == 'function'
+        and inventory:GetKey() or ''
+    local signature = tostring(inventoryRevision) .. ':' .. tostring(bankRevision)
+        .. ':' .. tostring(characterKey)
+    local cfg = db()
+    cfg.accountCountCache = cfg.accountCountCache or {signature = nil, items = {}}
+    cfg.accountCountCache.items = cfg.accountCountCache.items or {}
+    if cfg.accountCountCache.signature ~= signature then
+        cfg.accountCountCache.signature = signature
+        cfg.accountCountCache.items = {}
+    end
+    local cachedCount = cfg.accountCountCache.items[tostring(id)]
+    if type(cachedCount) == 'table' then
+        return cachedCount
+    end
+
     local live = 0
     local cached = 0
     local stale = false
     local seen = {}
-    local inventory = ns.InventoryData
     if inventory and type(inventory.GetCharacters) == 'function'
         and type(inventory.GetKey) == 'function' then
         local currentKey = inventory:GetKey()
@@ -662,8 +782,8 @@ function T:GetAccountItemCounts(item)
             end
         end
     end
-    if ns.BankData and type(ns.BankData.SearchAll) == 'function' then
-        local bankResults = ns.BankData:SearchAll('')
+    if bank and type(bank.SearchAll) == 'function' then
+        local bankResults = bank:SearchAll('')
         for _, result in ipairs(bankResults) do
             local bankItem = result.item
             if bankItem and bankItem.id == id then
@@ -677,8 +797,23 @@ function T:GetAccountItemCounts(item)
             end
         end
     end
-    return {live = live, cached = cached, total = live + cached, partial = cached > 0,
+    local result = {live = live, cached = cached, total = live + cached, partial = cached > 0,
         stale = stale}
+    cfg.accountCountCache.items[tostring(id)] = result
+    local count = 0
+    for key in pairs(cfg.accountCountCache.items) do
+        count = count + 1
+        if count > 500 then
+            cfg.accountCountCache.items[key] = nil
+            break
+        end
+    end
+    return result
+end
+
+function T:InvalidateAccountItemCache()
+    local cfg = db()
+    cfg.accountCountCache = {signature = nil, items = {}}
 end
 
 function T:Evaluate(item)

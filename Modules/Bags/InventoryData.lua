@@ -11,7 +11,9 @@ local function secret(v) return type(issecretvalue)=='function' and issecretvalu
 local function safe(v) if secret(v) then return nil end return v end
 local function root()
  ArmoryPrototypeDB=ArmoryPrototypeDB or {}
- ArmoryPrototypeDB.inventoryCache=ArmoryPrototypeDB.inventoryCache or {schema=1,characters={}}
+ ArmoryPrototypeDB.inventoryCache=ArmoryPrototypeDB.inventoryCache or {schema=1,characters={},revision=0}
+ ArmoryPrototypeDB.inventoryCache.revision=type(ArmoryPrototypeDB.inventoryCache.revision)=='number'
+  and ArmoryPrototypeDB.inventoryCache.revision or 0
  return ArmoryPrototypeDB.inventoryCache
 end
 local function usableCharacterKey(key)
@@ -250,6 +252,10 @@ function D:GetKey()
  return tostring(name)..'-'..tostring(realm)
 end
 function D:GetCharacters() return root().characters end
+function D:GetRevision()
+ local cache=root()
+ return type(cache.revision)=='number' and cache.revision or 0
+end
 function D:GetCharacter(key)
  if secret(key) or type(key)~='string' then return nil end
  return root().characters[key]
@@ -439,9 +445,12 @@ function D:Capture()
   if ok and type(m)=='number' and not secret(m) then snapshot.money=m end
  end
  characters[key]=snapshot
+ local cache=root()
+ cache.revision=(type(cache.revision)=='number' and cache.revision or 0)+1
  ArmoryPrototypeDB.triage=ArmoryPrototypeDB.triage or {}
  ArmoryPrototypeDB.triage.professionCache=ArmoryPrototypeDB.triage.professionCache or {schema=1,characters={}}
  ArmoryPrototypeDB.triage.professionCache.characters=ArmoryPrototypeDB.triage.professionCache.characters or {}
+ ArmoryPrototypeDB.triage.professionCache.itemIndex={}
  ArmoryPrototypeDB.triage.professionCache.characters[key]={
   updated=snapshot.updated,
   professions=snapshot.professions.primary,

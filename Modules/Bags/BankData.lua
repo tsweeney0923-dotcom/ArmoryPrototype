@@ -41,6 +41,7 @@ local function getCache()
     end
 
     cache.schema = cache.schema or 1
+    cache.revision = type(cache.revision) == 'number' and cache.revision or 0
     if type(cache.characters) ~= 'table' then
         cache.characters = {}
     end
@@ -588,6 +589,7 @@ function BankData:Capture(bankType)
     else
         cache.warbandBank = snapshot
     end
+    cache.revision = cache.revision + 1
 
     lastReportedFailures[bankTypeName] = nil
     return true, snapshot
@@ -617,6 +619,11 @@ end
 
 function BankData:GetWarbandSnapshot()
     return getCache().warbandBank
+end
+
+function BankData:GetRevision()
+    local cache = getCache()
+    return type(cache.revision) == 'number' and cache.revision or 0
 end
 
 function BankData:GetSnapshot(bankType, characterKey)

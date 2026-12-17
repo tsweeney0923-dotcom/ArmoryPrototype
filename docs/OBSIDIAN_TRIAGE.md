@@ -60,3 +60,19 @@ No fees or deposits are invented.
 
 The in-game UI, API availability, and all live item metadata require Retail
 validation. This repository's Lua tests establish mocked source behavior only.
+
+## Audit corrections
+
+- Equipment-set membership is resolved from `C_EquipmentSet.GetItemLocations`
+  and location unpacking. Unavailable set location data does not mark
+  unrelated equipment as protected.
+- Pet status uses `C_PetJournal.GetNumCollectedInfo` after resolving the species
+  with `C_PetJournal.GetPetInfoByItemID`. Missing ownership data remains UNKNOWN.
+- Account counts and profession reagent matches use revision/indexed caches.
+  Inventory and bank revisions invalidate account counts; profession updates
+  invalidate the profession item index.
+- Inventory slot tooltip Triage hooks are installed once by `makeSlot`. Refreshes
+  update `b.item` and reuse the current item state.
+- Auction eligibility reads the named 14th `GetItemInfo` bindType return rather
+  than a packed pcall index. Unknown, Soulbound, Warbound, account-bound, and
+  restricted bindings remain ineligible or REVIEW.

@@ -227,6 +227,15 @@ local function makeSlot(live,item)
  local border=CreateFrame('Frame',nil,b,'BackdropTemplate');border:SetAllPoints()
  border:SetBackdrop({edgeFile='Interface\\Tooltips\\UI-Tooltip-Border',edgeSize=9})
  b.icon=icon;b.armoryCountText=armoryCountText;b.border=border
+ if b.HookScript and not b._armoryTriageEnterHook then
+  b._armoryTriageEnterHook=true
+  b:HookScript('OnEnter',function(self)
+   if mode~='triage' or not self.item or not ns.Triage then return end
+   selectedTriageItem=self.item
+   selectedTriageButton=self
+   addTriageTooltipDetails(self)
+  end)
+ end
  if not live then
   b:SetScript('OnEnter',function(self)
    if not self.item then return end
@@ -430,14 +439,6 @@ function W:Refresh(reflowOnly, captureCurrent)
     end
     b:ClearAllPoints()
     b:SetPoint('TOPLEFT',content,'TOPLEFT',x+((i-1)%columns)*itemCell,-top-math.floor((i-1)/columns)*itemCell)
-    if mode=='triage' and b.HookScript then
-     b:HookScript('OnEnter',function(self)
-      if not self.item or not ns.Triage then return end
-      selectedTriageItem=self.item
-      selectedTriageButton=self
-      addTriageTooltipDetails(self)
-     end)
-    end
     b:Show()
    end
    return #list>0 and math.ceil(#list/columns)*itemCell+9 or 0
