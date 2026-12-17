@@ -1214,6 +1214,10 @@ local bindButton=CreateFrame('Button','ArmoryInventoryBindButton',UIParent)
 bindButton:RegisterForClicks('AnyUp')
 bindButton:SetScript('OnClick',function()
  if handlingBagToggle then return end
+ if not replacementActive() then
+  if type(ToggleAllBags)=='function' then ToggleAllBags() end
+  return
+ end
  if armoryBankOwnsBags() then closeNativeBags();return end
  handlingBagToggle=true
  W:Toggle()

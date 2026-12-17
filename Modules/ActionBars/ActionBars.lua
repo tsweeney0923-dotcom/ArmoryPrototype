@@ -11,10 +11,15 @@ A.frames=A.frames or {}
 local BINDING_PREFIXES={'ACTIONBUTTON','MULTIACTIONBAR1BUTTON','MULTIACTIONBAR2BUTTON',
  'MULTIACTIONBAR3BUTTON','MULTIACTIONBAR4BUTTON','MULTIACTIONBAR5BUTTON',
  'MULTIACTIONBAR6BUTTON','MULTIACTIONBAR7BUTTON'}
+local BAR_ACTION_PAGES={1,6,5,3,4,13,14,15}
 local BLIZZARD_BARS={'MainActionBar','MainMenuBar','MultiBarBottomLeft','MultiBarBottomRight',
  'MultiBarRight','MultiBarLeft','MultiBar5','MultiBar6','MultiBar7','StanceBar'}
+local BLIZZARD_BAR_INDEX={MainActionBar=1,MainMenuBar=1,MultiBarBottomLeft=2,
+ MultiBarBottomRight=3,MultiBarRight=4,MultiBarLeft=5,MultiBar5=6,MultiBar6=7,MultiBar7=8}
 local hiddenByUs={}
 local pendingBlizzUpdate=false
+local pendingStanceRefresh=false
+local pendingFullRefresh=false
 local function combat() return InCombatLockdown and InCombatLockdown() end
 local function moduleEnabled() return not ns.ModuleManager or ns.ModuleManager:IsEnabled('ActionBars') end
 local function DefaultBarConfig() return {enabled=false,buttons=12,perRow=12,spacing=4,scale=1} end
@@ -46,18 +51,22 @@ function A:GetStanceConfig()
  if type(root.stanceBar)~='table' then root.stanceBar=DefaultStanceConfig() end
  return root.stanceBar
 end
+local function hasUsableBar(index)
+ local cfg=A:GetBarConfig(index)
+ local frame=A.frames[index]
+ if cfg.enabled and frame and frame:IsShown() and frame.buttons then
+  for _,button in ipairs(frame.buttons) do
+   if button:IsShown() and button.GetAttribute and button:GetAttribute('type')=='action' then
+    return true
+   end
+  end
+ end
+ return false
+end
 function A:HasUsableReplacement()
  if not moduleEnabled() then return false end
  for i=1,self.BAR_COUNT do
-  local cfg=self:GetBarConfig(i)
-  local frame=self.frames[i]
-  if cfg.enabled and frame and frame:IsShown() and frame.buttons then
-   for _,button in ipairs(frame.buttons) do
-    if button:IsShown() and button.GetAttribute and button:GetAttribute('type')=='action' then
-     return true
-    end
-   end
-  end
+  if hasUsableBar(i) then return true end
  end
  return false
 end
@@ -72,19 +81,27 @@ function A:ShouldHideBlizzardBars()
  end
  return false
 end
+local function shouldHideBar(name)
+ local index=BLIZZARD_BAR_INDEX[name]
+ if index then return hasUsableBar(index) end
+ local stance=A.stanceFrame
+ return name=='StanceBar' and A:GetStanceConfig().enabled and stance and stance:IsShown()
+end
 function A:ApplyBlizzardBarVisibility()
  if combat() then pendingBlizzUpdate=true return false end
  local hide=self:ShouldHideBlizzardBars()
  for _,name in ipairs(BLIZZARD_BARS) do
   local bar=_G[name]
   if bar then
-   if hide then
+   if hide and shouldHideBar(name) then
     if bar:IsShown() then hiddenByUs[name]=true;bar:Hide() end
     if not bar._armoryHooked then
      bar._armoryHooked=true
      local capturedName=name
      hooksecurefunc(bar,'Show',function(f)
-      if not combat() and A:ShouldHideBlizzardBars() then
+      if combat() then
+       pendingBlizzUpdate=true
+      elseif A:ShouldHideBlizzardBars() and shouldHideBar(capturedName) then
        hiddenByUs[capturedName]=true;f:Hide()
       end
      end)
@@ -309,6 +326,7 @@ end
 function A:UpdateStanceButtons()
  local f=self.stanceFrame
  if not f or not f.buttons then return end
+ if combat() then pendingStanceRefresh=true end
  local num=type(GetNumShapeshiftForms)=='function' and GetNumShapeshiftForms() or 0
  for i=1,self.MAX_STANCE_BUTTONS do
   local b=f.buttons[i]
@@ -373,8 +391,13 @@ function A:BuildStanceBar()
 end
 function A:RefreshStanceBar()
  local f=self.stanceFrame
+ if combat() then
+  if f then pendingStanceRefresh=true end
+  return false
+ end
+ pendingStanceRefresh=false
  if not moduleEnabled() then if f and not combat() then f:Hide() end;return false end
- if not f or combat() then return false end
+ if not f then return false end
  local s=self:GetStanceConfig()
  local num=type(GetNumShapeshiftForms)=='function' and GetNumShapeshiftForms() or 0
  local count=math.max(1,num)
@@ -390,6 +413,7 @@ function A:RefreshStanceBar()
  end
  self:UpdateStanceButtons()
  f:SetShown(s.enabled==true and num>0)
+ self:ApplyBlizzardBarVisibility()
  self:RefreshKeybindingBridge()
  if ns.LayoutEditor and ns.LayoutEditor.active then ns.LayoutEditor:Refresh() end
  return true
@@ -429,7 +453,7 @@ function A:BuildBar(index)
  f:SetPoint('BOTTOM',UIParent,'BOTTOM',0,140+(index-1)*46)
  f:SetFrameStrata('MEDIUM');f:SetMovable(true);f:SetClampedToScreen(true)
  f.barIndex=index;f.buttons={}
- local offset=(index-1)*12
+ local offset=(BAR_ACTION_PAGES[index]-1)*12
  for i=1,12 do
   local slot=offset+i
   local b=CreateFrame('CheckButton','ArmoryPrototypeBar'..index..'Button'..i,f,'SecureActionButtonTemplate')
@@ -499,6 +523,7 @@ function A:RefreshBar(index)
  return true
 end
 function A:Initialize()
+ if combat() then pendingFullRefresh=true;return false end
  if not moduleEnabled() then self:ApplyBlizzardBarVisibility();return false end
  for i=1,self.BAR_COUNT do if self:GetBarConfig(i).enabled then self:BuildBar(i) end end
  if self:GetStanceConfig().enabled then self:BuildStanceBar() end
@@ -507,6 +532,8 @@ function A:Initialize()
  return true
 end
 function A:Refresh()
+ if combat() then pendingFullRefresh=true;return false end
+ pendingFullRefresh=false
  for i=1,self.BAR_COUNT do
   if self:GetBarConfig(i).enabled and not self.frames[i] then self:BuildBar(i)
   else self:RefreshBar(i) end
@@ -554,6 +581,8 @@ events:SetScript('OnEvent',function(_,event)
  if event=='PLAYER_LOGIN' or event=='PLAYER_ENTERING_WORLD' then
   A:Initialize();A:UpdateAllButtons()
  elseif event=='PLAYER_REGEN_ENABLED' then
+  if pendingFullRefresh then A:Refresh()
+  elseif pendingStanceRefresh then A:RefreshStanceBar() end
   if pendingBlizzUpdate then
    pendingBlizzUpdate=false;A:ApplyBlizzardBarVisibility()
   end
