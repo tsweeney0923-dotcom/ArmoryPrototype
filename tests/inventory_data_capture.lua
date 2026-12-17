@@ -3,6 +3,7 @@ local callbacks = {}
 local frames = {}
 local slotCountReads = 0
 local failCapture = false
+local combat = false
 local now = 100
 
 ArmoryPrototypeDB = {}
@@ -37,6 +38,7 @@ UnitClass = function() return 'Warrior', 'WARRIOR' end
 GetInventoryItemID = function() return nil end
 GetInventoryItemLink = function() return nil end
 GetMoney = function() return 0 end
+InCombatLockdown = function() return combat end
 time = function()
  now = now + 1
  return now
@@ -56,30 +58,70 @@ local chunk, err = loadfile('Modules/Bags/InventoryData.lua')
 assert(chunk, err)
 chunk('ArmoryPrototype', namespace)
 local data = namespace.InventoryData
+assert(data:IsCapturePending() == false)
 assert(data:Capture())
-local original = data:GetCharacter(data:GetKey())
-assert(original and original.bags[0].slots[1].count == 2)
+assert(data:GetCharacter(data:GetKey()).bags[0].slots[1].count == 2)
 
 local eventFrame = frames[1]
 assert(eventFrame and eventFrame.OnEvent)
+eventFrame.OnEvent(eventFrame, 'BAG_UPDATE_DELAYED')
+local firstQueuedCapture = callbacks[#callbacks]
+assert(data:IsCapturePending() == true)
+eventFrame.OnEvent(eventFrame, 'BAG_UPDATE_DELAYED')
+local secondQueuedCapture = callbacks[#callbacks]
+assert(data:IsCapturePending() == true)
 local before = slotCountReads
+firstQueuedCapture()
+assert(data:IsCapturePending() == true, 'superseded timer must not clear the latest pending scan')
+assert(slotCountReads == before)
+secondQueuedCapture()
+assert(data:IsCapturePending() == false)
+assert(slotCountReads == before + 6, 'latest queued scan should run exactly once')
+
 eventFrame.OnEvent(eventFrame, 'BAG_UPDATE_DELAYED')
 local queuedCapture = callbacks[#callbacks]
 assert(queuedCapture)
-assert(data:IsCapturePending())
+assert(data:IsCapturePending() == true)
+before = slotCountReads
 assert(data:Capture())
-assert(not data:IsCapturePending())
+assert(data:IsCapturePending() == false)
 local afterDirectCapture = slotCountReads
 assert(afterDirectCapture == before + 6)
 queuedCapture()
 assert(slotCountReads == afterDirectCapture, 'direct capture should cancel the pending duplicate')
 
+local original = data:GetCharacter(data:GetKey())
 failCapture = true
+eventFrame.OnEvent(eventFrame, 'BAG_UPDATE_DELAYED')
+queuedCapture = callbacks[#callbacks]
+assert(data:IsCapturePending() == true)
 local captured = data:Capture()
 assert(captured == false)
+assert(data:IsCapturePending() == false)
+afterDirectCapture = slotCountReads
+queuedCapture()
+assert(slotCountReads == afterDirectCapture, 'failed capture must cancel the pending scan')
 local retained = data:GetCharacter(data:GetKey())
 assert(retained == original, 'failed capture must preserve the last valid snapshot')
 assert(data:GetItems(data:GetKey())[1].count == 2)
+
+eventFrame.OnEvent(eventFrame, 'BAG_UPDATE_DELAYED')
+queuedCapture = callbacks[#callbacks]
+queuedCapture()
+assert(data:IsCapturePending() == false, 'failed queued scan must clear pending state')
+assert(data:GetCharacter(data:GetKey()) == original)
+
+failCapture = false
+eventFrame.OnEvent(eventFrame, 'BAG_UPDATE_DELAYED')
+queuedCapture = callbacks[#callbacks]
+combat = true
+local ok, reason = data:Capture()
+assert(ok == false and reason == 'combat')
+assert(data:IsCapturePending() == false)
+before = slotCountReads
+combat = false
+queuedCapture()
+assert(slotCountReads == before, 'combat-blocked capture must cancel the pending scan')
 
 local windowFile = assert(io.open('Modules/Bags/InventoryWindow.lua', 'r'))
 local windowSource = windowFile:read('*a')

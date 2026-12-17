@@ -6,6 +6,7 @@ local bankAccessOpen=false
 local rebaselineAfterBank=false
 local pushHints={}
 local queueToken=0
+local captureQueued=false
 local function secret(v) return type(issecretvalue)=='function' and issecretvalue(v)==true end
 local function safe(v) if secret(v) then return nil end return v end
 local function root()
@@ -256,9 +257,9 @@ end
 function D:GetCurrent() return self:GetCharacter(self:GetKey()) end
 function D:IsCapturePending() return captureQueued end
 function D:Capture()
- if InCombatLockdown and InCombatLockdown() then return false,'combat' end
  queueToken=queueToken+1
  captureQueued=false
+ if InCombatLockdown and InCombatLockdown() then return false,'combat' end
  local key=self:GetKey()
  local characters=root().characters
  local old=characters[key] or {}
@@ -508,8 +509,10 @@ end
 local function queue(delay)
  queueToken=queueToken+1
  local token=queueToken
+ captureQueued=true
  C_Timer.After(delay or .5,function()
   if token~=queueToken then return end
+  captureQueued=false
   D:Capture()
  end)
 end
