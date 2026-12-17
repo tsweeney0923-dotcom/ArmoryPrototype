@@ -50,6 +50,10 @@ ArmoryPrototypeDB = {
                     minimapModule = {shape = 'Square', customPosition = true},
                     actionBars = {stanceBar = {x = 20}},
                     castBars = {player = {enabled = false}},
+                    questTracker = {
+                        preferredEngine = 'armory',
+                        legacyPreference = {preserve = true},
+                    },
                     orders = {62 = {'health', 'power'}},
                     whispers = {tabs = {'one'}, history = {'do not copy'}},
                     enhancedQoLPlus = {combatHUD = false},
@@ -196,6 +200,8 @@ assert(copy.inventoryCache == nil)
 assert(copy.whispers.history == nil)
 assert(copy.modules.CharacterSheet == false)
 assert(copy.layouts.TestFrame[4] == 90 and copy.layouts.TestFrame[5] == 75)
+assert(copy.questTracker.preferredEngine == 'armory')
+assert(copy.questTracker.legacyPreference.preserve == true)
 assert(ArmoryPrototypeDB.inventoryUI.profileCategories['Source Copy'].custom[1].rule == 'name:ore')
 assert(ArmoryPrototypeDB.inventoryUI.profileCategories['Source Copy'].assignments[123] == 'Ore')
 assert(ArmoryPrototypeDB.inventoryUI.profileLayouts['Source Copy'].itemsPerRow == 7)
@@ -224,6 +230,7 @@ assert(defaultCopy.settings.theme == 'modernarmory')
 assert(defaultCopy.modules.CharacterSheet == true)
 assert(defaultCopy.modules.Bags == true)
 assert(defaultCopy.modules.UnitFrames == nil)
+assert(defaultCopy.questTracker.preferredEngine == 'blizzard')
 assert(ArmoryPrototypeDB.inventoryCache == cachedInventory)
 assert(ArmoryPrototypeDB.enhancedQoLPlus == qolPreferences)
 
@@ -237,6 +244,8 @@ local characterData = manager:GetCharacterData()
 characterData.profile = 'Source Copy'
 assert(manager:ApplyProfile('Source Copy'))
 assert(namespace.GetSetting('theme') == 'stormwind')
+assert(ArmoryPrototypeDB.questTracker.preferredEngine == 'armory')
+assert(ArmoryPrototypeDB.questTracker.legacyPreference.preserve == true)
 assert(ArmoryPrototypeDB.settings.qolDurabilityWarning == false)
 assert(ArmoryPrototypeDB.settings.qolInventoryCapacity == false)
 assert(ArmoryPrototypeDB.settings.qolWarningThreshold == 10)
@@ -249,6 +258,7 @@ assert(frame.point[4] == -100)
 assert(manager:ApplyProfile('Default'))
 assert(manager:GetActiveProfileName() == 'Source Copy')
 assert(namespace.GetSetting('theme') == 'modernarmory')
+assert(ArmoryPrototypeDB.questTracker.preferredEngine == 'blizzard')
 assert(ArmoryPrototypeDB.modules.CharacterSheet == true)
 assert(ArmoryPrototypeDB.modules.Bags == true)
 assert(ArmoryPrototypeDB.modules.UnitFrames == false)

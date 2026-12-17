@@ -130,6 +130,9 @@ local function DefaultConfiguration()
         },
         actionBars = {},
         castBars = {},
+        questTracker = {
+            preferredEngine = 'blizzard',
+        },
         priorityMode = 'recommended',
         orders = {},
         showTrueStats = false,
@@ -408,6 +411,7 @@ local function CaptureConfiguration()
         layoutGrid = DeepCopy(db.layoutGrid or {}),
         actionBars = DeepCopy(db.actionBars or {}),
         castBars = DeepCopy(db.castBars or {}),
+        questTracker = DeepCopy(db.questTracker or {}),
         whispers = CaptureWhisperPrefs(db.whispers),
         priorityMode = db.priorityMode or 'recommended',
         orders = DeepCopy(db.orders or {}),
@@ -481,6 +485,12 @@ function manager:ApplyProfile(name)
         db.showTrueStats = false
         db.windowPos = nil
         db.bankWindowPos = nil
+        db.questTracker = type(db.questTracker) == 'table' and db.questTracker or {}
+        db.questTracker.preferredEngine = 'blizzard'
+        db.questTracker.failedEngine = nil
+        db.questTracker.failureReason = nil
+        db.questTracker.recoveryPending = nil
+        db.questTracker.retryPending = nil
         db.minimapModule = DefaultConfiguration().minimapModule
         if ns.ApplySettingsSnapshot then
             ns.ApplySettingsSnapshot({
@@ -522,6 +532,16 @@ function manager:ApplyProfile(name)
         ReplaceTable('layouts', cfg.layouts)
         ReplaceTable('layoutGrid', cfg.layoutGrid)
         ReplaceTable('actionBars', cfg.actionBars)
+        db.questTracker = type(db.questTracker) == 'table' and db.questTracker or {}
+        if type(cfg.questTracker) == 'table' then
+            CopyInto(db.questTracker, cfg.questTracker)
+        else
+            db.questTracker.preferredEngine = 'blizzard'
+            db.questTracker.failedEngine = nil
+            db.questTracker.failureReason = nil
+            db.questTracker.recoveryPending = nil
+            db.questTracker.retryPending = nil
+        end
         if type(cfg.castBars) == "table" then db.castBars = DeepCopy(cfg.castBars) end
         ReplaceTable('orders', cfg.orders)
 
@@ -555,6 +575,9 @@ function manager:ApplyProfile(name)
         if ns.CastBars.Initialize then ns.CastBars:Initialize() end
         if ns.CastBars.SyncBlizzardOwnership then ns.CastBars:SyncBlizzardOwnership() end
         if ns.CastBars.RefreshAll then ns.CastBars:RefreshAll() end
+    end
+    if ns.QuestTrackerController then
+        ns.QuestTrackerController:Initialize()
     end
     if ns.WhisperWindow and ns.WhisperWindow.RefreshAll then ns.WhisperWindow:RefreshAll() end
     if ns.UpdateMinimapButtonVisibility then ns.UpdateMinimapButtonVisibility() end

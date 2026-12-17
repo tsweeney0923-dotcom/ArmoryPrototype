@@ -635,7 +635,56 @@ local function Build()
     frame.accentPreview:Show()
     accentText:Show()
 
-    if category == 'Enhanced QoL' then
+    if category == 'Quest Tracker' then
+      frame.accentPreview:Hide();accentText:Hide()
+      previewTitle:SetText('')
+      info:SetText('Blizzard Native remains the only active tracker. Armory Custom and appearance controls are disabled until safe tracker suppression and restoration can be verified.')
+
+      local tracker = ns.QuestTrackerController
+      local status = tracker and tracker:GetStatus() or {
+        preferredEngine = 'blizzard',
+        effectiveEngine = 'blizzard',
+        engineHealth = 'unavailable',
+        recoveryPending = false,
+      }
+      local function engineLabel(engine)
+        return engine == 'armory' and 'Armory Custom' or 'Blizzard Native'
+      end
+      local card = RegisterWidget(CreateCard(frame, 248, -166, 688, 170))
+      local heading = RegisterWidget(Label(card, 'ENGINE STATUS', 11, 0.86, 0.72, 0.42))
+      heading:SetPoint('TOPLEFT', 14, -12)
+      local details = RegisterWidget(Label(card, '', 12, 0.91, 0.89, 0.82))
+      details:SetPoint('TOPLEFT', 14, -36)
+      details:SetWidth(650)
+      details:SetJustifyH('LEFT')
+      details:SetText(
+        'Preferred: ' .. engineLabel(status.preferredEngine) ..
+        '\nEffective: ' .. engineLabel(status.effectiveEngine) ..
+        '\nHealth: ' .. tostring(status.engineHealth) ..
+        '\nRecovery pending: ' .. (status.recoveryPending and 'Yes' or 'No') ..
+        (status.failureReason and ('\nStatus: ' .. status.failureReason) or '')
+      )
+
+      local native = AddButton('Use Blizzard Native', 248, -354, 230, function()
+        if tracker then tracker:SetPreferredEngine('blizzard') end
+        Render('Quest Tracker', subpage)
+      end, true)
+      native:SetSelected(status.preferredEngine == 'blizzard')
+
+      local custom = AddButton('Armory Custom (Unavailable)', 494, -354, 250, function() end)
+      custom:SetDisabledState(true)
+
+      AddButton('Restore Blizzard Defaults', 248, -402, 230, function()
+        if tracker then tracker:RestoreBlizzardDefaults() end
+        Render('Quest Tracker', subpage)
+      end)
+
+      local retry = AddButton('Retry Preferred Engine', 494, -402, 250, function()
+        if tracker then tracker:RetryPreferredEngine() end
+        Render('Quest Tracker', subpage)
+      end)
+      retry:SetDisabledState(status.preferredEngine ~= 'armory')
+    elseif category == 'Enhanced QoL' then
       frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
       info:SetText('Enhanced QoL follows Armory styling and profile settings. Only enabled, verified features are interactive; remaining enhancements are in development.')
       if subpage == 'General' or subpage == 'Inventory' then
