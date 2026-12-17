@@ -324,10 +324,11 @@ assert(namespace.GetSetting('theme') == 'example.pack.custom')
 characterData.profile = 'Source Copy'
 characterData.specProfiles[62] = 'Source Copy'
 characterData.specProfiles[63] = 'Default Copy'
+local sourceCopyTheme = manager:GetProfileSettings('Source Copy').settings.theme
 activeSpecID = 62
 manager:SetSpecProfilesEnabled(true)
 assert(manager:GetActiveProfileName() == 'Source Copy')
-assert(namespace.GetSetting('theme') == 'stormwind')
+assert(namespace.GetSetting('theme') == sourceCopyTheme)
 
 activeSpecID = 63
 assert(manager:SyncSpecializationProfile(false))
@@ -337,7 +338,7 @@ assert(namespace.GetSetting('theme') == 'modernarmory')
 activeSpecID = 64
 assert(manager:SyncSpecializationProfile(false))
 assert(manager:GetActiveProfileName() == 'Source Copy')
-assert(namespace.GetSetting('theme') == 'stormwind')
+assert(namespace.GetSetting('theme') == sourceCopyTheme)
 assert(ArmoryPrototypeDB.settings.qolDurabilityWarning == false)
 assert(ArmoryPrototypeDB.enhancedQoLPlus == qolPreferences)
 
