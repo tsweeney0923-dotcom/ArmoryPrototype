@@ -29,13 +29,21 @@ function M:Initialize()
  for id,mod in pairs(self.modules) do
   if db.modules[id]==nil then db.modules[id]=mod.defaultEnabled end
  end
+ if not self.loadedModules then
+  self.loadedModules={}
+  for id,mod in pairs(self.modules) do
+   self.loadedModules[id]=mod.implemented and db.modules[id]==true
+  end
+ end
  return db
 end
 function M:GetModule(id) return self.modules[id] end
 function M:GetModules() return self.modules end
 function M:IsEnabled(id)
  local m=self.modules[id]
- return m~=nil and m.implemented and self:Initialize().modules[id]==true
+ if not m or not m.implemented then return false end
+ self:Initialize()
+ return self.loadedModules[id]==true
 end
 function M:SetEnabled(id,value)
  local m=self.modules[id]
@@ -82,15 +90,6 @@ function M:ApplyPending()
   if m.implemented then saved[id]=self.pending[id]==true end
  end
  self.pending=nil
- if ns.CastBars and ns.CastBars.Initialize then ns.CastBars:Initialize() end
- if ns.CastBars and ns.CastBars.SyncBlizzardOwnership then ns.CastBars:SyncBlizzardOwnership() end
- if ns.ActionBars and ns.ActionBars.Refresh then
-  ns.ActionBars:Refresh()
- end
- if ns.BankWindow and ns.BankWindow.HideOverlay and not self:IsEnabled('Bags') then
-  ns.BankWindow:HideOverlay()
- end
- if ns.InventoryWindow and ns.InventoryWindow.SyncBindings then ns.InventoryWindow:SyncBindings() end
  if ns.ProfileManager and ns.ProfileManager.GetActiveProfileName then
   local activeName = ns.ProfileManager:GetActiveProfileName()
   if activeName and activeName ~= 'Default' then

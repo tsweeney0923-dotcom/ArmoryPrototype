@@ -123,14 +123,100 @@ assert(not stance.shown)
 enabled.ActionBars = true
 local originalCreateFrame = CreateFrame
 local visual = setmetatable({}, {__index = function() return function() end end})
+local pagingDriver
+RegisterStateDriver = function(frame, state, conditions)
+    assert(state == 'page')
+    pagingDriver = {frame = frame, conditions = conditions}
+end
 CreateFrame = function(_, name)
-    local frame = {name = name, attributes = {}}
+    local frame = {name = name, attributes = {}, frameRefs = {}}
     function frame:SetAttribute(key, value) self.attributes[key] = value end
+    function frame:SetFrameRef(key, value) self.frameRefs[key] = value end
+    function frame:GetFrameRef(key) return self.frameRefs[key] end
     function frame:CreateTexture() return visual end
     function frame:CreateFontString() return visual end
     return setmetatable(frame, {__index = function() return function() end end})
 end
 bars.RefreshBar = function() end
+GetVehicleBarIndex = function() return 10 end
+GetOverrideBarIndex = function() return 11 end
+GetTempShapeshiftBarIndex = function() return 12 end
+local function buildMainBar()
+    bars.frames[1] = nil
+    bars:GetBarConfig(1).enabled = true
+    assert(bars:BuildBar(1))
+    assert(pagingDriver and pagingDriver.frame == bars.frames[1])
+    return pagingDriver
+end
+local driver = buildMainBar()
+local stateMatches = {
+    vehicleui = function(state) return state.vehicle == true end,
+    overridebar = function(state) return state.override == true end,
+    shapeshift = function(state) return state.shapeshift == true end,
+    possessbar = function(state) return state.possess == true end,
+}
+local function resolvePage(state, conditions)
+    for clause in (conditions .. ';'):gmatch('(.-);') do
+        local condition, page = clause:match('%[([^%]]+)%]%s*(%d+)')
+        if condition then
+            local bonus = condition:match('^bonusbar:(%d+)$')
+            local bar = condition:match('^bar:(%d+)$')
+            local active = stateMatches[condition] and stateMatches[condition](state)
+                or bonus and state.bonus == tonumber(bonus)
+                or bar and state.bar == tonumber(bar)
+            if active then return tonumber(page) end
+        else
+            return tonumber(clause:match('^%s*(%d+)%s*$'))
+        end
+    end
+end
+assert(resolvePage({bar = 3}, driver.conditions) == 3, 'normal paging should follow the selected bar')
+assert(resolvePage({}, driver.conditions) == 1, 'normal paging should fall back to page 1')
+assert(resolvePage({shapeshift = true}, driver.conditions) == 12,
+    'stance paging should use the current temporary form page')
+assert(resolvePage({vehicle = true}, driver.conditions) == 10,
+    'vehicle paging should use the current vehicle page')
+assert(resolvePage({override = true}, driver.conditions) == 11,
+    'override paging should use the current override page')
+assert(resolvePage({possess = true}, driver.conditions) == 10,
+    'possess paging should retain its vehicle page')
+assert(resolvePage({vehicle = true, override = true, shapeshift = true}, driver.conditions) == 10,
+    'vehicle state should precede override and stance states')
+assert(resolvePage({vehicle = true, possess = true}, driver.conditions) == 10,
+    'vehicle state should precede possess state')
+assert(resolvePage({override = true, shapeshift = true}, driver.conditions) == 11,
+    'override state should precede stance state')
+assert(resolvePage({bonus = 5}, driver.conditions) == 11,
+    'bonus-bar paging should retain its configured page')
+local pageHandler = assert(loadstring('return function(self, newstate)\n'
+    .. bars.frames[1].attributes['_onstate-page'] .. '\nend'))()
+local secureFrame = {buttons = bars.frames[1].buttons}
+function secureFrame:GetFrameRef(name)
+    return self.buttons[tonumber(name:match('button(%d+)'))]
+end
+for _, button in ipairs(secureFrame.buttons) do
+    button.attributes = {}
+    button.SetAttribute = function(self, key, value) self.attributes[key] = value end
+end
+pageHandler(secureFrame, 14)
+for index, button in ipairs(secureFrame.buttons) do
+    assert(button.attributes.action == (14 - 1) * 12 + index,
+        'secure page handler should update action slots to the selected page')
+end
+bars.frames[1] = nil
+local priorDriver = pagingDriver
+enabled.ActionBars = false
+assert(not bars:BuildBar(1) and pagingDriver == priorDriver,
+    'a disabled module must not register an action-bar page driver')
+enabled.ActionBars = true
+GetVehicleBarIndex, GetOverrideBarIndex, GetTempShapeshiftBarIndex = nil, nil, nil
+driver = buildMainBar()
+assert(resolvePage({vehicle = true}, driver.conditions) == 12,
+    'missing API fallbacks should preserve the existing vehicle page')
+assert(resolvePage({override = true}, driver.conditions) == 14,
+    'missing API fallbacks should preserve the existing override page')
+assert(resolvePage({shapeshift = true}, driver.conditions) == 13,
+    'missing API fallbacks should preserve the existing temporary form page')
 local expectedPages = {6, 5, 3, 4, 13, 14, 15}
 for barIndex = 2, 8 do
     bars:GetBarConfig(barIndex).enabled = true
