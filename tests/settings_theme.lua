@@ -68,6 +68,8 @@ for id, enabled in pairs(savedModules) do
     moduleDefinitions[id] = {name = id, description = 'Test module', implemented = id ~= 'QuestTracker'}
 end
 local moduleDB = {modules = savedModules, preferences = {suppressModuleReloadPrompt = false}}
+local loadedModules = {}
+for id, enabled in pairs(savedModules) do loadedModules[id] = enabled end
 local modulePending
 local function beginModuleChanges()
     modulePending = {}
@@ -78,7 +80,7 @@ local moduleManager = {
     GetModules = function() return moduleDefinitions end,
     Initialize = function() return moduleDB end,
     IsEnabled = function(_, id)
-      return moduleDefinitions[id] and moduleDefinitions[id].implemented and moduleDB.modules[id] == true
+      return moduleDefinitions[id] and moduleDefinitions[id].implemented and loadedModules[id] == true
     end,
     GetPending = function()
       if not modulePending then beginModuleChanges() end
@@ -91,6 +93,14 @@ local moduleManager = {
         if enabled ~= (moduleDB.modules[id] == true) then return true end
       end
       return false
+    end,
+    ApplyPending = function(self)
+      if not self:HasPendingChanges() then return false end
+      for id, enabled in pairs(self:GetPending()) do
+        if moduleDefinitions[id].implemented then moduleDB.modules[id] = enabled end
+      end
+      modulePending = nil
+      return true
     end,
     GetSuppressReloadPrompt = function() return false end,
 }
@@ -165,6 +175,36 @@ for _, widget in ipairs(widgets) do
 end
 assert(foundLoadedState, 'module page should distinguish currently loaded and saved state')
 assert(foundPendingState, 'module page should display staged selections separately')
+assert(ns.OpenSettingsPage('Character Sheet', 'Equipment'),
+    'pending disables must not hide a currently loaded Settings category')
+assert(moduleManager:ApplyPending())
+assert(moduleDB.modules.CharacterSheet == false)
+assert(moduleManager:IsEnabled('CharacterSheet'),
+    'saved disables must not change the loaded state before reload')
+assert(ns.OpenSettingsPage('General', 'Modules'))
+assert(ns.OpenSettingsPage('Character Sheet', 'Equipment'),
+    'saved disables must not hide a currently loaded Settings category')
+local foundSavedOff = false
+for _, widget in ipairs(widgets) do
+    if widget.text == 'Loaded: ON  |  Saved: OFF  |  Pending: OFF' then foundSavedOff = true end
+end
+assert(foundSavedOff, 'module page should distinguish saved state from loaded state')
+for id, enabled in pairs(moduleDB.modules) do loadedModules[id] = enabled end
+assert(not loadedModules.CharacterSheet and not moduleManager:IsEnabled('CharacterSheet'))
+ns.settingsWindow = nil
+assert(loadfile('UI/SettingsPanel.lua'))('ArmoryPrototype', ns)
+assert(not ns.OpenSettingsPage('Character Sheet', 'Equipment'),
+    'reloaded Settings navigation should hide a disabled module category')
+assert(saved.settingsPage == 'General', 'disabled navigation should fall back to General > Modules')
+moduleManager:SetPendingEnabled('CharacterSheet', true)
+assert(moduleManager:ApplyPending())
+assert(not moduleManager:IsEnabled('CharacterSheet'),
+    'saved enables must not change loaded state before reload')
+for id, enabled in pairs(moduleDB.modules) do loadedModules[id] = enabled end
+ns.settingsWindow = nil
+assert(loadfile('UI/SettingsPanel.lua'))('ArmoryPrototype', ns)
+assert(ns.OpenSettingsPage('Character Sheet', 'Equipment'),
+    'reloaded Settings navigation should show an enabled module category')
 local card
 for texture in pairs(ns.ThemeSurfaces) do
     if texture._themeRole == 'card' then card = texture end
@@ -174,10 +214,10 @@ assert(card and card.color[1] == 0.2 and card.color[2] == 0.3)
 assert(ns.ThemeManager:SetTheme('modernarmory'))
 ns.ThemeManager:Refresh()
 assert(card.color[1] == card._themeBaseColor[1])
-assert(window.themeBackground.texture == nil)
+assert(ns.settingsWindow.themeBackground.texture == nil)
 
 assert(ns.ThemeManager:SetTheme('test.palette'))
 ns.ThemeManager:Refresh()
 assert(card.color[1] == 0.2 and card.color[2] == 0.3)
-assert(window.themeBackground.texture == 'Interface\\AddOns\\TestTheme\\background.png')
+assert(ns.settingsWindow.themeBackground.texture == 'Interface\\AddOns\\TestTheme\\background.png')
 print('Settings theme tests passed.')

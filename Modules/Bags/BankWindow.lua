@@ -211,7 +211,7 @@ local function configureLiveButton(button)
             elseif self.item and self.item.name then
                 GameTooltip:SetText(self.item.name)
             end
-            GameTooltip:AddLine('Select this tab to use this item', 1, .7, .3)
+            GameTooltip:AddLine('Cached tab data. Select this live tab to use this item.', 1, .7, .3)
             GameTooltip:Show()
             return
         end
@@ -262,7 +262,7 @@ local function configureLiveButton(button)
     end)
 end
 
-local function configureCachedButton(button)
+function BW:ConfigureCachedButton(button)
     button:SetScript('OnEnter', function(self)
         if not self.item then
             return
@@ -304,6 +304,17 @@ local function liveTabIDs(bankType)
         return {}
     end
     return tabIDs
+end
+
+function BW:GetVisibleTabIDs(isLive, bankType, bankLayout, snapshot)
+    local allowCachedView = not bankLayout or bankLayout.cacheView ~= 'liveOnly'
+    if isLive then
+        return liveTabIDs(bankType), allowCachedView
+    end
+    if not allowCachedView then
+        return {}, false
+    end
+    return snapshot and snapshot.tabIDs or {}, true
 end
 
 local MANAGEMENT_BUTTONS_PER_ROW = 6
@@ -405,11 +416,13 @@ local function refreshManagementPanel()
         button:Hide()
         button.tabID = nil
     end
+    local bankType = currentBankType()
     local snapshot = getSnapshot()
-    local tabIDs = liveMode and liveTabIDs(currentBankType()) or {}
-    if not liveMode and snapshot and snapshot.tabIDs then
-        tabIDs = snapshot.tabIDs
-    end
+    local bankLayout = ns.InventoryCategories and ns.InventoryCategories.GetBankLayoutSettings
+        and ns.InventoryCategories:GetBankLayoutSettings(
+            bankType == (Enum and Enum.BankType and Enum.BankType.Account)
+                and 'Warband' or 'Character')
+    local tabIDs = BW:GetVisibleTabIDs(liveMode, bankType, bankLayout, snapshot)
     local rows = math.max(1, math.ceil(#tabIDs / MANAGEMENT_BUTTONS_PER_ROW))
     managementPanel:SetHeight(20 + rows * 58)
     for index, tabID in ipairs(tabIDs) do
@@ -627,13 +640,7 @@ function BW:Refresh()
                 and 'Warband' or 'Character')
     local cacheViewDisabled = not liveMode
         and bankLayout and bankLayout.cacheView == 'liveOnly'
-    local tabIDs = liveMode and liveTabIDs(bankType) or {}
-    if cacheViewDisabled then
-        tabIDs = {}
-    end
-    if not liveMode and snapshot and snapshot.tabIDs then
-        tabIDs = snapshot.tabIDs
-    end
+    local tabIDs, allowCachedView = BW:GetVisibleTabIDs(liveMode, bankType, bankLayout, snapshot)
     if liveMode and #tabIDs > 0 then
         local _, nativeTab = getActiveBankState()
         local function isListed(id)
@@ -717,7 +724,7 @@ function BW:Refresh()
                 if liveMode then
                     configureLiveButton(button)
                 else
-                    configureCachedButton(button)
+                    BW:ConfigureCachedButton(button)
                 end
                 button.configuredLive = liveMode
             end
@@ -770,7 +777,9 @@ function BW:Refresh()
         end
         -- Cached data fills a tab only when live reads returned nothing for a tab that
         -- is not the one Blizzard currently has selected.
-        if (not liveMode or (liveCount == 0 and tabID ~= liveTab)) and tab and tab.slots then
+        if allowCachedView
+            and (not liveMode or (liveCount == 0 and tabID ~= liveTab))
+            and tab and tab.slots then
             for slot = 1, math.max(slotCount, tab.size or 0) do
                 if tab.slots[slot] and (not liveMode or liveCount == 0) then
                     local copy = {}

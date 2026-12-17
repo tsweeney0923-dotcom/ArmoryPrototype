@@ -440,8 +440,8 @@ local function Bar1PageConditions()
  local vehicle=type(GetVehicleBarIndex)=='function' and GetVehicleBarIndex() or 12
  local override=type(GetOverrideBarIndex)=='function' and GetOverrideBarIndex() or 14
  local temp=type(GetTempShapeshiftBarIndex)=='function' and GetTempShapeshiftBarIndex() or 13
- return ('[overridebar] %d; [shapeshift] %d; [vehicleui] %d; [possessbar] %d; [bonusbar:5] 11; [bonusbar:4] 10; [bonusbar:3] 9; [bonusbar:2] 8; [bonusbar:1] 7; [bar:2] 2; [bar:3] 3; [bar:4] 4; [bar:5] 5; [bar:6] 6; 1')
-  :format(override,temp,vehicle,vehicle)
+ return ('[vehicleui] %d; [overridebar] %d; [shapeshift] %d; [possessbar] %d; [bonusbar:5] 11; [bonusbar:4] 10; [bonusbar:3] 9; [bonusbar:2] 8; [bonusbar:1] 7; [bar:2] 2; [bar:3] 3; [bar:4] 4; [bar:5] 5; [bar:6] 6; 1')
+  :format(vehicle,override,temp,vehicle)
 end
 function A:BuildBar(index)
  index=math.max(1,math.min(self.BAR_COUNT,tonumber(index) or 1))
