@@ -23,6 +23,7 @@ local nav = {
 ns.ThemeStyledButtons = ns.ThemeStyledButtons or setmetatable({}, {__mode='k'})
 ns.ThemeSurfaces = ns.ThemeSurfaces or setmetatable({}, {__mode='k'})
 ns.ThemeBorders = ns.ThemeBorders or setmetatable({}, {__mode='k'})
+ns.ThemeLabels = ns.ThemeLabels or setmetatable({}, {__mode='k'})
 
 local function ThemeTokens()
   return ns.ThemeManager and ns.ThemeManager:GetThemeTokens()
@@ -40,6 +41,7 @@ local function Label(parent, text, size, r, g, b)
   local tokens = ThemeTokens()
   local color = tokens.labelText or tokens.text
   f:SetTextColor(r or color[1], g or color[2], b or color[3])
+  if r == nil and g == nil and b == nil then ns.ThemeLabels[f] = true end
   return f
 end
 
@@ -120,7 +122,7 @@ local function CreateCard(parent, x, y, w, h, bgR, bgG, bgB)
   card.bg._themeBaseColor = {bgR or 0.085, bgG or 0.095, bgB or 0.11, 0.94}
   card.bg._themeRole = 'card'
   local tokens = ThemeTokens()
-  SetColor(card.bg, tokens.id == 'darkobsidian' and tokens.card or card.bg._themeBaseColor)
+  SetColor(card.bg, tokens.id == 'modernarmory' and card.bg._themeBaseColor or tokens.card)
   ns.ThemeSurfaces[card.bg] = true
   ns.ApplyBorder(card, unpack(tokens.cardBorder))
   ns.ThemeBorders[card] = {role='cardBorder', alpha=tokens.cardBorder[4]}
@@ -1479,40 +1481,29 @@ elseif category == 'Whispers' then
         info:SetText('Theme Manager not loaded. Check ArmoryPrototype.toc.')
       else
         local p = manager:GetPending()
-        local choices = {
-          {'Modern Armory','modernarmory'},
-          {'Dark Obsidian','darkobsidian'},
-          {'Auto Faction','autofaction'},
-          {'Auto Race','autorace'},
-          {'Stormwind','stormwind'}, {'Ironforge','ironforge'},
-          {'Darnassus','darnassus'}, {'Gnomeregan','gnomeregan'},
-          {'Exodar','exodar'}, {'Gilneas','gilneas'},
-          {'Orgrimmar','orgrimmar'}, {'Darkspear','darkspear'},
-          {'Thunder Bluff','thunderbluff'}, {'Undercity','undercity'},
-          {'Silvermoon','silvermoon'}, {'Bilgewater','bilgewater'},
-        }
+        local choices = manager:GetThemeOptions(p.theme)
         info:SetText('Preview your appearance. Only Apply changes the active theme.')
         previewTitle:SetText('BASE THEME')
         frame.accentPreview:Hide()
         accentText:Hide()
         local themeName = 'Modern Armory'
         for _, choice in ipairs(choices) do
-          if p.theme == choice[2] then themeName = choice[1] break end
-        end
-        local selectedTheme = manager.themes[manager:ResolveThemeID(p.theme)]
-        if selectedTheme and selectedTheme.core ~= true
-            and not manager:IsThemeAvailable(manager:ResolveThemeID(p.theme)) then
-          themeName = themeName .. ' (Art Pack unavailable)'
+          if p.theme == choice.id then
+            themeName = choice.name
+            if not choice.available then
+              themeName = themeName .. ' (unavailable)'
+            end
+            break
+          end
         end
         AddButton('Theme: ' .. themeName .. '  v', 248, -215, 220, function(owner)
           if MenuUtil and MenuUtil.CreateContextMenu then
             MenuUtil.CreateContextMenu(owner, function(_, root)
               root:CreateTitle('Select Theme')
               for _, choice in ipairs(choices) do
-                local label, id = choice[1], choice[2]
-                local record = manager.themes[id]
-                if record and record.core ~= true and not manager:IsThemeAvailable(id) then
-                  label = label .. ' (Art Pack unavailable)'
+                local label, id = choice.name, choice.id
+                if not choice.available then
+                  label = label .. ' (unavailable)'
                 end
                 root:CreateButton(label, function()
                   p.theme = id
@@ -1522,8 +1513,8 @@ elseif category == 'Whispers' then
             end)
           else
             for i, choice in ipairs(choices) do
-              if choice[2] == p.theme then
-                p.theme = choices[(i % #choices) + 1][2]
+              if choice.id == p.theme then
+                p.theme = choices[(i % #choices) + 1].id
                 Render('Appearance', 'Themes')
                 return
               end
@@ -2692,12 +2683,17 @@ function frame:NavigateToPage(category,subpage)
   RebuildNav()
   return true
 end
+function frame:RefreshThemeChoices()
+  if self:IsShown() and activeCategory == 'Appearance' then
+    Render(activeCategory, activeSubpage)
+  end
+end
 function frame:ApplyThemePalette(tokens)
   tokens = tokens or ThemeTokens()
   for texture in pairs(ns.ThemeSurfaces) do
     local role = texture._themeRole
     local color = tokens[role]
-    if role == 'card' and tokens.id ~= 'darkobsidian' then
+    if role == 'card' and tokens.id == 'modernarmory' then
       color = texture._themeBaseColor
     end
     SetColor(texture, color or texture._themeBaseColor)
@@ -2707,6 +2703,9 @@ function frame:ApplyThemePalette(tokens)
     if color then
       ns.ApplyBorder(themedFrame, color[1], color[2], color[3], color[4] or border.alpha)
     end
+  end
+  for label in pairs(ns.ThemeLabels) do
+    label:SetTextColor(unpack(tokens.labelText or tokens.text))
   end
   for button in pairs(ns.ThemeStyledButtons) do
     if button.RefreshTheme then button:RefreshTheme() end

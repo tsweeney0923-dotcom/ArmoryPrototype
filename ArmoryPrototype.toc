@@ -4,8 +4,6 @@
 ## Author: Timothy
 ## Version: 0.1-modular-dev
 ## SavedVariables: ArmoryPrototypeDB
-## OptionalDeps: ArmoryPrototype_ArtPack
-
 Character\SpecPresets.lua
 
 Core\Shared.lua

@@ -54,7 +54,7 @@ ArmoryPrototypeDB = {
                         preferredEngine = 'armory',
                         legacyPreference = {preserve = true},
                     },
-                    orders = {62 = {'health', 'power'}},
+                    orders = {[62] = {'health', 'power'}},
                     whispers = {tabs = {'one'}, history = {'do not copy'}},
                     enhancedQoLPlus = {combatHUD = false},
                     inventoryCache = {characters = {ShouldNotCopy = true}},
@@ -276,5 +276,16 @@ assert(manager:SaveCurrentToProfile('Source Copy', false) == false)
 assert(manager:SaveCurrentToProfile('Source Copy', true))
 assert(ArmoryPrototypeDB.profileSystem.characters.CharacterA.specProfiles[62] == 'Source Copy')
 assert(ArmoryPrototypeDB.profileSystem.characters.CharacterB.profile == 'Source Copy')
+
+assert(manager:CreateProfile('External Theme'))
+namespace.SetSetting('theme', 'example.pack.custom')
+assert(manager:SaveCurrentToProfile('External Theme', true))
+loadAddonFile('Core/ProfileManager.lua')
+manager = namespace.ProfileManager
+assert(manager:GetProfileSettings('External Theme').settings.theme == 'example.pack.custom')
+assert(manager:ApplyProfile('Default'))
+assert(namespace.GetSetting('theme') == 'modernarmory')
+assert(manager:ApplyProfile('External Theme'))
+assert(namespace.GetSetting('theme') == 'example.pack.custom')
 
 print('Profile management tests passed.')
