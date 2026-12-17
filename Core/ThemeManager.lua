@@ -16,23 +16,96 @@ local pendingState = nil
 -- ============================================================================
 
 manager.themes = {
-    modernarmory = { name = 'Modern Armory', faction = 'Neutral' },
+    modernarmory = {
+        name = 'Modern Armory',
+        faction = 'Neutral',
+        core = true,
+        artwork = true,
+        tokens = {
+            id = 'modernarmory',
+            background = {0.055, 0.062, 0.072, 0.97},
+            header = {0.075, 0.082, 0.095, 0.98},
+            sidebar = {0.065, 0.072, 0.084, 0.96},
+            content = {0.078, 0.086, 0.098, 0.96},
+            footer = {0.062, 0.068, 0.078, 0.98},
+            card = {0.085, 0.095, 0.11, 0.94},
+            divider = {0.28, 0.25, 0.19, 0.85},
+            subtleDivider = {0.26, 0.24, 0.19, 0.80},
+            border = {0.32, 0.29, 0.23, 0.85},
+            borderAccent = {0.86, 0.67, 0.32, 0.95},
+            cardBorder = {0.26, 0.24, 0.19, 0.85},
+            navSelectedCategory = {0.24, 0.19, 0.10, 0.72},
+            navSelectedSub = {0.24, 0.19, 0.10, 0.92},
+            navHover = {1, 0.85, 0.45, 0.08},
+            navActiveBorder = {0.65, 0.50, 0.24, 0.90},
+            windowBorder = {0.56, 0.44, 0.22, 0.95},
+            borderDisabled = {0.20, 0.19, 0.17, 0.50},
+            accent = {0.86, 0.67, 0.32},
+            accentText = {1, 0.92, 0.65},
+            button = {0.10, 0.11, 0.13, 0.95},
+            primary = {0.28, 0.22, 0.11, 0.96},
+            selected = {0.28, 0.22, 0.11, 0.96},
+            disabled = {0.08, 0.09, 0.10, 0.70},
+            hover = {1, 0.85, 0.45, 0.12},
+            text = {0.88, 0.86, 0.80},
+            labelText = {0.92, 0.90, 0.84},
+            muted = {0.78, 0.77, 0.73},
+            disabledText = {0.45, 0.44, 0.42},
+        },
+    },
+    darkobsidian = {
+        name = 'Dark Obsidian',
+        faction = 'Neutral',
+        core = true,
+        artwork = false,
+        tokens = {
+            id = 'darkobsidian',
+            background = {0.025, 0.030, 0.040, 0.99},
+            header = {0.035, 0.043, 0.058, 0.99},
+            sidebar = {0.032, 0.040, 0.055, 0.98},
+            content = {0.040, 0.050, 0.066, 0.98},
+            footer = {0.030, 0.038, 0.052, 0.99},
+            card = {0.052, 0.064, 0.082, 0.98},
+            divider = {0.16, 0.19, 0.24, 0.95},
+            subtleDivider = {0.13, 0.16, 0.21, 0.90},
+            border = {0.20, 0.23, 0.29, 0.95},
+            borderAccent = {0.62, 0.47, 0.25, 0.95},
+            cardBorder = {0.20, 0.23, 0.29, 0.95},
+            navSelectedCategory = {0.075, 0.20, 0.36, 0.90},
+            navSelectedSub = {0.075, 0.20, 0.36, 0.98},
+            navHover = {0.24, 0.56, 0.95, 0.18},
+            navActiveBorder = {0.22, 0.52, 0.86, 0.95},
+            windowBorder = {0.20, 0.23, 0.29, 0.95},
+            borderDisabled = {0.15, 0.17, 0.21, 0.65},
+            accent = {0.78, 0.60, 0.32},
+            accentText = {1, 0.88, 0.62},
+            button = {0.060, 0.074, 0.096, 0.98},
+            primary = {0.22, 0.17, 0.09, 0.98},
+            selected = {0.075, 0.20, 0.36, 0.98},
+            disabled = {0.050, 0.060, 0.076, 0.78},
+            hover = {0.24, 0.56, 0.95, 0.18},
+            text = {0.91, 0.93, 0.97},
+            labelText = {0.91, 0.93, 0.97},
+            muted = {0.70, 0.75, 0.83},
+            disabledText = {0.43, 0.48, 0.56},
+        },
+    },
 
     -- ALLIANCE CITIES
-    stormwind    = { name = 'Stormwind',     faction = 'Alliance' },
-    ironforge    = { name = 'Ironforge',     faction = 'Alliance' },
-    darnassus    = { name = 'Darnassus',     faction = 'Alliance' },
-    gnomeregan   = { name = 'Gnomeregan',    faction = 'Alliance' },
-    exodar       = { name = 'Exodar',        faction = 'Alliance' },
-    gilneas      = { name = 'Gilneas',       faction = 'Alliance' },
+    stormwind    = { name = 'Stormwind',     faction = 'Alliance', artwork = true },
+    ironforge    = { name = 'Ironforge',     faction = 'Alliance', artwork = true },
+    darnassus    = { name = 'Darnassus',     faction = 'Alliance', artwork = true },
+    gnomeregan   = { name = 'Gnomeregan',    faction = 'Alliance', artwork = true },
+    exodar       = { name = 'Exodar',        faction = 'Alliance', artwork = true },
+    gilneas      = { name = 'Gilneas',       faction = 'Alliance', artwork = true },
 
     -- HORDE CITIES
-    orgrimmar    = { name = 'Orgrimmar',     faction = 'Horde' },
-    darkspear    = { name = 'Darkspear',     faction = 'Horde' },
-    thunderbluff = { name = 'Thunder Bluff', faction = 'Horde' },
-    undercity    = { name = 'Undercity',     faction = 'Horde' },
-    silvermoon   = { name = 'Silvermoon',    faction = 'Horde' },
-    bilgewater   = { name = 'Bilgewater',    faction = 'Horde' },
+    orgrimmar    = { name = 'Orgrimmar',     faction = 'Horde', artwork = true },
+    darkspear    = { name = 'Darkspear',     faction = 'Horde', artwork = true },
+    thunderbluff = { name = 'Thunder Bluff', faction = 'Horde', artwork = true },
+    undercity    = { name = 'Undercity',     faction = 'Horde', artwork = true },
+    silvermoon   = { name = 'Silvermoon',    faction = 'Horde', artwork = true },
+    bilgewater   = { name = 'Bilgewater',    faction = 'Horde', artwork = true },
 }
 
 -- ============================================================================
@@ -62,7 +135,8 @@ function manager:HasArtPack()
         and C_AddOns.IsAddOnLoaded('ArmoryPrototype_ArtPack') == true
 end
 function manager:IsThemeAvailable(id)
-    return id == 'modernarmory' or (self:HasArtPack() and self.themes[id] ~= nil)
+    local theme = self.themes[id]
+    return theme ~= nil and (theme.core == true or self:HasArtPack())
 end
 
 
@@ -105,17 +179,32 @@ function manager:ResolveThemeID(selection)
 end
 
 function manager:GetActiveThemeID()
-    return self:ResolveThemeID(ns.GetSetting('theme'))
+    local selected = self:ResolveThemeID(ns.GetSetting('theme'))
+    if self:IsThemeAvailable(selected) then
+        return selected
+    end
+    return 'modernarmory'
 end
 
 function manager:GetActiveTheme()
     return self.themes[self:GetActiveThemeID()]
 end
 
+function manager:GetThemeTokens(themeSelection)
+    local themeID = themeSelection and self:ResolveThemeID(themeSelection) or self:GetActiveThemeID()
+    if not self:IsThemeAvailable(themeID) then
+        themeID = 'modernarmory'
+    end
+    local theme = self.themes[themeID]
+    return (theme and theme.tokens) or self.themes.modernarmory.tokens
+end
+
 function manager:GetTextureFor(component, themeSelection)
-    -- Preserve saved selections, but never return a path to absent artwork.
-    if not self:HasArtPack() then return nil end
     local themeID = self:ResolveThemeID(themeSelection or ns.GetSetting('theme'))
+    local theme = self.themes[themeID]
+    if not theme or theme.artwork ~= true or not self:IsThemeAvailable(themeID) then
+        return nil
+    end
     if component == 'Settings' then
         -- The optional pack has no Settings backgrounds; do not guess an asset path.
         return nil
@@ -140,7 +229,8 @@ end
 function manager:SetTheme(themeID)
     if themeID ~= 'autofaction'
         and themeID ~= 'autorace'
-        and not self:IsThemeAvailable(themeID) then
+        and themeID ~= 'Modern Armory'
+        and self.themes[themeID] == nil then
         return false
     end
     ns.SetSetting('theme', themeID)
@@ -190,7 +280,9 @@ end
 
 function manager:ApplyPending()
     if not pendingState then return false end
-    self:SetTheme(pendingState.theme)
+    if not self:SetTheme(pendingState.theme) then
+        return false
+    end
     ns.SetSetting('accentMode', pendingState.accentMode)
     ns.SetSetting('customColor', {
         pendingState.customColor[1],
@@ -218,6 +310,9 @@ function manager:Refresh()
     end
     if ns.ApplyTheme then
         ns.ApplyTheme()
+    end
+    if ns.settingsWindow and ns.settingsWindow.ApplyThemePalette then
+        ns.settingsWindow:ApplyThemePalette(self:GetThemeTokens())
     end
     if ns.MinimapModule then
         ns.MinimapModule:RefreshAppearance()
