@@ -269,19 +269,71 @@ function D:Capture()
   return false,'container-api-unavailable'
  end
  local snapshot={name=safe(UnitName('player')),realm=safe(GetRealmName()),class=select(2,UnitClass('player')),
-  updated=time(),bags={},professions={enchanting=false},bank=old.bank,bankUpdated=old.bankUpdated,
+  updated=time(),bags={},professions={enchanting=false,primary={},knownRecipes={}},bank=old.bank,bankUpdated=old.bankUpdated,
   money=old.money,newItemTracking=old.newItemTracking}
  if type(GetProfessions)=='function' and type(GetProfessionInfo)=='function' then
   local prof1,prof2=GetProfessions()
+  local professionIndex=0
   for _,profIndex in ipairs({prof1,prof2}) do
    if type(profIndex)=='number' then
-    local ok,name=pcall(GetProfessionInfo,profIndex)
-    if ok and type(name)=='string' and not secret(name)
-     and (name=='Enchanting' or name==PROFESSION_ENCHANTING) then
-     snapshot.professions.enchanting=true
+    local ok,name,icon,skillLevel,maxSkillLevel,numAbilities,spellOffset,skillLine,displayModifier,expansionName=pcall(GetProfessionInfo,profIndex)
+    if ok and type(name)=='string' and not secret(name) then
+     professionIndex=professionIndex+1
+     snapshot.professions.primary[professionIndex]={name=safe(name),icon=safe(icon),
+      skillLevel=safe(skillLevel),maxSkillLevel=safe(maxSkillLevel),
+      skillLine=safe(skillLine),expansionName=safe(expansionName)}
+     if name=='Enchanting' or name==PROFESSION_ENCHANTING then
+      snapshot.professions.enchanting=true
+     end
     end
    end
   end
+  snapshot.professions.complete=professionIndex>0
+ end
+ if C_TradeSkillUI and type(C_TradeSkillUI.GetAllRecipeIDs)=='function'
+  and type(C_TradeSkillUI.GetRecipeInfo)=='function' then
+  local recipeOK,recipeIDs=pcall(C_TradeSkillUI.GetAllRecipeIDs)
+  if recipeOK and type(recipeIDs)=='table' and #recipeIDs>0 then
+   local knownRecipes={}
+   for _,recipeID in ipairs(recipeIDs) do
+    if type(recipeID)=='number' then
+     local infoOK,info=pcall(C_TradeSkillUI.GetRecipeInfo,recipeID)
+     if infoOK and type(info)=='table' then
+      local reagents={}
+      if type(C_TradeSkillUI.GetRecipeSchematic)=='function' then
+       local schematicOK,schematic=pcall(C_TradeSkillUI.GetRecipeSchematic,recipeID,false)
+       if schematicOK and type(schematic)=='table'
+        and type(schematic.reagentSlotSchematics)=='table' then
+        for _,slot in ipairs(schematic.reagentSlotSchematics) do
+         if type(slot)=='table' and type(slot.reagents)=='table' then
+          for _,reagent in ipairs(slot.reagents) do
+           local itemID=reagent.itemID
+           local quantity=slot.quantityRequired
+           if type(itemID)=='number' and type(quantity)=='number' then
+            reagents[#reagents+1]={itemID=itemID,quantity=quantity}
+           end
+          end
+         end
+        end
+       end
+      end
+      knownRecipes[#knownRecipes+1]={recipeID=recipeID,name=safe(info.name),
+       profession=safe(info.categoryName),categoryID=safe(info.categoryID),
+       known=info.learned~=false,reagents=reagents}
+     end
+    end
+   end
+   if #knownRecipes>0 then snapshot.professions.knownRecipes=knownRecipes end
+  end
+ end
+ if #snapshot.professions.knownRecipes==0
+  and type(old.professions)=='table' and type(old.professions.knownRecipes)=='table'
+  and #old.professions.knownRecipes>0 then
+  snapshot.professions.knownRecipes=old.professions.knownRecipes
+ end
+ if not snapshot.professions.complete
+  and type(old.professions)=='table' and type(old.professions.primary)=='table' then
+  snapshot.professions.primary=old.professions.primary
  end
  local owned,ownedOrder,totals={},{},{}
  local trackingComplete=true
@@ -387,6 +439,15 @@ function D:Capture()
   if ok and type(m)=='number' and not secret(m) then snapshot.money=m end
  end
  characters[key]=snapshot
+ ArmoryPrototypeDB.triage=ArmoryPrototypeDB.triage or {}
+ ArmoryPrototypeDB.triage.professionCache=ArmoryPrototypeDB.triage.professionCache or {schema=1,characters={}}
+ ArmoryPrototypeDB.triage.professionCache.characters=ArmoryPrototypeDB.triage.professionCache.characters or {}
+ ArmoryPrototypeDB.triage.professionCache.characters[key]={
+  updated=snapshot.updated,
+  professions=snapshot.professions.primary,
+  complete=snapshot.professions.complete,
+  knownRecipes=snapshot.professions.knownRecipes
+ }
  return true
 end
 function D:GetItems(key)

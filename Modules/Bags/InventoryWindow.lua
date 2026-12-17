@@ -111,25 +111,62 @@ end
 local function addTriageTooltipDetails(button)
  local item=button.item
  if not item or not ns.Triage then return end
- local recommendation=ns.Triage:Classify(item)
+ local evaluation=ns.Triage:Evaluate(item)
+ local recommendation=evaluation.state
  local protected=ns.Triage:IsProtected(item)
  local manual=ns.Triage:GetManual(item)
  GameTooltip:AddLine(' ')
  GameTooltip:AddLine('Armory Triage: '..recommendation,1,.67,.32)
  GameTooltip:AddLine('Binding: '..(item.bindStatus or 'Unknown'),.75,.75,.75)
- local price=getVendorPrice(item)
- local count=type(item.count)=='number' and not (issecretvalue and issecretvalue(item.count))
-  and item.count or 1
- local value=price and price*count
- local valueText=value==nil and 'Unknown'
-  or (type(GetMoneyString)=='function' and GetMoneyString(value) or tostring(value))
- GameTooltip:AddLine('Vendor value: '..valueText,.75,.75,.75)
- GameTooltip:AddLine('Auction eligibility: Unknown',.75,.75,.75)
+ if evaluation.vendorPrice~=nil then
+  local count=type(item.count)=='number' and not (issecretvalue and issecretvalue(item.count)) and item.count or 1
+  local value=evaluation.vendorPrice*count
+  local valueText=type(GetMoneyString)=='function' and GetMoneyString(value) or tostring(value)
+  GameTooltip:AddLine('Vendor value: '..valueText,.75,.75,.75)
+ else
+  GameTooltip:AddLine('Vendor value: Unknown',.75,.75,.75)
+ end
+ if evaluation.auction then
+  local valueText=type(GetMoneyString)=='function' and GetMoneyString(evaluation.auction.price) or tostring(evaluation.auction.price)
+  GameTooltip:AddLine('Auction estimate: '..valueText..' ('..evaluation.auction.source..')',.75,.75,.75)
+ else
+  GameTooltip:AddLine('Auction estimate: '..(evaluation.auctionEligible and 'No provider data' or 'Unknown eligibility'),.75,.75,.75)
+ end
  if ns.Triage.IsPossibleDisenchant then
-  GameTooltip:AddLine('Disenchant: '..(ns.Triage:IsPossibleDisenchant(item) and 'Possible' or 'Unknown'),.75,.75,.75)
+  GameTooltip:AddLine('Disenchant: '..(ns.Triage:IsPossibleDisenchant(item) and 'Possible' or 'Not identified'),.75,.75,.75)
  end
  GameTooltip:AddLine('Protection: '..(protected and 'Protected' or 'Not protected'),.75,.75,.75)
  GameTooltip:AddLine('Manual: '..(manual or 'Automatic'),.75,.75,.75)
+ if evaluation.activeQuest then
+  GameTooltip:AddLine('Quest: Active requirement',1,.78,.42)
+ elseif #evaluation.questAssociations>0 then
+  GameTooltip:AddLine('Quest: '..#evaluation.questAssociations..' known association(s)',1,.78,.42)
+ else
+  GameTooltip:AddLine('Quest: No verified association',.75,.75,.75)
+ end
+ if evaluation.reservation then
+  GameTooltip:AddLine('Crafting reservation: '..evaluation.reservation,.75,.75,.75)
+ end
+ if #evaluation.professionUses>0 then
+  GameTooltip:AddLine('Profession: Used by '..evaluation.professionUses[1].profession,.75,.75,.75)
+ end
+ if evaluation.collection.status~='UNKNOWN' then
+  GameTooltip:AddLine('Collection: '..evaluation.collection.status..' '..(evaluation.collection.kind or ''),.75,.75,.75)
+ end
+ if evaluation.counts and evaluation.counts.total>0 then
+  GameTooltip:AddLine('Account copies: '..evaluation.counts.total..' ('..evaluation.counts.live..' live, '..evaluation.counts.cached..' cached)',.75,.75,.75)
+ end
+ if evaluation.note then
+  GameTooltip:AddLine('Personal note: '..evaluation.note,.86,.79,.62)
+ end
+ local shown=0
+ for _,reason in ipairs(evaluation.reasons) do
+  if reason.code~='personal-note' and reason.code~='vendor-value' and reason.code~='account-count' then
+   GameTooltip:AddLine('Reason: '..reason.text,.78,.77,.70)
+   shown=shown+1
+   if shown>=4 then break end
+  end
+ end
  if item.offline then
   GameTooltip:AddLine('Cached item - may be outdated',1,.7,.3)
  end
@@ -1002,6 +1039,24 @@ function W:Build()
    end)
    root:CreateButton('Reset to Automatic',function()
     ns.Triage:SetManual(selectedTriageItem,nil)
+    W:Refresh()
+   end)
+   root:CreateDivider()
+   local note=ns.Triage:GetNote(selectedTriageItem)
+   root:CreateButton(note and 'Edit Personal Note' or 'Add Personal Note',function()
+    ns.Triage:EditNote(selectedTriageItem)
+   end)
+   if note then
+    root:CreateButton('Remove Personal Note',function()
+     ns.Triage:SetNote(selectedTriageItem,nil)
+     W:Refresh()
+    end)
+   end
+   local reservation=ns.Triage:GetCraftingReservation(selectedTriageItem)
+   root:CreateDivider()
+   root:CreateButton(reservation and ('Clear Crafting Reservation ('..reservation..')') or 'Reserve 1 for Crafting',function()
+    if reservation then ns.Triage:SetCraftingReservation(selectedTriageItem,nil)
+    else ns.Triage:SetCraftingReservation(selectedTriageItem,1) end
     W:Refresh()
    end)
   end)
