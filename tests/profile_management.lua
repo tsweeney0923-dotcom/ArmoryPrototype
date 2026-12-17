@@ -88,10 +88,17 @@ UIParent = {
     GetCenter = function() return 0, 0 end,
 }
 local combatLocked = false
+local editModeActive = false
+local activeSpecID = 62
 InCombatLockdown = function() return combatLocked end
+EditModeManagerFrame = {
+    IsShown = function() return editModeActive end,
+}
 UnitGUID = function() return 'CharacterA' end
 UnitName = function() return 'CharacterA' end
 GetRealmName = function() return 'TestRealm' end
+GetSpecialization = function() return 1 end
+GetSpecializationInfo = function() return activeSpecID end
 CreateFrame = function()
     return {
         RegisterEvent = function() end,
@@ -161,6 +168,27 @@ assert(namespace.LayoutManager:ApplySavedPositions({
 }) == false)
 assert(frame.points[1] == frameAnchorBeforeCombat)
 combatLocked = false
+
+assert(namespace.LayoutManager:Begin())
+frame:ClearAllPoints()
+frame:SetPoint('CENTER', UIParent, 'CENTER', 100, 80)
+assert(namespace.LayoutManager:Preview('TestFrame'))
+assert(namespace.LayoutManager:Apply())
+assert(ArmoryPrototypeDB.layouts.TestFrame[4] == 100)
+assert(ArmoryPrototypeDB.layouts.TestFrame[5] == 80)
+
+assert(namespace.LayoutManager:Begin())
+frame:ClearAllPoints()
+frame:SetPoint('CENTER', UIParent, 'CENTER', 200, 160)
+assert(namespace.LayoutManager:Preview('TestFrame'))
+assert(namespace.LayoutManager:Cancel())
+assert(frame.points[1][4] == 100 and frame.points[1][5] == 80)
+
+assert(namespace.LayoutManager:Begin())
+editModeActive = true
+assert(namespace.LayoutManager:Apply() == false)
+editModeActive = false
+assert(namespace.LayoutManager:Cancel())
 
 namespace.ThemeManager = {
     DiscardPreview = function() end,
@@ -263,6 +291,11 @@ assert(ArmoryPrototypeDB.modules.CharacterSheet == true)
 assert(ArmoryPrototypeDB.modules.Bags == true)
 assert(ArmoryPrototypeDB.modules.UnitFrames == false)
 assert(frame.point[4] == 40 and frame.point[5] == 25)
+assert(next(ArmoryPrototypeDB.actionBars) == nil)
+assert(next(ArmoryPrototypeDB.castBars) == nil)
+assert(ArmoryPrototypeDB.layoutGrid.show == false)
+assert(ArmoryPrototypeDB.layoutGrid.snap == false)
+assert(next(ArmoryPrototypeDB.orders) == nil)
 assert(manager:GetProfileSettings('Default').legacyValue == 'preserve')
 assert(ArmoryPrototypeDB.settings.qolDurabilityWarning == false)
 assert(ArmoryPrototypeDB.inventoryCache == cachedInventory)
@@ -287,5 +320,43 @@ assert(manager:ApplyProfile('Default'))
 assert(namespace.GetSetting('theme') == 'modernarmory')
 assert(manager:ApplyProfile('External Theme'))
 assert(namespace.GetSetting('theme') == 'example.pack.custom')
+
+characterData.profile = 'Source Copy'
+characterData.specProfiles[62] = 'Source Copy'
+characterData.specProfiles[63] = 'Default Copy'
+activeSpecID = 62
+manager:SetSpecProfilesEnabled(true)
+assert(manager:GetActiveProfileName() == 'Source Copy')
+assert(namespace.GetSetting('theme') == 'stormwind')
+
+activeSpecID = 63
+assert(manager:SyncSpecializationProfile(false))
+assert(manager:GetActiveProfileName() == 'Default Copy')
+assert(namespace.GetSetting('theme') == 'modernarmory')
+
+activeSpecID = 64
+assert(manager:SyncSpecializationProfile(false))
+assert(manager:GetActiveProfileName() == 'Source Copy')
+assert(namespace.GetSetting('theme') == 'stormwind')
+assert(ArmoryPrototypeDB.settings.qolDurabilityWarning == false)
+assert(ArmoryPrototypeDB.enhancedQoLPlus == qolPreferences)
+
+assert(manager:CreateProfile('Lifecycle'))
+characterData.specProfiles[99] = 'Lifecycle'
+activeSpecID = 99
+assert(manager:RenameProfile('Lifecycle', 'Lifecycle Renamed'))
+assert(characterData.specProfiles[99] == 'Lifecycle Renamed')
+assert(manager:GetActiveProfileName() == 'Lifecycle Renamed')
+assert(manager:GetProfile('Lifecycle') == nil)
+assert(manager:GetProfile('Lifecycle Renamed').name == 'Lifecycle Renamed')
+loadAddonFile('Core/ProfileManager.lua')
+manager = namespace.ProfileManager
+characterData = manager:GetCharacterData()
+assert(characterData.specProfiles[99] == 'Lifecycle Renamed')
+assert(manager:GetActiveProfileName() == 'Lifecycle Renamed')
+assert(manager:DeleteProfile('Lifecycle Renamed', true))
+assert(characterData.specProfiles[99] == nil)
+assert(manager:GetProfile('Lifecycle Renamed') == nil)
+assert(manager:GetActiveProfileName() == 'Source Copy')
 
 print('Profile management tests passed.')
