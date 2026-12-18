@@ -1340,8 +1340,33 @@ local function Build()
              Render('Bags','Triage')
            end)
            verbosity:SetSelected(p.tooltipVerbosity=='expanded')
+           local location=p.tooltipLocation or 'both'
+           local locationLabel=location=='armory' and 'Armory panels only'
+              or location=='blizzard' and 'Blizzard tooltips only'
+              or location=='off' and 'Off'
+              or 'Both'
+           local locationButton=AddButton('Tooltip Location: '..locationLabel,608,-450,330,function()
+              local current=triage:GetPreferences().tooltipLocation or 'both'
+              local nextLocation=current=='both' and 'armory'
+                or current=='armory' and 'blizzard'
+                or current=='blizzard' and 'off'
+                or 'both'
+              triage:SetPreference('tooltipLocation',nextLocation)
+              Render('Bags','Triage')
+           end)
+           locationButton:SetSelected(location=='both')
+           local shiftButton=AddButton('Shift for Details: '..((p.tooltipDetailedShift~=false) and 'ON' or 'OFF'),248,-503,330,function()
+              triage:SetPreference('tooltipDetailedShift',triage:GetPreferences().tooltipDetailedShift==false)
+              Render('Bags','Triage')
+           end)
+           shiftButton:SetSelected(p.tooltipDetailedShift~=false)
+           local vendorButton=AddButton('Tooltip Vendor Value: '..((p.tooltipVendorValue~=false) and 'ON' or 'OFF'),608,-503,330,function()
+              triage:SetPreference('tooltipVendorValue',triage:GetPreferences().tooltipVendorValue==false)
+              Render('Bags','Triage')
+           end)
+           vendorButton:SetSelected(p.tooltipVendorValue~=false)
            local history=RegisterWidget(Label(frame,'Automatic grey selling remains optional and defaults OFF. Triage safeguards default ON and block protected, quest, reservation, set, collectible and unknown unsafe states.',11,.78,.77,.70))
-           history:SetPoint('TOPLEFT',248,-490)
+           history:SetPoint('TOPLEFT',248,-550)
            history:SetWidth(650)
            history:SetWordWrap(true)
          end
