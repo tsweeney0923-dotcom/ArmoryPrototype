@@ -24,3 +24,10 @@ existing fallbacks.
 
 The Settings, Profile, Triage, Inventory, and Bank presentation extractions remain limited to
 small, verifiable boundaries because broad moves would create unnecessary Retail regression risk.
+
+## PR 17 integration validation
+
+`CategoryEngine:PackCategoryBlocks` delegates to `ns.CategoryPacking.Pack` when the extracted
+module is loaded and retains its existing local implementation as a compatibility fallback.
+`BankWindow` validates live/cached state through `ns.BankSnapshotSafety` for click, drag, and
+receive-drag transaction paths and retains the original inline guard as a fallback.
