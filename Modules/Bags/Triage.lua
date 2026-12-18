@@ -67,6 +67,12 @@ end
 local function isQuestItem(item)
     if item and item.questItem == true then return true end
     if not item or secret(item.id) or type(item.id) ~= 'number' then return false end
+    local facts = ns.ItemClassification and ns.ItemClassification:GetItemFacts(item)
+    if facts then
+        local itemClass = Enum and Enum.ItemClass or {}
+        local questClass = type(itemClass.Questitem) == 'number' and itemClass.Questitem or 12
+        if facts.classID == questClass or facts.itemType == 'Quest' then return true end
+    end
     local getItemInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
     if type(getItemInfo) ~= 'function' then return false end
     local ok, _, _, _, _, _, className = pcall(getItemInfo, item.id)
@@ -215,6 +221,9 @@ function T:GetPreferences()
     local preferences = cfg.preferences
     preferences.enabled = preferences.enabled ~= false
     if preferences.tooltipVerbosity == nil then preferences.tooltipVerbosity = 'compact' end
+    if preferences.tooltipLocation == nil then preferences.tooltipLocation = 'both' end
+    if preferences.tooltipDetailedShift == nil then preferences.tooltipDetailedShift = true end
+    if preferences.tooltipVendorValue == nil then preferences.tooltipVendorValue = true end
     preferences.quest = preferences.quest ~= false
     preferences.profession = preferences.profession ~= false
     preferences.collection = preferences.collection ~= false
@@ -242,13 +251,37 @@ function T:SetPreference(key, value)
         decisionHistory = true,
         personalNotes = true
     }
+    if key == 'tooltipLocation' then
+        if value ~= 'armory' and value ~= 'blizzard'
+            and value ~= 'both' and value ~= 'off' then
+            return false
+        end
+        db().preferences.tooltipLocation = value
+        if ns.ItemTooltipPresenter and ns.ItemTooltipPresenter.RefreshActive then
+            ns.ItemTooltipPresenter:RefreshActive()
+        end
+        return true
+    end
+    if key == 'tooltipDetailedShift' or key == 'tooltipVendorValue' then
+        db().preferences[key] = value == true
+        if ns.ItemTooltipPresenter and ns.ItemTooltipPresenter.RefreshActive then
+            ns.ItemTooltipPresenter:RefreshActive()
+        end
+        return true
+    end
     if key == 'tooltipVerbosity' then
         if value ~= 'compact' and value ~= 'expanded' then return false end
         db().preferences.tooltipVerbosity = value
+        if ns.ItemTooltipPresenter and ns.ItemTooltipPresenter.RefreshActive then
+            ns.ItemTooltipPresenter:RefreshActive()
+        end
         return true
     end
     if not valid[key] then return false end
     db().preferences[key] = value == true
+    if key == 'enabled' and ns.ItemTooltipPresenter and ns.ItemTooltipPresenter.RefreshActive then
+        ns.ItemTooltipPresenter:RefreshActive()
+    end
     return true
 end
 
@@ -356,6 +389,8 @@ end
 
 local function isEquipment(item)
     if not item or secret(item.id) or type(item.id) ~= 'number' then return false end
+    local facts = ns.ItemClassification and ns.ItemClassification:GetItemFacts(item)
+    if facts and type(facts.isEquipment) == 'boolean' then return facts.isEquipment end
     if C_Item and type(C_Item.GetItemInfoInstant) == 'function' then
         local ok, _, _, _, _, classID = pcall(C_Item.GetItemInfoInstant, item.id)
         if ok and type(classID) == 'number' and type(Enum) == 'table'
