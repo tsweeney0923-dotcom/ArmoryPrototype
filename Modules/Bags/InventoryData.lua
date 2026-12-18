@@ -49,6 +49,12 @@ local function itemGUID(bag,slot,equipment)
  if not success or secret(guid) or type(guid)~='string' or guid=='' then return nil end
  return guid
 end
+function D:GetLiveItemIdentity(bag,slot,id,link)
+ local guid=itemGUID(bag,slot,false)
+ local itemSignature=signature(id,link)
+ if not itemSignature then return nil,guid end
+ return guid and 'g:'..guid or fallbackIdentity(itemSignature,bag,slot,false),guid
+end
 local function itemBinding(bag,slot,equipment)
  if type(ItemLocation)~='table' or type(C_Item)~='table' then return nil,nil end
  local ok,location
@@ -146,7 +152,7 @@ local function invalidateTracking(record)
  if secret(tracking) or type(tracking)~='table' then return end
  pcall(function() tracking.baselineComplete=false end)
 end
-local function updateTracking(record,owned,ownedOrder,totals,hints,forceBaseline)
+local function updateTracking(record,owned,ownedOrder,totals,hints,forceBaseline,acquiredAt)
  local tracking=validTracking(record)
  local baselineComplete=safe(tracking.baselineComplete)
  local baselineNeeded=forceBaseline==true or baselineComplete~=true
@@ -233,7 +239,7 @@ local function updateTracking(record,owned,ownedOrder,totals,hints,forceBaseline
   tracking.nextOrder=nextOrder+1
   tracking.pendingOrder[#tracking.pendingOrder+1]={
    guid=item.guid,identity=item.identity,signature=item.signature,count=candidate.count,
-   id=item.id,order=tracking.nextOrder
+   id=item.id,order=tracking.nextOrder,acquiredAt=acquiredAt
   }
  end
  tracking.previousTotals=copyMap(totals)
@@ -262,6 +268,20 @@ function D:GetCharacter(key)
 end
 function D:GetCurrent() return self:GetCharacter(self:GetKey()) end
 function D:IsCapturePending() return captureQueued end
+function D:IsRecentTrackingEnabled()
+ local cfg=ArmoryPrototypeDB and ArmoryPrototypeDB.inventoryUI
+ return type(cfg)~='table' or cfg.recentTrackingEnabled~=false
+end
+function D:SetRecentTrackingEnabled(enabled)
+ if type(enabled)~='boolean' then return false,'Invalid tracking setting.' end
+ if self:IsRecentTrackingEnabled()==enabled then return true end
+ ArmoryPrototypeDB=ArmoryPrototypeDB or {}
+ if type(ArmoryPrototypeDB.inventoryUI)~='table' then ArmoryPrototypeDB.inventoryUI={} end
+ ArmoryPrototypeDB.inventoryUI.recentTrackingEnabled=enabled
+ rebaselineAfterBank=true
+ pushHints={}
+ return true
+end
 function D:Capture()
  queueToken=queueToken+1
  captureQueued=false
@@ -378,10 +398,9 @@ function D:Capture()
      local linkOK,containerLink=pcall(C_Container.GetContainerItemLink,bag,slot)
      if linkOK then link=safe(containerLink) end
     end
-    local guid=itemGUID(bag,slot,false)
+    local identity,guid=self:GetLiveItemIdentity(bag,slot,id,link)
     local bound,warbound=itemBinding(bag,slot,false)
     local itemSignature=signature(id,link)
-    local identity=itemSignature and (guid and 'g:'..guid or fallbackIdentity(itemSignature,bag,slot,false))
     slots[slot]={id=id,count=count,icon=icon,name=name,link=link,quality=quality,guid=guid,
      signature=itemSignature,identity=identity,bindStatus=bound and 'BOUND' or (warbound and 'WARBOUND' or nil),
      warbound=warbound}
@@ -432,12 +451,15 @@ function D:Capture()
   invalidateTracking(old)
   return false,'incomplete-inventory-scan'
  end
- if trackingKeyValid and not bankAccessOpen then
-  local updated=updateTracking(old,owned,ownedOrder,totals,pushHints,rebaselineAfterBank)
+ if trackingKeyValid and not bankAccessOpen and self:IsRecentTrackingEnabled() then
+  local updated=updateTracking(old,owned,ownedOrder,totals,pushHints,rebaselineAfterBank,snapshot.updated)
   if updated then
    pushHints={}
    rebaselineAfterBank=false
   else invalidateTracking(old) end
+ elseif not self:IsRecentTrackingEnabled() then
+  rebaselineAfterBank=true
+  pushHints={}
  end
  snapshot.newItemTracking=old.newItemTracking
  if type(GetMoney)=='function' then
@@ -457,6 +479,7 @@ function D:Capture()
   complete=snapshot.professions.complete,
   knownRecipes=snapshot.professions.knownRecipes
  }
+ if ns.EnhancedQoL and ns.EnhancedQoL.Refresh then ns.EnhancedQoL:Refresh() end
  return true
 end
 function D:GetItems(key)
@@ -483,7 +506,7 @@ function D:GetItems(key)
  table.sort(items,function(a,b) if a.bag~=b.bag then return a.bag<b.bag end return a.slot<b.slot end)
  return items
 end
-function D:GetNewItems(key)
+function D:GetNewItems(key,maxAge)
  if secret(key) then return {} end
  key=key or self:GetKey()
  if not usableCharacterKey(key) or key~=self:GetKey() then return {} end
@@ -498,6 +521,8 @@ function D:GetNewItems(key)
   if not secret(item.guid) and type(item.guid)=='string' then byGUID[item.guid]=item end
  end
  local result,seenIdentity,assignedCounts={},{},{}
+ local now=type(maxAge)=='number' and maxAge>0 and type(time)=='function' and time() or nil
+ local nextExpiry
  local function addPendingItem(item,quantity)
   if not item or secret(item.identity) or type(item.identity)~='string' then return 0 end
   local itemCount=safe(item.count)
@@ -525,12 +550,16 @@ function D:GetNewItems(key)
  end
  for _,entry in ipairs(pendingOrder) do
   if not secret(entry) and type(entry)=='table' then
-   local entryOK,guid,itemSignature,entryCount=pcall(function()
-    return entry.guid,entry.signature,entry.count
+   local entryOK,guid,itemSignature,entryCount,acquiredAt=pcall(function()
+    return entry.guid,entry.signature,entry.count,entry.acquiredAt
    end)
    local countWasSecret=secret(entryCount)
    guid,itemSignature,entryCount=safe(guid),safe(itemSignature),safe(entryCount)
-   if entryOK and not countWasSecret and type(itemSignature)=='string' then
+   acquiredAt=safe(acquiredAt)
+   local expiry=now and type(acquiredAt)=='number' and acquiredAt+maxAge or nil
+   local recent=not now or (expiry and acquiredAt<=now and now<expiry)
+   if recent and expiry and (not nextExpiry or expiry<nextExpiry) then nextExpiry=expiry end
+   if entryOK and recent and not countWasSecret and type(itemSignature)=='string' then
     local item=type(guid)=='string' and byGUID[guid] or nil
     local quantity
     if entryCount==nil then
@@ -546,7 +575,7 @@ function D:GetNewItems(key)
    end
   end
  end
- return result
+ return result,nextExpiry
 end
 function D:AcknowledgeNewItems(key)
  if secret(key) then return false end
@@ -562,9 +591,12 @@ function D:AcknowledgeNewItems(key)
 end
 function D:SearchAll(term)
  term=string.lower(term or '');local results={}
+ local categories=ns.InventoryCategories
+ local matches=categories and categories.CompileSearch and categories:CompileSearch(term)
+  or function(item) return term=='' or string.find(string.lower(item.name or ''),term,1,true)~=nil end
  for key in pairs(self:GetCharacters()) do
   for _,item in ipairs(self:GetItems(key)) do
-   if term=='' or string.find(string.lower(item.name or ''),term,1,true) then
+   if matches(item) then
     results[#results+1]={character=key,item=item}
    end
   end
@@ -587,7 +619,13 @@ local function queue(delay)
  end)
 end
 event:SetScript('OnEvent',function(_,eventName,...)
- if eventName=='BANKFRAME_OPENED' then
+ if eventName=='PLAYER_ENTERING_WORLD' then
+  local isInitialLogin,isReloadingUI=...
+  if isInitialLogin==true or isReloadingUI==true then
+   rebaselineAfterBank=true
+   pushHints={}
+  end
+ elseif eventName=='BANKFRAME_OPENED' then
   bankAccessOpen=true
   -- Bag deltas cannot separate withdrawals from acquisitions during a bank session.
   rebaselineAfterBank=true

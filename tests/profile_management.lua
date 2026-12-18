@@ -18,7 +18,14 @@ ArmoryPrototypeDB = {
         settingsX = 120,
         settingsY = -80,
     },
-    modules = {},
+    modules = {CharacterSheet = true, Bags = false, ActionBars = true},
+    castBars = {player = {enabled = true, width = 300, texture = 'flat'}, target = {enabled = false}},
+    statBars = {health = {enabled = true}},
+    minimapModule = {shape = 'Circle', locked = false, drawerEnabled = false},
+    questTracker = {preferredEngine = 'blizzard', retained = 'live'},
+    orders = {[62] = {'live'}},
+    priorityMode = 'live',
+    showTrueStats = true,
     inventoryCache = cachedInventory,
     enhancedQoLPlus = qolPreferences,
     profileSystem = {
@@ -49,7 +56,7 @@ ArmoryPrototypeDB = {
                     statBars = {health = {enabled = false}},
                     minimapModule = {shape = 'Square', customPosition = true},
                     actionBars = {stanceBar = {x = 20}},
-                    castBars = {player = {enabled = false}},
+                    castBars = {player = {enabled = false, width = 250, texture = 'gradient'}, target = {enabled = true}},
                     questTracker = {
                         preferredEngine = 'armory',
                         legacyPreference = {preserve = true},
@@ -221,6 +228,11 @@ assert(manager:SaveCurrentToProfile('Source', true))
 local savedSource = manager:GetProfileSettings('Source')
 assert(savedSource.enhancedQoLPlus.combatHUD == false)
 assert(savedSource.settings.enhancedQoLPlus.legacyNested == 'preserve')
+assert(savedSource.settings.theme == 'stormwind')
+assert(savedSource.castBars.player.width == 300)
+assert(savedSource.castBars.player.enabled == false)
+assert(savedSource.castBars.player.texture == 'flat')
+assert(savedSource.modules.CharacterSheet == true and savedSource.modules.Bags == false)
 assert(ArmoryPrototypeDB.enhancedQoLPlus == qolPreferences)
 
 local defaultCopyOK = manager:DuplicateProfile('Default', 'Default Copy')
@@ -242,10 +254,20 @@ assert(ArmoryPrototypeDB.inventoryUI.profileCategories['Source Copy'].custom[1].
 
 local characterData = manager:GetCharacterData()
 characterData.profile = 'Source Copy'
+namespace.SetSetting('theme', 'modernarmory')
 assert(manager:ApplyProfile('Source Copy'))
-assert(namespace.GetSetting('theme') == 'stormwind')
-assert(ArmoryPrototypeDB.questTracker.preferredEngine == 'armory')
-assert(ArmoryPrototypeDB.questTracker.legacyPreference.preserve == true)
+assert(namespace.GetSetting('theme') == 'modernarmory')
+assert(ArmoryPrototypeDB.questTracker.preferredEngine == 'blizzard')
+assert(ArmoryPrototypeDB.questTracker.retained == 'live')
+assert(ArmoryPrototypeDB.statBars.health.enabled == true)
+assert(ArmoryPrototypeDB.minimapModule.shape == 'Circle')
+assert(ArmoryPrototypeDB.minimapModule.locked == false)
+assert(ArmoryPrototypeDB.minimapModule.drawerEnabled == false)
+assert(ArmoryPrototypeDB.orders[62][1] == 'live')
+assert(ArmoryPrototypeDB.priorityMode == 'live')
+assert(ArmoryPrototypeDB.showTrueStats == true)
+assert(ArmoryPrototypeDB.whispers.tabs[1] == 'account')
+assert(ArmoryPrototypeDB.whispers.history[1] == 'account history')
 assert(ArmoryPrototypeDB.settings.qolDurabilityWarning == false)
 assert(ArmoryPrototypeDB.settings.qolInventoryCapacity == false)
 assert(ArmoryPrototypeDB.settings.qolWarningThreshold == 10)
@@ -253,12 +275,23 @@ assert(ArmoryPrototypeDB.settings.developerMode == true)
 assert(ArmoryPrototypeDB.settings.settingsX == 120)
 assert(ArmoryPrototypeDB.modules.CharacterSheet == false)
 assert(ArmoryPrototypeDB.modules.Bags == true)
+assert(namespace.ModuleManager:IsEnabled('CharacterSheet'))
+assert(namespace.ModuleManager:IsEnabled('Bags'))
+assert(namespace.ModuleManager:NeedsReload())
+assert(ArmoryPrototypeDB.modules.ActionBars == true)
+assert(ArmoryPrototypeDB.castBars.player.enabled == true)
+assert(ArmoryPrototypeDB.castBars.player.width == 250)
+assert(ArmoryPrototypeDB.castBars.player.texture == 'gradient')
+assert(ArmoryPrototypeDB.castBars.target.enabled == false)
 assert(frame.point[4] == -100)
 
 assert(manager:ApplyProfile('Default'))
 assert(manager:GetActiveProfileName() == 'Source Copy')
 assert(namespace.GetSetting('theme') == 'modernarmory')
 assert(ArmoryPrototypeDB.questTracker.preferredEngine == 'blizzard')
+assert(ArmoryPrototypeDB.questTracker.retained == 'live')
+assert(ArmoryPrototypeDB.statBars.health.enabled == true)
+assert(ArmoryPrototypeDB.minimapModule.shape == 'Circle')
 assert(ArmoryPrototypeDB.modules.CharacterSheet == true)
 assert(ArmoryPrototypeDB.modules.Bags == true)
 assert(ArmoryPrototypeDB.modules.UnitFrames == false)
@@ -278,14 +311,71 @@ assert(ArmoryPrototypeDB.profileSystem.characters.CharacterA.specProfiles[62] ==
 assert(ArmoryPrototypeDB.profileSystem.characters.CharacterB.profile == 'Source Copy')
 
 assert(manager:CreateProfile('External Theme'))
+local legacyTheme = manager:GetProfileSettings('External Theme')
+legacyTheme.settings.theme = 'example.pack.custom'
+assert(manager:UpdateProfileSettings('External Theme', legacyTheme))
 namespace.SetSetting('theme', 'example.pack.custom')
 assert(manager:SaveCurrentToProfile('External Theme', true))
 loadAddonFile('Core/ProfileManager.lua')
 manager = namespace.ProfileManager
 assert(manager:GetProfileSettings('External Theme').settings.theme == 'example.pack.custom')
+namespace.SetSetting('theme', 'stormwind')
 assert(manager:ApplyProfile('Default'))
-assert(namespace.GetSetting('theme') == 'modernarmory')
+assert(namespace.GetSetting('theme') == 'stormwind')
 assert(manager:ApplyProfile('External Theme'))
-assert(namespace.GetSetting('theme') == 'example.pack.custom')
+assert(namespace.GetSetting('theme') == 'stormwind')
+
+local activeBeforeCreation = manager:GetActiveProfileName()
+assert(manager:CreateProfile('Clean'))
+local clean = manager:GetProfileSettings('Clean')
+assert(clean.modules.ActionBars and clean.modules.Bags and clean.modules.CharacterSheet)
+assert(next(clean.layouts) == nil)
+assert(manager:GetActiveProfileName() == activeBeforeCreation)
+
+characterData.profile = 'Clean'
+assert(manager:ApplyProfile('Clean'))
+namespace.ModuleManager:BeginChanges()
+assert(namespace.ModuleManager:SetPendingEnabled('Bags', false))
+assert(namespace.ModuleManager:ApplyPending())
+assert(manager:GetProfileSettings('Clean').modules.Bags == false)
+ArmoryPrototypeDB.scales = {global = 1.3, modules = {ActionBars = 1.2}}
+assert(manager:SaveCurrentToProfile('Clean', false))
+ArmoryPrototypeDB.scales.global = 0.8
+ArmoryPrototypeDB.scales.modules.ActionBars = 0.7
+assert(manager:ApplyProfile('Clean'))
+assert(ArmoryPrototypeDB.scales.global == 1.3)
+assert(ArmoryPrototypeDB.scales.modules.ActionBars == 1.2)
+assert(manager:DuplicateProfile('Clean', 'Clean Copy'))
+assert(manager:GetProfileSettings('Clean Copy').modules.Bags == false)
+assert(not namespace.ModuleManager:IsPreferenceEnabled('Bags'))
+
+local resetSettings = manager:GetProfileSettings('Clean')
+resetSettings.layouts.TestFrame = {'CENTER', 'UIParent', 'CENTER', 123, 456}
+resetSettings.layoutGrid.snap = true
+resetSettings.modules.customUnknown = 'keep'
+assert(manager:UpdateProfileSettings('Clean', resetSettings))
+assert(not manager:ResetProfile('Clean', false))
+assert(manager:ResetProfile('Clean', true))
+resetSettings = manager:GetProfileSettings('Clean')
+assert(resetSettings.modules.Bags == true and resetSettings.modules.customUnknown == 'keep')
+assert(next(resetSettings.layouts) == nil and not resetSettings.layoutGrid.snap)
+assert(characterData.profile == 'Clean')
+assert(not manager:ResetProfile('Default', true))
+assert(ArmoryPrototypeDB.enhancedQoLPlus == qolPreferences)
+
+GetSpecialization = function() return 1 end
+GetSpecializationInfo = function() return 62 end
+characterData.specProfilesEnabled = true
+characterData.specProfiles[62] = 'Clean'
+local another = {profile = 'Clean', specProfiles = {[62] = 'Clean'}}
+ArmoryPrototypeDB.profileSystem.characters.CharacterC = another
+assert(manager:SelectAndApplyProfile('Clean'))
+assert(manager:DeleteProfile('Clean', false))
+assert(not manager:GetProfile('Clean'))
+assert(characterData.profile == 'Default' and characterData.specProfiles[62] == 'Default')
+assert(another.profile == 'Default' and another.specProfiles[62] == 'Default')
+assert(manager:GetActiveProfileName() == 'Default')
+assert(manager:GetProfile('Clean Copy'))
+assert(ArmoryPrototypeDB.inventoryCache == cachedInventory)
 
 print('Profile management tests passed.')

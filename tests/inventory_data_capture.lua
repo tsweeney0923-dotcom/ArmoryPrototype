@@ -5,6 +5,10 @@ local slotCountReads = 0
 local failCapture = false
 local combat = false
 local now = 100
+local stackCount = 2
+local itemBag = 0
+local splitBag, splitCount
+local missingLink = false
 
 ArmoryPrototypeDB = {}
 C_Timer = {
@@ -16,16 +20,16 @@ C_Container = {
  GetContainerNumSlots = function(bag)
   slotCountReads = slotCountReads + 1
   if failCapture then error('container unavailable') end
-  return bag == 0 and 1 or 0
+  return (bag == 0 or bag == 1) and 1 or 0
  end,
  GetContainerItemInfo = function(bag, slot)
-  if bag == 0 and slot == 1 then
+  if slot == 1 and (bag == itemBag or bag == splitBag) then
    return {
     itemID = 123,
-    stackCount = 2,
+    stackCount = bag == splitBag and splitCount or stackCount,
     iconFileID = 456,
     itemName = 'Test item',
-    hyperlink = 'item:123',
+    hyperlink = not missingLink and 'item:123' or nil,
     quality = 2
    }
   end
@@ -59,7 +63,10 @@ assert(chunk, err)
 chunk('ArmoryPrototype', namespace)
 local data = namespace.InventoryData
 assert(data:IsCapturePending() == false)
+local statusRefreshes = 0
+namespace.EnhancedQoL = {Refresh = function() statusRefreshes = statusRefreshes + 1 end}
 assert(data:Capture())
+assert(statusRefreshes == 1, 'a successful live capture must refresh the junk status')
 assert(data:GetCharacter(data:GetKey()).bags[0].slots[1].count == 2)
 
 local eventFrame = frames[1]
@@ -97,6 +104,7 @@ queuedCapture = callbacks[#callbacks]
 assert(data:IsCapturePending() == true)
 local captured = data:Capture()
 assert(captured == false)
+assert(statusRefreshes == 3, 'a failed capture must not refresh from stale data')
 assert(data:IsCapturePending() == false)
 afterDirectCapture = slotCountReads
 queuedCapture()
@@ -122,6 +130,82 @@ before = slotCountReads
 combat = false
 queuedCapture()
 assert(slotCountReads == before, 'combat-blocked capture must cancel the pending scan')
+
+stackCount = 10
+eventFrame.OnEvent(eventFrame, 'PLAYER_ENTERING_WORLD', true, false)
+callbacks[#callbacks]()
+assert(#data:GetNewItems(data:GetKey()) == 0, 'login changes must establish a baseline')
+stackCount = 11
+eventFrame.OnEvent(eventFrame, 'BAG_UPDATE_DELAYED')
+callbacks[#callbacks]()
+local tracking = data:GetCharacter(data:GetKey()).newItemTracking
+assert(#tracking.pendingOrder == 1, 'a live stack increase should be tracked')
+stackCount = 12
+eventFrame.OnEvent(eventFrame, 'PLAYER_ENTERING_WORLD', false, true)
+callbacks[#callbacks]()
+tracking = data:GetCharacter(data:GetKey()).newItemTracking
+assert(#tracking.pendingOrder == 1, 'reload must preserve existing history without inventing acquisitions')
+stackCount = 13
+eventFrame.OnEvent(eventFrame, 'PLAYER_ENTERING_WORLD', false, false)
+callbacks[#callbacks]()
+tracking = data:GetCharacter(data:GetKey()).newItemTracking
+assert(#tracking.pendingOrder == 2, 'ordinary zone changes must not suppress live acquisitions')
+itemBag = 1
+eventFrame.OnEvent(eventFrame, 'BAG_UPDATE_DELAYED')
+callbacks[#callbacks]()
+tracking = data:GetCharacter(data:GetKey()).newItemTracking
+assert(#tracking.pendingOrder == 2, 'moving a stack between bags must not create loot')
+stackCount = 9
+eventFrame.OnEvent(eventFrame, 'BAG_UPDATE_DELAYED')
+callbacks[#callbacks]()
+tracking = data:GetCharacter(data:GetKey()).newItemTracking
+assert(#tracking.pendingOrder == 2, 'decreasing a stack must not create loot')
+
+splitBag, splitCount, stackCount = 0, 3, 6
+assert(data:Capture())
+tracking = data:GetCharacter(data:GetKey()).newItemTracking
+assert(#tracking.pendingOrder == 2, 'splitting a stack must not create loot')
+splitBag, splitCount, stackCount = nil, nil, 9
+assert(data:Capture())
+assert(#data:GetCharacter(data:GetKey()).newItemTracking.pendingOrder == 2,
+ 'merging stacks must not create loot')
+
+tracking.pendingOrder[1].acquiredAt = nil
+now = 10000
+assert(#data:GetNewItems(data:GetKey(), 60) == 0, 'old or untimed history must not get timed indicators')
+assert(#data:GetNewItems(data:GetKey()) == 1, 'expiration must not delete existing history')
+stackCount = 10
+assert(data:Capture())
+tracking = data:GetCharacter(data:GetKey()).newItemTracking
+local acquiredAt = tracking.pendingOrder[#tracking.pendingOrder].acquiredAt
+assert(type(acquiredAt) == 'number', 'new acquisitions must have a timestamp')
+local recent, expiry = data:GetNewItems(data:GetKey(), 60)
+assert(#recent == 1 and expiry == acquiredAt + 60, 'new items must be visible until expiry')
+now = expiry
+assert(#data:GetNewItems(data:GetKey(), 60) == 0, 'indicators must expire at the configured duration')
+assert(#data:GetNewItems(data:GetKey()) == 1, 'expiry must not erase the New Items category history')
+assert(data:SetRecentTrackingEnabled(false))
+local beforeDisabled = #tracking.pendingOrder
+stackCount = 11
+assert(data:Capture())
+assert(#data:GetCharacter(data:GetKey()).newItemTracking.pendingOrder == beforeDisabled,
+ 'disabled tracking must not record new acquisitions')
+assert(data:SetRecentTrackingEnabled(true))
+stackCount = 12
+assert(data:Capture())
+tracking = data:GetCharacter(data:GetKey()).newItemTracking
+assert(#tracking.pendingOrder == beforeDisabled, 'reenabling tracking must rebaseline')
+stackCount = 13
+assert(data:Capture())
+assert(#data:GetCharacter(data:GetKey()).newItemTracking.pendingOrder == beforeDisabled + 1,
+ 'tracking must resume after rebaseline')
+local countBeforeMissing = #data:GetCharacter(data:GetKey()).newItemTracking.pendingOrder
+missingLink, stackCount = true, 14
+assert(not data:Capture(), 'an incomplete item link must not update tracking')
+missingLink = false
+assert(data:Capture())
+assert(#data:GetCharacter(data:GetKey()).newItemTracking.pendingOrder == countBeforeMissing,
+ 'recovering missing metadata must rebaseline rather than invent acquisitions')
 
 local windowFile = assert(io.open('Modules/Bags/InventoryWindow.lua', 'r'))
 local windowSource = windowFile:read('*a')

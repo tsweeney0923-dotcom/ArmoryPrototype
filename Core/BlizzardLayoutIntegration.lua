@@ -5,6 +5,7 @@ local targets={
   label='Micro Menu'},
  {id='BlizzardXPReputationBars',global='MainStatusTrackingBarContainer',
   system='StatusTrackingBar',systemIndex='StatusTrackingBar1',
+  follower='SecondaryStatusTrackingBarContainer',followerIndex='StatusTrackingBar2',
   label='XP / Reputation Bars'},
 }
 local events
@@ -45,6 +46,9 @@ local function restoreNativeAnchors()
  if inCombat() then return end
  for _,target in ipairs(targets) do
   local frame=target.frame
+  if target.registered and target.followerFrame then
+   target.followerFrame:ApplySystemAnchor()
+  end
   if target.registered and frame and type(frame.ApplySystemAnchor)=='function' then
    frame:ApplySystemAnchor()
   end
@@ -62,7 +66,8 @@ local function applyNativeExitPositions()
    ns.LayoutManager:CaptureDefaultPosition(target.id)
   end
  end
- local saved=ArmoryPrototypeDB and ArmoryPrototypeDB.layouts or {}
+ local saved=ns.LayoutManager.activeSavedPositions
+  or (ArmoryPrototypeDB and ArmoryPrototypeDB.layouts) or {}
  local onlyIDs
  if not ns.LayoutManager.deferredProfileApply then
   onlyIDs={BlizzardMicroMenu=true,BlizzardXPReputationBars=true}
@@ -113,10 +118,33 @@ local function tryRegister()
     elseif frame:IsProtected() then
      warn(target,'the frame is protected and cannot be moved safely')
     else
-     target.frame=frame
-     target.registered=ns.LayoutManager:Register(target.id,frame)==true
-     if not target.registered then
-      warn(target,'Armory Layout Manager rejected the frame')
+     local ready=true
+     if target.follower then
+      local follower=_G[target.follower]
+      local followerIndex=enumIndices and enumIndices[target.followerIndex]
+      if not follower or not followerIndex or type(follower.IsInitialized)~='function'
+       or not follower:IsInitialized() then
+       ready=false
+      elseif follower.system~=system or follower.systemIndex~=followerIndex
+       or manager:GetRegisteredSystemFrame(system,followerIndex)~=follower
+       or type(follower.ApplySystemAnchor)~='function'
+       or type(follower.IsProtected)~='function' or follower:IsProtected() then
+       warn(target,'the second status bar is not a verified unprotected Edit Mode frame')
+       ready=false
+      elseif not ns.LayoutManager:RegisterFollower(target.id,frame,follower) then
+       ready=false
+      else
+       target.followerFrame=follower
+      end
+     end
+     if ready then
+      target.frame=frame
+      target.registered=ns.LayoutManager:Register(target.id,frame)==true
+      if not target.registered then
+       warn(target,'Armory Layout Manager rejected the frame')
+      end
+     else
+      allDone=false
      end
     end
    else

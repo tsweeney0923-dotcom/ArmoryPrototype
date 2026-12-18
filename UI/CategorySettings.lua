@@ -59,6 +59,7 @@ local function ensureDialog(ctx)
   if dialog.onOK then
    local ok,message=dialog.onOK(text)
    if ok==false then dialog.feedback:SetText(message or 'Unable to apply that change.') return end
+   if ok=='keep-open' then return end
   end
   dialog:Hide()
  end)
@@ -294,12 +295,34 @@ function ns.BuildCategorySettings(ctx)
   dialog():Open({title='Export Categories',kind='box',readOnly=true,text=cats:ExportConfig(),
    message='Copy this text (Ctrl+C) to share the configuration of profile "'..profileName..'".'})
  end)
- button('Import',494,-462,100,function()
-  dialog():Open({title='Import Categories',kind='box',okLabel='Import',
-   message='Paste an Armory category export. Importing REPLACES the category configuration of profile "'..profileName..'". Nothing is changed if the text is invalid.',
-   onOK=function(text) local ok,message=cats:ImportConfig(text) if not ok then return false,message end apply(true) end})
- end,true)
- button('Reset All',602,-462,120,function()
+ local function importCategories(replace)
+  dialog():Open({title=replace and 'Replace Categories' or 'Import Categories',kind='box',okLabel='Preview',
+   message='Paste an Armory category export. Nothing changes until you confirm the preview.',
+   onOK=function(text)
+    local summary,message=cats:PreviewImport(text)
+    if not summary then return false,message end
+    local collisions=#summary.collisions>0 and table.concat(summary.collisions,', ') or 'None'
+    local names=#summary.names>0 and table.concat(summary.names,', ') or 'None'
+    if summary.categories>#summary.names then names=names..', ...' end
+    dialog():Open({title=replace and 'Replace Category Configuration?' or 'Import Categories?',
+     kind='confirm',okLabel=replace and 'Replace' or 'Import',
+     message=('Categories (%d): %s. Assignments: %d. Conflicting assignments: %d. Duplicate names: %s. %s'):format(
+      summary.categories,names,summary.assignments,summary.assignmentConflicts,collisions,replace
+       and 'This REPLACES the profile category configuration.'
+       or 'Existing categories, built-in settings and assignments are preserved; duplicate names cannot be merged.'),
+     onOK=function()
+      local active=pm and pm.GetActiveProfileName and pm:GetActiveProfileName() or 'Default'
+      if active~=profileName then return false,'The active profile changed. Close this dialog and preview again.' end
+      local ok,err=cats:ImportConfig(text,replace and 'replace' or 'merge')
+      if not ok then return false,err end
+      apply(true)
+     end})
+    return 'keep-open'
+   end})
+ end
+ button('Import',494,-462,100,function() importCategories(false) end,true)
+ button('Replace...',602,-462,105,function() importCategories(true) end,true)
+ button('Reset All',715,-462,120,function()
   dialog():Open({title='Reset Category Settings?',kind='confirm',okLabel='Reset',
    message='Removes all custom categories, manual assignments, ordering, pinning, visibility, collapse, sort and Group By settings for profile "'..profileName..'". Items are not affected.',
    onOK=function() local ok,message=cats:ResetCategories() apply(ok,message) end})
@@ -313,4 +336,12 @@ function ns.BuildCategorySettings(ctx)
   apply(true)
  end,true)
  AddButton('Cancel Group By Preview',456,-512,230,function() cats:DiscardPreview();rerender() end)
+ local presentation=cats:GetLayoutSettings().categoryPresentation
+ local presentationLabels={flat='Flat',hierarchical='Hierarchy',expansion='Hierarchy + Expansion'}
+ button('View: '..(presentationLabels[presentation] or 'Flat'),694,-512,208,function()
+  local nextValue=presentation=='flat' and 'hierarchical'
+   or presentation=='hierarchical' and 'expansion' or 'flat'
+  local ok,message=cats:SetLayoutOption('categoryPresentation',nextValue)
+  apply(ok,message)
+ end,true)
 end

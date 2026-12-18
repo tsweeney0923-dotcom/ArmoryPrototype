@@ -19,11 +19,13 @@ Core\ThemeManager.lua
 Core\QuestTrackerController.lua
 
 UI\Theme.lua
+UI\PanelTemplate.lua
 Modules\Bags\InventoryData.lua
 Modules\Bags\BankData.lua
 Modules\Bags\InventoryCategories.lua
 Modules\Bags\CategoryEngine.lua
 Modules\Bags\Triage.lua
+Modules\Bags\ItemLocations.lua
 Modules\Bags\InventoryWindow.lua
 Modules\Bags\BankWindow.lua
 Modules\Bags\CrossStorageSearch.lua

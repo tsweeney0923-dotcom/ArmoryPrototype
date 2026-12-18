@@ -10,7 +10,7 @@ local nav = {
   {'Cast Bars',{'Player','Target','Focus'}},
   {'Unit Frames',{'Player Frame','Target Frame','Party Frames','Raid Frames'}},
   {'Enhanced QoL',{'General','Dungeon','Inventory','Layout','Mythic+'}},
-  {'Bags',{'Inventory','Character Bank','Warband Bank','Bank','Sorting','Categories','Triage'}},
+  {'Bags',{'Inventory','Recent Items','Item Locations','Item Indicators','Character Bank','Warband Bank','Bank','Sorting','Categories','Triage'}},
   {'Quest Tracker',{'General','Objectives','Tracking'}},
   {'World Map',{'General','Map Pins'}},
   {'Tooltips',{'General','Appearance','Content'}},
@@ -167,6 +167,7 @@ StaticPopupDialogs['ARMORY_RESET_ALL_CONFIRM'] = {
     ArmoryPrototypeDB = ArmoryPrototypeDB or {}
     local db = ArmoryPrototypeDB
     if ns.ProfileManager and ns.ProfileManager.ApplyProfile then
+      if ns.ModuleManager then ns.ModuleManager:ResetDefaults() end
       local ok, message = ns.ProfileManager:ApplyProfile('Default')
       if not ok then
         print('Armory: could not restore defaults: ' .. tostring(message))
@@ -183,14 +184,53 @@ StaticPopupDialogs['ARMORY_RESET_ALL_CONFIRM'] = {
     db.windowPos = nil
     db.bankWindowPos = nil
     db.layoutGrid = nil
+    db.statBars = {}
+    db.priorityMode = 'recommended'
+    db.showTrueStats = false
+    db.questTracker = type(db.questTracker) == 'table' and db.questTracker or {}
+    db.questTracker.preferredEngine = 'blizzard'
+    db.questTracker.failedEngine = nil
+    db.questTracker.failureReason = nil
+    db.questTracker.recoveryPending = nil
+    db.questTracker.retryPending = nil
+    db.minimapModule = {
+      locked = true, drawerEnabled = true, drawerAutoCollect = true, shape = 'Circle',
+    }
+    if ns.ApplySettingsSnapshot then
+      ns.ApplySettingsSnapshot({
+        theme = 'modernarmory', accentMode = 'class', customColor = {0.85, 0.67, 0.32},
+        factionEmblem = true, showMinimap = true, showGameMenu = true,
+      })
+    end
     db.settings = db.settings or {}
     db.settings.theme = 'Modern Armory'
     db.settings.accentMode = 'class'
     db.settings.customColor = {0.85,0.67,0.32}
     db.settings.settingsX,db.settings.settingsY = 0,0
     if ns.ThemeManager then ns.ThemeManager:DiscardPreview();ns.ThemeManager:Refresh() end
+    if ns.MinimapModule then
+      if ns.MinimapModule.ResetPosition then ns.MinimapModule:ResetPosition() end
+      if ns.MinimapModule.RefreshAppearance then ns.MinimapModule:RefreshAppearance() end
+    end
+    if ns.ButtonDrawer then ns.ButtonDrawer:Refresh() end
+    if ns.QuestTrackerController then ns.QuestTrackerController:Initialize() end
     if ns.UpdateMinimapButtonVisibility then ns.UpdateMinimapButtonVisibility() end
     print('Armory: defaults saved. Reload the UI manually when out of combat to finish module ownership changes.')
+  end,
+  timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
+
+StaticPopupDialogs['ARMORY_RESET_PROFILE_CONFIRM'] = {
+  text = 'Reset profile "%s" to its default module preferences and layout?',
+  button1 = 'Reset Profile', button2 = 'Cancel',
+  OnAccept = function(_, name)
+    if not ns.ProfileManager then return end
+    local ok, message = ns.ProfileManager:ResetProfile(name, true)
+    if not ok then
+      print('Armory Profiles: ' .. tostring(message))
+    elseif ns.OpenSettingsPage then
+      ns.OpenSettingsPage('General', 'Profiles')
+    end
   end,
   timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
 }
@@ -688,7 +728,7 @@ local function Build()
       retry:SetDisabledState(status.preferredEngine ~= 'armory')
     elseif category == 'Enhanced QoL' then
       frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
-      info:SetText('Enhanced QoL follows Armory styling and profile settings. Only enabled, verified features are interactive; remaining enhancements are in development.')
+      info:SetText('Enhanced QoL follows Armory styling and uses account-wide preferences. Only enabled, verified features are interactive; remaining enhancements are in development.')
       if subpage == 'General' or subpage == 'Inventory' then
         AddButton('Durability Warning: '..(ns.GetSetting('qolDurabilityWarning') and 'ON' or 'OFF'),248,-185,310,function()
           ns.SetSetting('qolDurabilityWarning',not ns.GetSetting('qolDurabilityWarning'))
@@ -884,7 +924,9 @@ local function Build()
             end
             return true
           end
-          local modeLabel=layout.layoutMode=='fixed' and 'Fixed Category Columns' or 'Automatic Category Packing'
+          local modeLabel=layout.layoutMode=='fixed' and 'Fixed Category Columns'
+            or layout.layoutMode=='compact' and 'Compact Category Packing'
+            or layout.layoutMode=='rows' and 'Full-Width Rows' or 'Automatic Category Packing'
           local modeButton=AddButton('Layout Mode: '..modeLabel,248,-158,290,function(owner)
             if MenuUtil and MenuUtil.CreateContextMenu then
               MenuUtil.CreateContextMenu(owner,function(_,root)
@@ -894,9 +936,17 @@ local function Build()
                 root:CreateButton('Fixed Category Columns',function()
                   if saveOption('layoutMode','fixed') then Render('Bags','Inventory') end
                 end)
+                root:CreateButton('Compact Category Packing',function()
+                  if saveOption('layoutMode','compact') then Render('Bags','Inventory') end
+                end)
+                root:CreateButton('Full-Width Rows',function()
+                  if saveOption('layoutMode','rows') then Render('Bags','Inventory') end
+                end)
               end)
             else
-              local nextMode=layout.layoutMode=='fixed' and 'automatic' or 'fixed'
+              local nextMode=layout.layoutMode=='fixed' and 'compact'
+                or layout.layoutMode=='compact' and 'rows'
+                or layout.layoutMode=='rows' and 'automatic' or 'fixed'
               if saveOption('layoutMode',nextMode) then Render('Bags','Inventory') end
             end
           end)
@@ -957,6 +1007,42 @@ local function Build()
           hint:SetWidth(332)
           hint:SetJustifyH('LEFT')
           hint:SetWordWrap(true)
+          local density=AddButton('Density: '..layout.density,248,-475,200,function()
+            local nextDensity=layout.density=='normal' and 'compact'
+              or (layout.density=='compact' and 'expanded' or 'normal')
+            if saveOption('density',nextDensity) then Render('Bags','Inventory') end
+          end)
+          density:SetDisabledState(controlsDisabled)
+          local counts=AddButton('Category Counts: '..(layout.showCategoryCounts and 'ON' or 'OFF'),458,-475,220,function()
+            if saveOption('showCategoryCounts',not layout.showCategoryCounts) then Render('Bags','Inventory') end
+          end)
+          counts:SetDisabledState(controlsDisabled)
+          local free=AddButton('Free Space: '..(layout.showFreeSpace and 'ON' or 'OFF'),688,-475,220,function()
+            if saveOption('showFreeSpace',not layout.showFreeSpace) then Render('Bags','Inventory') end
+          end)
+          free:SetDisabledState(controlsDisabled)
+          local grouping=AddButton('All Items grouping: '..layout.allItemsGrouping,590,-548,300,function(owner)
+            local choices={'Expansion','Quality','Type','Item Level','None'}
+            local function selectGrouping(value)
+              if saveOption('allItemsGrouping',value) then Render('Bags','Inventory') end
+            end
+            if MenuUtil and MenuUtil.CreateContextMenu then
+              MenuUtil.CreateContextMenu(owner,function(_,root)
+                for _,value in ipairs(choices) do
+                  local choice=value
+                  root:CreateButton(choice,function() selectGrouping(choice) end)
+                end
+              end)
+            else
+              for index,value in ipairs(choices) do
+                if value==layout.allItemsGrouping then
+                  selectGrouping(choices[index%#choices+1])
+                  return
+                end
+              end
+            end
+          end)
+          grouping:SetDisabledState(controlsDisabled)
           if needsSharedConfirmation then
             AddButton('Confirm Shared Inventory Layout Editing',248,-548,300,function()
               local ok,message=cats:ConfirmSharedLayoutEditing(profileName)
@@ -980,6 +1066,133 @@ local function Build()
             end)
             reset:SetDisabledState(readOnly)
           end
+        end
+       elseif category == 'Bags' and subpage == 'Recent Items' then
+        frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
+        local cats,data=ns.InventoryCategories,ns.InventoryData
+        if not cats or not data then
+          info:SetText('Recent item settings are unavailable.')
+        else
+          local layout=cats:GetLayoutSettings()
+          local pm=ns.ProfileManager
+          local profileName=pm and pm.GetActiveProfileName and pm:GetActiveProfileName()
+          local profile=pm and pm.Initialize and profileName and pm:Initialize().profiles[profileName]
+          local readOnly=not profileName or not profile or profileName=='Default' or profile.protected
+          local needsConfirmation=profileName and cats:NeedsSharedLayoutConfirmation(profileName)
+          info:SetText('Tracking is account-wide. Indicators and the New Items category are saved per editable profile. Existing untimed history is preserved without a timed indicator.')
+          local enabled=data:IsRecentTrackingEnabled()
+          AddButton('Track New Items: '..(enabled and 'ON' or 'OFF'),248,-158,230,function()
+            local ok,message=data:SetRecentTrackingEnabled(not enabled)
+            if not ok then print('Armory: '..tostring(message));return end
+            Render('Bags','Recent Items')
+          end)
+          AddButton('Clear New Item History',488,-158,230,function()
+            if not data:AcknowledgeNewItems() then
+              print('Armory: No new item history is available to clear.')
+            end
+            if ns.InventoryWindow then ns.InventoryWindow:Refresh(false,false) end
+          end)
+          local function saveOption(key,value)
+            local ok,message=cats:SetLayoutOption(key,value)
+            if not ok then print('Armory: '..tostring(message));return end
+            if ns.InventoryWindow then ns.InventoryWindow:Refresh(false,false) end
+            Render('Bags','Recent Items')
+          end
+          local function toggle(label,key,x,y)
+            local button=AddButton(label..': '..(layout[key] and 'ON' or 'OFF'),x,y,230,function()
+              saveOption(key,not layout[key])
+            end)
+            button:SetDisabledState(readOnly or needsConfirmation)
+          end
+          toggle('NEW Label','recentLabels',248,-205)
+          toggle('Recent Highlight','recentHighlight',488,-205)
+          toggle('New Items Category','recentCategory',728,-205)
+          local durations={60,300,600,1800,3600,86400}
+          local duration=AddButton('Indicator Duration: '..(layout.recentDuration/60)..' min',248,-252,250,function(owner)
+            if MenuUtil and MenuUtil.CreateContextMenu then
+              MenuUtil.CreateContextMenu(owner,function(_,root)
+                for _,seconds in ipairs(durations) do
+                  local value=seconds
+                  root:CreateButton((value/60)..' minutes',function() saveOption('recentDuration',value) end)
+                end
+              end)
+            else
+              local nextDuration=durations[1]
+              for index,seconds in ipairs(durations) do
+                if seconds>layout.recentDuration then nextDuration=durations[index];break end
+              end
+              saveOption('recentDuration',nextDuration)
+            end
+          end)
+          duration:SetDisabledState(readOnly or needsConfirmation)
+          if needsConfirmation then
+            AddButton('Confirm Shared Inventory Layout Editing',248,-300,300,function()
+              local ok,message=cats:ConfirmSharedLayoutEditing(profileName)
+              if not ok then print('Armory: '..tostring(message));return end
+              Render('Bags','Recent Items')
+            end,true)
+          end
+        end
+       elseif category == 'Bags' and subpage == 'Item Indicators' then
+        frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
+        local cats=ns.InventoryCategories
+        if not cats then
+          info:SetText('Item indicator settings are unavailable.')
+        else
+          local layout=cats:GetLayoutSettings()
+          local pm=ns.ProfileManager
+          local profileName=pm and pm.GetActiveProfileName and pm:GetActiveProfileName()
+          local profile=pm and pm.Initialize and profileName and pm:Initialize().profiles[profileName]
+          local readOnly=not profileName or not profile or profileName=='Default' or profile.protected
+          local needsConfirmation=profileName and cats:NeedsSharedLayoutConfirmation(profileName)
+          info:SetText('Indicators are profile-owned. E/A/W/Q/J indicate binding type, Warbound, quest class and poor quality; hover an item for full labels. Recent indicators are configured on the Recent Items page.')
+          local function toggle(label,key,x,y)
+            local button=AddButton(label..': '..(layout[key] and 'ON' or 'OFF'),x,y,230,function()
+              local ok,message=cats:SetLayoutOption(key,not layout[key])
+              if not ok then print('Armory: '..tostring(message));return end
+              if ns.InventoryWindow then ns.InventoryWindow:Refresh(false,false) end
+              Render('Bags','Item Indicators')
+            end)
+            button:SetDisabledState(readOnly or needsConfirmation)
+          end
+          toggle('Item Level','indicatorItemLevel',248,-158)
+          toggle('Bind on Equip','indicatorBoe',488,-158)
+          toggle('Bind on Account','indicatorBoa',728,-158)
+          toggle('Warbound','indicatorWarbound',248,-205)
+          toggle('Quest Item','indicatorQuest',488,-205)
+          toggle('Junk','indicatorJunk',728,-205)
+          local unavailable=RegisterWidget(Label(frame,'Equipment-set and upgrade indicators are unavailable: a reliable item-instance match and upgrade source have not been verified.',11,.78,.77,.70))
+          unavailable:SetPoint('TOPLEFT',248,-260)
+          unavailable:SetWidth(670)
+          unavailable:SetWordWrap(true)
+          if needsConfirmation then
+            AddButton('Confirm Shared Inventory Layout Editing',248,-310,300,function()
+              local ok,message=cats:ConfirmSharedLayoutEditing(profileName)
+              if not ok then print('Armory: '..tostring(message));return end
+              Render('Bags','Item Indicators')
+            end,true)
+          end
+        end
+       elseif category == 'Bags' and subpage == 'Item Locations' then
+        frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
+        local locations=ns.ItemLocations
+        if not locations then
+          info:SetText('Item location tooltips are unavailable.')
+        else
+          info:SetText('Account-wide tooltip preferences. Cached storage is labeled and may be outdated; storage is never opened automatically.')
+          local opts=locations:GetPreferences()
+          local function toggle(label,key,x,y)
+            AddButton(label..': '..(opts[key] and 'ON' or 'OFF'),x,y,260,function()
+              local ok,message=locations:SetPreference(key,not opts[key])
+              if not ok then print('Armory: '..tostring(message));return end
+              Render('Bags','Item Locations')
+            end)
+          end
+          toggle('Item Location Tooltips','enabled',248,-158)
+          toggle('Other Characters','otherCharacters',518,-158)
+          toggle('Cached Banks','cachedBanks',248,-205)
+          toggle('Warband Bank','warband',518,-205)
+          toggle('Show Cache Age','showAge',248,-252)
         end
        elseif category == 'Bags' and (subpage == 'Character Bank' or subpage == 'Warband Bank') then
         frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
@@ -1085,8 +1298,8 @@ local function Build()
           end
           print('Armory: Blizzard bank presentation restored.')
         end)
-        AddButton('Slash Commands: /armorybank | /armorybags blizzard',248,-229,490,function()
-          info:SetText('/armorybank toggles the Armory Bank. /armorybank armory or blizzard switches bank presentation. /armorybags armory or blizzard switches bag replacement. Both default to Armory while the Bags module is enabled.')
+        AddButton('Slash Commands: /armorybank',248,-229,490,function()
+          info:SetText('/armorybank toggles the Armory Bank. /armorybank armory or blizzard switches bank presentation. The Bags module controls inventory replacement.')
         end)
         local debug=RegisterWidget(Label(frame,'Cross-character cache: use /armorybankdebug for snapshot status.',12,.78,.77,.70))
         debug:SetPoint('TOPLEFT',248,-285)
@@ -1178,6 +1391,33 @@ local function Build()
        elseif category == 'Action Bars' then
       frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
       local ab=ns.ActionBars
+      local function changeBar(action, page)
+        local pm=ns.ProfileManager
+        local name=pm and pm:GetActiveProfileName()
+        if name=='Default' then
+          info:SetText('Default is read-only. Duplicate it to change bar settings.')
+          return
+        end
+        local function applyChange()
+          if pm and pm:GetActiveProfileName()~=name then
+            info:SetText('Active profile changed; bar settings were not changed.')
+            return
+          end
+          local ok,message=action()
+          if not ok then info:SetText(message or 'Unable to change bar settings.');return end
+          if name then
+            local saved,saveMessage=pm:SaveCurrentToProfile(name,true)
+            if not saved then info:SetText(saveMessage or 'Unable to save bar settings.');return end
+          end
+          Render('Action Bars',page)
+        end
+        if name and pm:IsSharedProfile(name) then
+          ns.OpenSettingsPage('General','Profiles')
+          frame:ShowSharedProfilePrompt(name,applyChange)
+        else
+          applyChange()
+        end
+      end
       if not ab then info:SetText('Action Bars module not loaded.')
       elseif subpage == 'Hotkeys' then
         info:SetText('Hover-to-bind mode is planned. Binding changes are disabled in this foundation.')
@@ -1186,8 +1426,7 @@ local function Build()
         local cfg = ab:GetStanceConfig()
         info:SetText('Class forms, stances, stealth, and auras. Drag StanceBar in /armoryedit to move.')
         local function change(key, value)
-          local ok = ab:SetStanceOption(key, value)
-          if ok then Render('Action Bars', 'Stance Bar') end
+          changeBar(function() return ab:SetStanceOption(key,value) end,'Stance Bar')
         end
         AddButton('Enabled: ' .. (cfg.enabled and 'ON' or 'OFF'), 248, -200, 260, function()
           change('enabled', not cfg.enabled)
@@ -1202,8 +1441,7 @@ local function Build()
           change('scale', (cfg.scale or 1) >= 1.5 and 0.5 or math.min(1.5, (cfg.scale or 1) + 0.1))
         end)
         AddButton('Reset Stance Bar', 248, -398, 260, function()
-          ab:ResetStanceBar()
-          Render('Action Bars', 'Stance Bar')
+          changeBar(function() return ab:ResetStanceBar() end,'Stance Bar')
         end)
         local hideBlizz = ab:GetRootConfig().hideBlizzardBars == true
         local hbBtn = AddButton('Hide Blizzard Bars: ' .. (hideBlizz and 'ON' or 'OFF'), 530, -200, 260, function()
@@ -1220,8 +1458,7 @@ local function Build()
         local slotEnd = slotStart + 11
         info:SetText(('Experimental Bar %d (Action Slots %d-%d). Drag its outline in /armoryedit to move the whole bar.'):format(barIndex, slotStart, slotEnd))
         local function change(key,value)
-          local ok=ab:SetOption(barIndex, key, value)
-          if ok then Render('Action Bars', 'Bar ' .. barIndex) end
+          changeBar(function() return ab:SetOption(barIndex,key,value) end,'Bar ' .. barIndex)
         end
         AddButton('Enabled: '..(cfg.enabled and 'ON' or 'OFF'),248,-200,260,function()
           change('enabled',not cfg.enabled)
@@ -1239,8 +1476,7 @@ local function Build()
           change('scale',(cfg.scale or 1)>=1.5 and .5 or math.min(1.5,(cfg.scale or 1)+.1))
         end)
         AddButton('Reset Bar ' .. barIndex,248,-445,260,function()
-          ab:ResetBar(barIndex)
-          Render('Action Bars', 'Bar ' .. barIndex)
+          changeBar(function() return ab:ResetBar(barIndex) end,'Bar ' .. barIndex)
         end)
         local hideBlizz = ab:GetRootConfig().hideBlizzardBars == true
         local hbBtn = AddButton('Hide Blizzard Bars: ' .. (hideBlizz and 'ON' or 'OFF'), 530, -200, 260, function()
@@ -1741,7 +1977,7 @@ elseif category == 'Whispers' then
         local selected = frame.profileSelection or character.profile or 'Default'
         if not pm:GetProfile(selected) then selected = 'Default' end
         frame.profileSelection = selected
-        info:SetText('Choose a profile, apply its configuration, or save your current layout.')
+        info:SetText('Choose a profile, apply its layout and module preferences, or save current settings.')
 
         local function SortedNames()
           local names = {}
@@ -1795,16 +2031,24 @@ elseif category == 'Whispers' then
           end)
         profileBtn:SetPoint('TOPLEFT', 14, -40)
         local activeLabel = Label(profileCard,
-          'Character assignment: ' .. tostring(character.profile or 'Default'), 11, 0.79, 0.77, 0.72)
+          'Active: ' .. tostring(pm:GetActiveProfileName()), 11, 0.79, 0.77, 0.72)
         activeLabel:SetPoint('TOPLEFT', 330, -45)
         local assign = StyledButton(profileCard, 'Assign to Character', 174, 26, false, function()
-          pm:SetCharacterProfile(frame.profileSelection)
+          local ok, message = pm:SelectAndApplyCharacterProfile(frame.profileSelection)
+          if not ok then
+            info:SetText(message or 'Could not assign profile.')
+            return
+          end
+          if ns.BankWindow and ns.BankWindow.ApplyLayoutSettings then
+            ns.BankWindow:ApplyLayoutSettings()
+          end
           Render('General', 'Profiles')
+          if message then info:SetText(message) end
         end)
         assign:SetPoint('TOPLEFT', 14, -84)
 
         local applyProfile = StyledButton(profileCard, 'Apply Selected', 166, 26, true, function()
-          local ok, message = pm:SelectAndApplyCharacterProfile(frame.profileSelection)
+          local ok, message = pm:SelectAndApplyProfile(frame.profileSelection)
           if not ok then
             info:SetText(message or 'Could not apply profile.')
             return
@@ -1813,7 +2057,8 @@ elseif category == 'Whispers' then
             ns.BankWindow:ApplyLayoutSettings()
           end
           Render('General', 'Profiles')
-          info:SetText('Applied profile: ' .. frame.profileSelection)
+          info:SetText('Applied profile: ' .. frame.profileSelection ..
+            (ns.ModuleManager and ns.ModuleManager:NeedsReload() and ' (some module changes require a reload)' or ''))
         end)
         applyProfile:SetPoint('TOPLEFT', 197, -84)
 
@@ -1828,14 +2073,14 @@ elseif category == 'Whispers' then
             return
           end
           local ok, message = pm:SaveCurrentToProfile(name, false)
-          info:SetText(ok and ('Saved current configuration to ' .. name)
+          info:SetText(ok and ('Saved current layout to ' .. name)
             or (message or 'Unable to save profile.'))
         end)
         saveProfile:SetPoint('TOPLEFT', 376, -84)
         saveProfile:SetDisabledState(selected == 'Default')
 
         local protectedLabel = Label(profileCard,
-          selected == 'Default' and 'Default is a protected, read-only reset point.'
+          selected == 'Default' and 'Default is a protected, read-only layout baseline.'
             or (pm:IsSharedProfile(selected) and 'Shared profile: editing affects multiple assignments.'
             or 'User-created profile.'), 11, 0.90, 0.72, 0.51)
         protectedLabel:SetPoint('TOPLEFT', 14, -116)
@@ -1968,17 +2213,15 @@ frame:ShowProfileNamePrompt('Rename', selected)
 end)
 rename:SetDisabledState(selected == 'Default')
 local delete = AddButton('Delete', 695, -310, 130, function()
-local usage = pm:GetProfileUsage(selected)
-if #usage > 0 then
-info:SetText('Profile is assigned to ' .. #usage ..
-' character/spec slot(s). Delete requires confirmation; no changes made.')
-return
-end
 local ok, message = pm:DeleteProfile(selected, false)
 if ok then frame.profileSelection = 'Default'; Render('General', 'Profiles')
 else info:SetText(message or 'Delete failed.') end
 end)
 delete:SetDisabledState(selected == 'Default')
+local resetProfile = AddButton('Reset Profile', 834, -310, 102, function()
+  StaticPopup_Show('ARMORY_RESET_PROFILE_CONFIRM', selected, nil, selected)
+end)
+resetProfile:SetDisabledState(selected == 'Default')
 local enabled = character.specProfilesEnabled == true
 local specToggle = AddButton((enabled and '[X]' or '[ ]') .. ' Enable Specialization Profiles',
 248, -365, 290, function()
@@ -2082,7 +2325,7 @@ if not manager then
 info:SetText('Module Manager is not loaded. Check ArmoryPrototype.toc.')
 else
 manager:Initialize()
-info:SetText('Stage multiple module selections, then Apply once. Reload required for supported modules.')
+info:SetText('Stage module preferences, then Apply. Other modules may require a manual reload.')
 -- ============================================================
 -- DYNAMIC MODULE REGISTRY
 --
@@ -2120,7 +2363,9 @@ if module then
 local row = index - startIndex
 local y = -165 - row * 76
 local card = RegisterWidget(CreateCard(frame, 248, y, 688, 69, 0.085, 0.095, 0.11))
-local title = Label(card, module.name, 13, 0.95, 0.90, 0.78)
+local runtime = manager:IsEnabled(moduleID)
+local title = Label(card, module.name .. (module.implemented and
+  (runtime and ' (active)' or ' (inactive)') or ''), 13, 0.95, 0.90, 0.78)
 title:SetPoint('TOPLEFT', 12, -8)
 local description = Label(card, module.description, 11, 0.74, 0.73, 0.69)
 description:SetPoint('TOPLEFT', 12, -30)
@@ -2321,7 +2566,8 @@ or (category == 'General' and subpage == 'Scaling' and ns.ScaleManager
 and not ns.ScaleManager:HasPendingChanges())
 or (category == 'General' and subpage == 'Modules' and ns.ModuleManager
 and not ns.ModuleManager:HasPendingChanges())
-or (category == 'Bags' and subpage == 'Inventory'))
+or (category == 'Bags' and (subpage == 'Inventory' or subpage == 'Recent Items'
+or subpage == 'Item Locations' or subpage == 'Item Indicators')))
 end
 end
 -- ============================================================
@@ -2538,37 +2784,65 @@ footer:SetText('Addon Version: '..FooterColor(compact(version,18))..
 '  |  Theme: '..FooterColor(compact(theme,25)))
 end
 RefreshFooter()
+local function ApplyProfileSetting(action)
+  local pm=ns.ProfileManager
+  local name=pm and pm:GetActiveProfileName()
+  local category,subpage=activeCategory,activeSubpage
+  if name=='Default' then
+    info:SetText('Default is read-only. Duplicate it to change profile settings.')
+    return
+  end
+  local function applyChange()
+    if pm and pm:GetActiveProfileName()~=name then
+      info:SetText('Active profile changed; settings were not applied.')
+      return
+    end
+    action()
+    if name then
+      local saved,message=pm:SaveCurrentToProfile(name,true)
+      if not saved then info:SetText(message or 'Unable to save profile settings.');return end
+    end
+    Render(category,subpage)
+  end
+  if name and pm:IsSharedProfile(name) then
+    ns.OpenSettingsPage('General','Profiles')
+    frame:ShowSharedProfilePrompt(name,applyChange)
+  else
+    applyChange()
+  end
+end
 local closeFooter = StyledButton(frame, 'Close', 95, 28, false, function() frame:Hide() end)
 closeFooter:SetPoint('BOTTOMRIGHT', -165, 35)
 applyFooter = StyledButton(frame, 'Apply', 95, 28, true, function()
 if activeCategory == 'General' and activeSubpage == 'Modules' and ns.ModuleManager then
 local manager=ns.ModuleManager
-if manager:ApplyPending() then
-if manager:GetSuppressReloadPrompt() then
-manager:RequestReload()
-else
-frame:ShowModuleReloadPrompt()
+local pm=ns.ProfileManager
+local name=pm and pm:GetActiveProfileName()
+local function applyModules(confirmed)
+  local ok,message=manager:ApplyPending(confirmed)
+  if not ok then
+    info:SetText(message or 'No module changes applied.')
+    return
+  end
+  Render('General','Modules')
+  if manager:NeedsReload() then
+    info:SetText('Module preferences saved. Reload manually to complete remaining changes.')
+    if not manager:GetSuppressReloadPrompt() then frame:ShowModuleReloadPrompt() end
+  end
 end
+if name and pm:IsSharedProfile(name) then
+  ns.OpenSettingsPage('General','Profiles')
+  frame:ShowSharedProfilePrompt(name,function()
+    if pm:GetActiveProfileName()==name then applyModules(true)
+    else info:SetText('Active profile changed; module changes were not applied.') end
+  end)
+else
+  applyModules(false)
 end
   elseif activeCategory == 'Cast Bars' and ns.CastBars then
-  local pm=ns.ProfileManager
-  if pm and pm:GetActiveProfileName()=='Default' then
-    ns.CastBars:DiscardAppearancePreview()
-    if pm.PromptProtectedDefault then pm:PromptProtectedDefault() end
-  else
-  ns.CastBars:ApplyAppearancePreview()
-    local pm = ns.ProfileManager
-    if pm and pm.GetActiveProfileName and pm.SaveCurrentToProfile then
-      local name = pm:GetActiveProfileName()
-      if name and name ~= "Default" then pm:SaveCurrentToProfile(name, true) end
-    end
-  if pm then
-    local active=pm:GetActiveProfileName()
-    if active and active~='Default' then pm:SaveCurrentToProfile(active,true) end
-  end
-  end
+  ApplyProfileSetting(function() ns.CastBars:ApplyAppearancePreview() end)
   elseif activeCategory == 'General' and activeSubpage == 'Scaling' and ns.ScaleManager then
-ns.ScaleManager:ApplyPending()
+ApplyProfileSetting(function() ns.ScaleManager:ApplyPending() end)
 elseif activeCategory == 'Appearance' and ns.ThemeManager then
 if ns.ThemeManager:HasPendingChanges() and not ns.ThemeManager:ApplyPending() then
   info:SetText('Could not apply this appearance selection. Your saved preferences were kept.')
@@ -2599,11 +2873,29 @@ Render('Stat Priority', 'Recommended')
 ns.ModuleManager:ResetPendingDefaults()
 Render('General', 'Modules')
 elseif activeCategory == 'General' and activeSubpage == 'Scaling' and ns.ScaleManager then
-ns.ScaleManager:ResetAllToDefaults()
-Render('General', 'Scaling')
+ApplyProfileSetting(function() ns.ScaleManager:ResetAllToDefaults() end)
 elseif activeCategory == 'Appearance' then
 if ns.ThemeManager then ns.ThemeManager:ResetPreview() end
 Render('Appearance', activeSubpage or 'Themes')
+elseif activeCategory == 'Bags' and activeSubpage == 'Item Locations' and ns.ItemLocations then
+ns.ItemLocations:ResetPreferences()
+Render('Bags','Item Locations')
+elseif activeCategory == 'Bags' and (activeSubpage == 'Recent Items' or activeSubpage == 'Item Indicators')
+ and ns.InventoryCategories then
+local defaults
+if activeSubpage == 'Recent Items' then
+ defaults={recentLabels=false,recentHighlight=false,recentCategory=true,recentDuration=600}
+else
+ defaults={indicatorItemLevel=false,indicatorBoe=false,indicatorBoa=false,
+  indicatorWarbound=false,indicatorQuest=false,indicatorJunk=false}
+end
+for key,value in pairs(defaults) do
+ local ok,message=ns.InventoryCategories:SetLayoutOption(key,value)
+ if not ok then print('Armory: '..tostring(message));return end
+end
+if activeSubpage=='Recent Items' and ns.InventoryData then ns.InventoryData:SetRecentTrackingEnabled(true) end
+if ns.InventoryWindow then ns.InventoryWindow:Refresh(false,false) end
+Render('Bags',activeSubpage)
 elseif activeCategory == 'Whispers' and ns.WhisperManager then
 local savedHistory = ArmoryPrototypeDB and ArmoryPrototypeDB.whispers and ArmoryPrototypeDB.whispers.history
 ArmoryPrototypeDB.whispers = { history = savedHistory or {} }
@@ -2630,7 +2922,7 @@ local dialogText=Label(moduleDialog,
 'Module preferences saved. Reload to apply supported module changes.',12,.92,.9,.85)
 dialogText:SetPoint('TOPLEFT',18,-55)
 local disclaimer=Label(moduleDialog,
-'Checking this means future module changes AUTO RELOAD on Apply.',11,1,.7,.45)
+'Checking this hides future reminders; reload manually when needed.',11,1,.7,.45)
 disclaimer:SetPoint('TOPLEFT',18,-106)
 local suppress=false
 local checkbox=CreateFrame('CheckButton',nil,moduleDialog,'UICheckButtonTemplate')

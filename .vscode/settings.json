@@ -31,7 +31,21 @@
         "RETURN_TO_GAME",
         "ChatFrame_AddMessageEventFilter",
         "ChatFrameUtil",
-        "RegisterStateDriver"
+        "RegisterStateDriver",
+        "BankFrame",
+        "ITEM_QUALITY_COLORS",
+        "StaticPopup_Show",
+        "HandleModifiedItemClick",
+        "StaticPopup_Visible",
+        "BankPanelTabSettingsMenuMixin",
+        "CloseAllBags",
+        "ToggleAllBags",
+        "ToggleBackpack",
+        "ToggleBag",
+        "OpenAllBags",
+        "SetItemButtonCount",
+        "Settings",
+        "IsAnyIconSelectorPopupFrameShown"
     ],
     "Lua.runtime.version": "Lua 5.1",
     "Lua.runtime.builtin": {

@@ -3,6 +3,12 @@ local _,ns=...
 ns.CastBars=ns.CastBars or {}
 local M=ns.CastBars
 M.units={'player','target','focus'}
+local function DefaultVisual()
+ return {width=240,height=22,scale=1,texture='smooth',colorMode='theme',shape='rectangle'}
+end
+function M:GetDefaultVisual()
+ return DefaultVisual()
+end
 local function enabled()
  return not ns.ModuleManager or ns.ModuleManager:IsEnabled('CastBars')
 end
@@ -19,13 +25,9 @@ local function cfg()
  for _,unit in ipairs(M.units) do
   if type(c[unit])~='table' then c[unit]={} end
   local v=c[unit]
+   local defaults=DefaultVisual()
   if v.enabled==nil then v.enabled=true end
-  if v.width==nil then v.width=240 end
-  if v.height==nil then v.height=22 end
-  if v.scale==nil then v.scale=1 end
-  if v.texture==nil then v.texture='smooth' end
-  if v.colorMode==nil then v.colorMode='theme' end
-  if v.shape==nil then v.shape='rectangle' end
+   for key,value in pairs(defaults) do if v[key]==nil then v[key]=value end end
  end
  return c
 end

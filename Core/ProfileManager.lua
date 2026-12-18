@@ -35,6 +35,10 @@ local PROFILE_INVENTORY_FIELDS = {
 }
 local lastAppliedProfile = nil
 local pendingSpecApply = false
+local pendingCharacterProfile = nil
+local pendingProfileDelete = nil
+local pendingProfileReset = nil
+local pendingStartupApply = false
 
 local function DeepCopy(value, seen)
     if type(value) ~= 'table' then return value end
@@ -106,6 +110,20 @@ local function DefaultConfiguration()
             scales.modules[id] = 1
         end
     end
+    local actionBars = {}
+    if ns.ActionBars and ns.ActionBars.GetDefaultBarLayout then
+        actionBars.bars = {}
+        for index = 1, ns.ActionBars.BAR_COUNT do
+            actionBars.bars[index] = ns.ActionBars:GetDefaultBarLayout(index)
+        end
+        actionBars.stanceBar = ns.ActionBars:GetDefaultStanceLayout()
+    end
+    local castBars = {}
+    if ns.CastBars and ns.CastBars.GetDefaultVisual then
+        for _, unit in ipairs({'player', 'target', 'focus'}) do
+            castBars[unit] = ns.CastBars:GetDefaultVisual()
+        end
+    end
     return {
         settings = {
             theme = 'modernarmory',
@@ -128,8 +146,8 @@ local function DefaultConfiguration()
         layoutGrid = {
             show = false, snap = false, centerlines = true, size = 32, opacity = 0.25,
         },
-        actionBars = {},
-        castBars = {},
+        actionBars = actionBars,
+        castBars = castBars,
         questTracker = {
             preferredEngine = 'blizzard',
         },
@@ -374,17 +392,31 @@ function manager:DeleteProfile(name, confirmed)
     local profile = system.profiles[name]
     if not profile then return false, 'Profile not found.' end
     if profile.protected then return false, 'Protected profile.' end
-    if #self:GetProfileUsage(name) > 0 and not confirmed then
-        return false, 'Profile is assigned. Confirmation required.'
+    if InCombat() then
+        pendingProfileDelete = name
+        return false, 'Profile deletion queued until combat ends.'
     end
+    local active = self:GetActiveProfileName() == name or lastAppliedProfile == name
     for _, character in pairs(system.characters) do
         if character.profile == name then character.profile = 'Default' end
         for specID, assigned in pairs(character.specProfiles or {}) do
-            if assigned == name then character.specProfiles[specID] = nil end
+            if assigned == name then character.specProfiles[specID] = 'Default' end
         end
     end
-      system.sharedEditPromptDismissed[name] = nil
+    local inventory = ArmoryPrototypeDB and ArmoryPrototypeDB.inventoryUI
+    if type(inventory) == 'table' then
+        for _, field in ipairs(PROFILE_INVENTORY_FIELDS) do
+            if type(inventory[field]) == 'table' then inventory[field][name] = nil end
+        end
+    end
+    system.sharedEditPromptDismissed[name] = nil
     system.profiles[name] = nil
+    if pendingCharacterProfile == name then pendingCharacterProfile = nil end
+    if pendingProfileReset == name then pendingProfileReset = nil end
+    if active then
+        local ok, message = self:ApplyProfile(self:GetActiveProfileName())
+        if not ok then return false, message end
+    end
     return true
 end
 
@@ -431,17 +463,93 @@ function manager:SetSharedEditPromptDismissed(name, dismissed)
     self:Initialize().sharedEditPromptDismissed[name] = dismissed == true or nil
     return true
 end
+
+local function CopyLayoutFields(target, source, keys)
+    if type(source) ~= 'table' then return end
+    for _, key in ipairs(keys) do
+        target[key] = DeepCopy(source[key])
+    end
+end
+
+local function CaptureLayoutConfiguration(existing)
+    local result = DeepCopy(type(existing) == 'table' and existing or {})
+    local db = ArmoryPrototypeDB or {}
+    result.modules = DeepCopy(db.modules or {})
+    result.scales = DeepCopy(db.scales or {})
+    result.layouts = DeepCopy(db.layouts or {})
+    result.layoutGrid = DeepCopy(db.layoutGrid or {})
+    if type(db.minimapModule) == 'table' then
+        if type(result.minimapModule) ~= 'table' then result.minimapModule = {} end
+        CopyLayoutFields(result.minimapModule, db.minimapModule, {'x', 'y', 'customPosition'})
+    end
+    if type(db.actionBars) == 'table' then
+        if type(result.actionBars) ~= 'table' then result.actionBars = {} end
+        local source = db.actionBars
+        local target = result.actionBars
+        if type(source.bars) == 'table' then
+            if type(target.bars) ~= 'table' then target.bars = {} end
+            for index, bar in pairs(source.bars) do
+                if type(bar) == 'table' then
+                    if type(target.bars[index]) ~= 'table' then target.bars[index] = {} end
+                    CopyLayoutFields(target.bars[index], bar, {'enabled', 'buttons', 'perRow', 'spacing', 'scale'})
+                end
+            end
+        elseif type(target.bars) == 'table' then
+            if type(target.bars[1]) ~= 'table' then target.bars[1] = {} end
+            CopyLayoutFields(target.bars[1], source, {'enabled', 'buttons', 'perRow', 'spacing', 'scale'})
+        else
+            CopyLayoutFields(target, source, {'enabled', 'buttons', 'perRow', 'spacing', 'scale'})
+        end
+        if type(source.stanceBar) == 'table' then
+            if type(target.stanceBar) ~= 'table' then target.stanceBar = {} end
+            CopyLayoutFields(target.stanceBar, source.stanceBar, {'enabled', 'perRow', 'spacing', 'scale'})
+        end
+    end
+    if type(db.castBars) == 'table' then
+        if type(result.castBars) ~= 'table' then result.castBars = {} end
+        for _, unit in ipairs({'player', 'target', 'focus'}) do
+            if type(db.castBars[unit]) == 'table' then
+                if type(result.castBars[unit]) ~= 'table' then result.castBars[unit] = {} end
+                CopyLayoutFields(result.castBars[unit], db.castBars[unit],
+                    {'width', 'height', 'scale', 'texture', 'colorMode', 'shape', 'customColor'})
+            end
+        end
+    end
+    return result
+end
+
 function manager:SaveCurrentToProfile(name, confirmedShared)
     if name == 'Default' then
         return false, 'Default is read-only. Create a copy to customize.'
     end
+
     local profile = self:Initialize().profiles[name]
     if not profile or profile.protected then return false, 'Profile not editable.' end
     if self:IsSharedProfile(name) and not confirmedShared then
         return false, 'Shared profile: confirm changes or create an independent copy.'
     end
-    local configuration = CaptureConfiguration()
+    local configuration = CaptureLayoutConfiguration(profile.settings)
     return self:UpdateProfileSettings(name, configuration)
+end
+
+function manager:SaveModulePreferences(name, preferences, confirmedShared)
+    if name == 'Default' then return false, 'Default is read-only.' end
+    local profile = self:Initialize().profiles[name]
+    if not profile or profile.protected then return false, 'Profile not editable.' end
+    if self:IsSharedProfile(name) and not confirmedShared then
+        return false, 'Shared profile: confirm changes or create an independent copy.'
+    end
+    if type(preferences) ~= 'table' then return false, 'Invalid module preferences.' end
+    if type(profile.settings) ~= 'table' then return false, 'Invalid profile settings.' end
+    local saved = profile.settings.modules
+    if saved ~= nil and type(saved) ~= 'table' then return false, 'Invalid saved module preferences.' end
+    if not saved then saved = {}; profile.settings.modules = saved end
+    if ns.ModuleManager then
+        for id, module in pairs(ns.ModuleManager.modules) do
+            if module.implemented and type(preferences[id]) == 'boolean' then saved[id] = preferences[id] end
+        end
+    end
+    return true
 end
 
 local function CopyInto(target, source)
@@ -453,11 +561,51 @@ end
 
 local function ApplySavedLayouts()
     if not ns.LayoutManager or not ns.LayoutManager.frames then return end
-    if InCombat() then return end
     local saved = ArmoryPrototypeDB and ArmoryPrototypeDB.layouts or {}
     if ns.LayoutManager.ApplySavedPositions then
         ns.LayoutManager:ApplySavedPositions(saved)
         return
+    end
+end
+
+local function ApplyActionBarLayout(saved)
+    if type(saved) ~= 'table' or not ns.ActionBars then return end
+    local bars = ns.ActionBars
+    local function applyOptions(target, source, keys)
+        if type(target) ~= 'table' or type(source) ~= 'table' then return end
+        for _, key in ipairs(keys) do
+            if source[key] ~= nil then target[key] = DeepCopy(source[key]) end
+        end
+    end
+    local barKeys = {'enabled', 'buttons', 'perRow', 'spacing', 'scale'}
+    if type(saved.bars) == 'table' then
+        for index = 1, bars.BAR_COUNT do
+            if type(saved.bars[index]) == 'table' then
+                applyOptions(bars:GetBarConfig(index), saved.bars[index], barKeys)
+            end
+        end
+    elseif saved.buttons ~= nil or saved.perRow ~= nil
+        or saved.spacing ~= nil or saved.scale ~= nil then
+        applyOptions(bars:GetBarConfig(1), saved, barKeys)
+    end
+    if type(saved.stanceBar) == 'table' then
+        applyOptions(bars:GetStanceConfig(), saved.stanceBar, {'enabled', 'perRow', 'spacing', 'scale'})
+    end
+end
+
+local function ApplyCastBarLayout(saved)
+    if type(saved) ~= 'table' then return end
+    local db = ArmoryPrototypeDB
+    if type(db.castBars) ~= 'table' then db.castBars = {} end
+    for _, unit in ipairs({'player', 'target', 'focus'}) do
+        if type(saved[unit]) == 'table' then
+            if type(db.castBars[unit]) ~= 'table' then db.castBars[unit] = {} end
+            for _, key in ipairs({'width', 'height', 'scale', 'texture', 'colorMode', 'shape', 'customColor'}) do
+                if saved[unit][key] ~= nil then
+                    db.castBars[unit][key] = DeepCopy(saved[unit][key])
+                end
+            end
+        end
     end
 end
 
@@ -472,44 +620,24 @@ function manager:ApplyProfile(name)
     local db = ArmoryPrototypeDB or {}
     ArmoryPrototypeDB = db
 
+    local defaults = name == 'Default' and DefaultConfiguration() or nil
     if name == 'Default' then
         if ns.ScaleManager and ns.ScaleManager.ResetAllToDefaults then
             ns.ScaleManager:ResetAllToDefaults()
         end
-        if ns.ModuleManager and ns.ModuleManager.ResetDefaults then
-            ns.ModuleManager:ResetDefaults()
-        end
         db.layouts = {}
-        db.statBars = {}
-        db.priorityMode = 'recommended'
-        db.showTrueStats = false
         db.windowPos = nil
         db.bankWindowPos = nil
-        db.questTracker = type(db.questTracker) == 'table' and db.questTracker or {}
-        db.questTracker.preferredEngine = 'blizzard'
-        db.questTracker.failedEngine = nil
-        db.questTracker.failureReason = nil
-        db.questTracker.recoveryPending = nil
-        db.questTracker.retryPending = nil
-        db.minimapModule = DefaultConfiguration().minimapModule
-        if ns.ApplySettingsSnapshot then
-            ns.ApplySettingsSnapshot({
-                theme = 'modernarmory',
-                accentMode = 'class',
-                customColor = {0.85, 0.67, 0.32},
-                factionEmblem = true,
-                showMinimap = true,
-                showGameMenu = true,
-            })
+        if type(db.minimapModule) == 'table' then
+            db.minimapModule.x, db.minimapModule.y, db.minimapModule.customPosition = nil, nil, false
         end
         if ns.MinimapModule and ns.MinimapModule.ResetPosition then
             ns.MinimapModule:ResetPosition()
         end
+        ApplyActionBarLayout(defaults.actionBars)
+        ApplyCastBarLayout(defaults.castBars)
     else
         if type(cfg) ~= 'table' then return false, 'Invalid profile settings.' end
-        if type(cfg.settings) == 'table' and ns.ApplySettingsSnapshot then
-            ns.ApplySettingsSnapshot(ProfileSettings(cfg.settings))
-        end
         if ns.ScaleManager and ns.ScaleManager.ResetAllToDefaults then
             ns.ScaleManager:ResetAllToDefaults()
         end
@@ -519,88 +647,151 @@ function manager:ApplyProfile(name)
             CopyInto(db[key], source)
         end
         ReplaceTable('scales', cfg.scales)
-        ReplaceTable('modules', cfg.modules)
-        if ns.ModuleManager and ns.ModuleManager.modules then
+        if type(cfg.minimapModule) == 'table' then
+            if type(db.minimapModule) ~= 'table' then db.minimapModule = {} end
+            CopyLayoutFields(db.minimapModule, cfg.minimapModule, {'x', 'y', 'customPosition'})
+        end
+        if type(cfg.layouts) == 'table' then ReplaceTable('layouts', cfg.layouts) end
+        ReplaceTable('layoutGrid', cfg.layoutGrid)
+        ApplyActionBarLayout(cfg.actionBars)
+        ApplyCastBarLayout(cfg.castBars)
+    end
+
+    if ns.ModuleManager and ns.ModuleManager.ApplyProfilePreferences then
+        local modules = defaults and defaults.modules or cfg.modules
+        if not defaults and (modules == nil or type(modules) == 'table') then
+            if not modules then modules = {}; cfg.modules = modules end
+            local current = ns.ModuleManager:Initialize().modules
             for id, module in pairs(ns.ModuleManager.modules) do
-                if module.implemented and db.modules[id] == nil then
-                    db.modules[id] = module.defaultEnabled == true
+                if module.implemented and modules[id] == nil then
+                    modules[id] = current[id] == true
                 end
             end
+        elseif not defaults and type(modules) ~= 'table' then
+            print(('Armory Profiles: Invalid module preferences for "%s"; current preferences were retained.'):format(name))
+            modules = nil
         end
-        ReplaceTable('statBars', cfg.statBars)
-        ReplaceTable('minimapModule', cfg.minimapModule)
-        ReplaceTable('layouts', cfg.layouts)
-        ReplaceTable('layoutGrid', cfg.layoutGrid)
-        ReplaceTable('actionBars', cfg.actionBars)
-        db.questTracker = type(db.questTracker) == 'table' and db.questTracker or {}
-        if type(cfg.questTracker) == 'table' then
-            CopyInto(db.questTracker, cfg.questTracker)
-        else
-            db.questTracker.preferredEngine = 'blizzard'
-            db.questTracker.failedEngine = nil
-            db.questTracker.failureReason = nil
-            db.questTracker.recoveryPending = nil
-            db.questTracker.retryPending = nil
-        end
-        if type(cfg.castBars) == "table" then db.castBars = DeepCopy(cfg.castBars) end
-        ReplaceTable('orders', cfg.orders)
-
-        if type(cfg.whispers) == 'table' then
-            local preservedHistory = db.whispers and db.whispers.history or {}
-            db.whispers = DeepCopy(cfg.whispers)
-            db.whispers.history = preservedHistory
-        end
-        if cfg.priorityMode ~= nil then db.priorityMode = cfg.priorityMode end
-        if cfg.showTrueStats ~= nil then db.showTrueStats = cfg.showTrueStats == true end
+        ns.ModuleManager:ApplyProfilePreferences(modules)
     end
-
     lastAppliedProfile = name
     ApplySavedLayouts()
-    if name == 'Default' and ns.MinimapModule and ns.MinimapModule.ResetPosition then
-        ns.MinimapModule:ResetPosition()
-    end
-
     if ns.ScaleManager then
         ns.ScaleManager:DiscardPreview()
         ns.ScaleManager:RefreshFrames(false)
     end
-    if ns.ThemeManager then
-        ns.ThemeManager:DiscardPreview()
-        ns.ThemeManager:Refresh()
-    end
-    if ns.MinimapModule then ns.MinimapModule:RefreshAppearance() end
-    if ns.ButtonDrawer then ns.ButtonDrawer:Refresh() end
     if ns.ActionBars and ns.ActionBars.Refresh then ns.ActionBars:Refresh() end
     if ns.CastBars then
         if ns.CastBars.Initialize then ns.CastBars:Initialize() end
         if ns.CastBars.SyncBlizzardOwnership then ns.CastBars:SyncBlizzardOwnership() end
         if ns.CastBars.RefreshAll then ns.CastBars:RefreshAll() end
     end
-    if ns.QuestTrackerController then
-        ns.QuestTrackerController:Initialize()
-    end
-    if ns.WhisperWindow and ns.WhisperWindow.RefreshAll then ns.WhisperWindow:RefreshAll() end
-    if ns.UpdateMinimapButtonVisibility then ns.UpdateMinimapButtonVisibility() end
-    if ns.panel and ns.panel:IsShown() and ns.Refresh then ns.Refresh() end
     if self:GetActiveProfileName() == name
         and ns.InventoryWindow and ns.InventoryWindow.ApplyLayoutSettings then
         ns.InventoryWindow:ApplyLayoutSettings()
+    end
+    if ns.ModuleManager and ns.ModuleManager.NeedsReload and ns.ModuleManager:NeedsReload() then
+        print('Armory Profiles: Some module preferences require a manual UI reload to take effect.')
     end
     return true
 end
 
 function manager:SelectAndApplyCharacterProfile(name)
     if not self:Initialize().profiles[name] then return false, 'Profile not found.' end
-    local ok, message = self:ApplyProfile(name)
-    if not ok then return false, message end
+    if InCombat() then
+        pendingCharacterProfile = name
+        return false, 'Profile change queued until combat ends.'
+    end
+    local character = self:GetCharacterData()
+    local oldName = character.profile
     self:SetCharacterProfile(name)
+    local activeName = self:GetActiveProfileName()
+    if activeName ~= name then
+        return true, 'Character assignment saved; the specialization profile remains active.'
+    end
+    local ok, message = self:ApplyProfile(activeName)
+    if not ok then
+        self:SetCharacterProfile(oldName)
+        return false, message
+    end
+    return true
+end
+
+function manager:SelectAndApplyProfile(name)
+    if not self:Initialize().profiles[name] then return false, 'Profile not found.' end
+    local character = self:GetCharacterData()
+    local specIndex = character.specProfilesEnabled and GetSpecialization and GetSpecialization()
+    local specID = specIndex and GetSpecializationInfo(specIndex)
+    if not specID then return self:SelectAndApplyCharacterProfile(name) end
+    if InCombat() then
+        pendingSpecApply = true
+        character.specProfiles[specID] = name
+        return false, 'Specialization profile change queued until combat ends.'
+    end
+    local previous = character.specProfiles[specID]
+    character.specProfiles[specID] = name
+    local ok, message = self:ApplyProfile(name)
+    if not ok then
+        character.specProfiles[specID] = previous
+        return false, message
+    end
+    return true
+end
+
+function manager:ResetProfile(name, confirmed)
+    if name == 'Default' then return false, 'Default is read-only.' end
+    local profile = self:Initialize().profiles[name]
+    if not profile or profile.protected then return false, 'Profile not editable.' end
+    if not confirmed then return false, 'Reset Profile requires confirmation.' end
+    if InCombat() then
+        pendingProfileReset = name
+        return false, 'Profile reset queued until combat ends.'
+    end
+    if type(profile.settings) ~= 'table' then return false, 'Invalid profile settings.' end
+    local defaults = DefaultConfiguration()
+    local cfg = profile.settings
+    if type(cfg.modules) ~= 'table' then cfg.modules = {} end
+    for id, value in pairs(defaults.modules) do cfg.modules[id] = value end
+    if type(cfg.scales) ~= 'table' then cfg.scales = {} end
+    cfg.scales.global = defaults.scales.global
+    if type(cfg.scales.modules) ~= 'table' then cfg.scales.modules = {} end
+    for id, value in pairs(defaults.scales.modules) do cfg.scales.modules[id] = value end
+    cfg.layouts = {}
+    if type(cfg.layoutGrid) ~= 'table' then cfg.layoutGrid = {} end
+    for key, value in pairs(defaults.layoutGrid) do cfg.layoutGrid[key] = value end
+    if type(cfg.actionBars) ~= 'table' then cfg.actionBars = {} end
+    if type(defaults.actionBars.bars) == 'table' then
+        if type(cfg.actionBars.bars) ~= 'table' then cfg.actionBars.bars = {} end
+        for index, bar in pairs(defaults.actionBars.bars) do
+            if type(cfg.actionBars.bars[index]) ~= 'table' then cfg.actionBars.bars[index] = {} end
+            if index == 1 and cfg.actionBars.bars[index].enabled == nil
+                and type(cfg.actionBars.enabled) == 'boolean' then
+                cfg.actionBars.bars[index].enabled = cfg.actionBars.enabled
+            end
+            for key, value in pairs(bar) do cfg.actionBars.bars[index][key] = value end
+        end
+    end
+    if type(defaults.actionBars.stanceBar) == 'table' then
+        if type(cfg.actionBars.stanceBar) ~= 'table' then cfg.actionBars.stanceBar = {} end
+        for key, value in pairs(defaults.actionBars.stanceBar) do cfg.actionBars.stanceBar[key] = value end
+    end
+    if type(cfg.castBars) ~= 'table' then cfg.castBars = {} end
+    for unit, settings in pairs(defaults.castBars) do
+        if type(cfg.castBars[unit]) ~= 'table' then cfg.castBars[unit] = {} end
+        for key, value in pairs(settings) do cfg.castBars[unit][key] = value end
+        cfg.castBars[unit].customColor = nil
+    end
+    local inventory = ArmoryPrototypeDB and ArmoryPrototypeDB.inventoryUI
+    if type(inventory) == 'table' then
+        for _, field in ipairs({'profilePositions', 'profileLayouts', 'characterBankLayouts', 'warbandBankLayouts'}) do
+            if type(inventory[field]) == 'table' then inventory[field][name] = nil end
+        end
+    end
+    if self:GetActiveProfileName() == name then return self:ApplyProfile(name) end
     return true
 end
 
 -- Automatically applies the active specialization's assigned profile
 function manager:SyncSpecializationProfile(announce)
-    local character = self:GetCharacterData()
-    if not character.specProfilesEnabled then return false end
     if InCombat() then
         pendingSpecApply = true
         return false
@@ -614,24 +805,97 @@ function manager:SyncSpecializationProfile(announce)
     return ok
 end
 
+local function PreserveLegacyDefaultLayout(system)
+    local layouts = ArmoryPrototypeDB.layouts
+    if type(layouts) ~= 'table' or not next(layouts) then return true end
+    if system.legacyDefaultLayoutBackups == nil then
+        system.legacyDefaultLayoutBackups = {}
+    end
+    if type(system.legacyDefaultLayoutBackups) ~= 'table' then
+        print('Armory Profiles: Could not back up the legacy Default layout; the saved layout was retained.')
+        return false
+    end
+    local backups = system.legacyDefaultLayoutBackups
+    local index = 1
+    while backups[index] ~= nil do index = index + 1 end
+    backups[index] = DeepCopy(layouts)
+    ArmoryPrototypeDB.layouts = {}
+    return true
+end
+
 local specEvents = CreateFrame('Frame')
+specEvents:RegisterEvent('PLAYER_LOGIN')
 specEvents:RegisterEvent('PLAYER_ENTERING_WORLD')
 specEvents:RegisterEvent('PLAYER_SPECIALIZATION_CHANGED')
 specEvents:RegisterEvent('PLAYER_REGEN_ENABLED')
 specEvents:SetScript('OnEvent', function(_, event, unit)
-    if event == 'PLAYER_ENTERING_WORLD' then
-        manager:Initialize()
-        if manager:GetCharacterData().specProfilesEnabled then
+    if event == 'PLAYER_LOGIN' or event == 'PLAYER_ENTERING_WORLD' then
+        local system = manager:Initialize()
+        if not lastAppliedProfile and manager:GetActiveProfileName() == 'Default'
+            and not PreserveLegacyDefaultLayout(system) then
+            if ns.LayoutManager and ns.LayoutManager.ApplySavedPositions then
+                ns.LayoutManager:ApplySavedPositions({})
+            end
+            lastAppliedProfile = 'Default'
+            return
+        end
+        if not lastAppliedProfile then
+            local name = manager:GetActiveProfileName()
+            local profile = system.profiles[name]
+            local cfg = profile and profile.settings
+            if InCombat() then
+                pendingStartupApply = true
+                if name == 'Default' and ns.LayoutManager and ns.LayoutManager.ApplySavedPositions then
+                    ns.LayoutManager:ApplySavedPositions({})
+                elseif type(cfg) == 'table' and type(cfg.layouts) == 'table' then
+                    ArmoryPrototypeDB.layouts = DeepCopy(cfg.layouts)
+                    ApplySavedLayouts()
+                end
+            else
+                local ok, message = manager:ApplyProfile(name)
+                if not ok then
+                    print(('Armory Profiles: Could not apply "%s": %s'):format(name, message or 'Unknown error.'))
+                end
+            end
+        elseif event == 'PLAYER_ENTERING_WORLD' and manager:GetCharacterData().specProfilesEnabled then
             manager:SyncSpecializationProfile(false)
-        else
-            lastAppliedProfile = manager:GetActiveProfileName()
         end
     elseif event == 'PLAYER_SPECIALIZATION_CHANGED' then
         if unit == nil or unit == 'player' then
             manager:SyncSpecializationProfile(true)
         end
-    elseif event == 'PLAYER_REGEN_ENABLED' and pendingSpecApply then
-        pendingSpecApply = false
-        manager:SyncSpecializationProfile(true)
+    elseif event == 'PLAYER_REGEN_ENABLED' then
+        if pendingStartupApply then
+            pendingStartupApply = false
+            local name = manager:GetActiveProfileName()
+            local ok, message = manager:ApplyProfile(name)
+            if not ok then
+                print(('Armory Profiles: Could not apply "%s": %s'):format(name, message or 'Unknown error.'))
+            end
+        end
+        if pendingCharacterProfile then
+            local name = pendingCharacterProfile
+            pendingCharacterProfile = nil
+            local ok, message = manager:SelectAndApplyCharacterProfile(name)
+            if not ok then
+                print(('Armory Profiles: Could not apply "%s": %s'):format(name, message or 'Unknown error.'))
+            end
+        end
+        if pendingSpecApply then
+            pendingSpecApply = false
+            manager:SyncSpecializationProfile(true)
+        end
+        if pendingProfileDelete then
+            local name = pendingProfileDelete
+            pendingProfileDelete = nil
+            local ok, message = manager:DeleteProfile(name)
+            if not ok then print(('Armory Profiles: Could not delete "%s": %s'):format(name, message or 'Unknown error.')) end
+        end
+        if pendingProfileReset then
+            local name = pendingProfileReset
+            pendingProfileReset = nil
+            local ok, message = manager:ResetProfile(name, true)
+            if not ok then print(('Armory Profiles: Could not reset "%s": %s'):format(name, message or 'Unknown error.')) end
+        end
     end
 end)

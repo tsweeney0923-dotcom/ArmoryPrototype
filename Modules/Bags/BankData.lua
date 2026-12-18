@@ -7,6 +7,7 @@ local captureQueued = false
 local captureAllQueued = false
 local queuedBankTypes = {}
 local lastReportedFailures = {}
+local hookedBankFrame
 local MAX_CONTAINER_SLOTS = 1000
 
 local function isSecret(value)
@@ -451,13 +452,29 @@ local function buildSnapshot(bankType, bankTypeName)
         return nil, 'timestamp-unavailable'
     end
 
-    return {
+    local snapshot = {
         bankType = bankTypeName,
         capturedAt = capturedAt,
         purchasedTabCount = tabCount,
         tabIDs = tabIDs,
         tabs = tabs
     }
+    if bankTypeName == 'Account' and BankFrame and type(BankFrame.GetActiveBankType) == 'function'
+        and type(C_Bank) == 'table' and type(C_Bank.DoesBankTypeSupportMoneyTransfer) == 'function'
+        and type(C_Bank.FetchDepositedMoney) == 'function' then
+        local activeOK, activeType = pcall(BankFrame.GetActiveBankType, BankFrame)
+        if activeOK and not isSecret(activeType) and activeType == bankType then
+            local supportedOK, supported = pcall(C_Bank.DoesBankTypeSupportMoneyTransfer, bankType)
+            if supportedOK and not isSecret(supported) and supported == true then
+                local moneyOK, money = pcall(C_Bank.FetchDepositedMoney, bankType)
+                if moneyOK and not isSecret(money) and isInteger(money) and money >= 0 then
+                    snapshot.money = money
+                    snapshot.moneyCapturedAt = capturedAt
+                end
+            end
+        end
+    end
+    return snapshot
 end
 
 function BankData:IsAccessible(bankType)
@@ -574,6 +591,18 @@ function BankData:Capture(bankType)
         previousSnapshot = cache.warbandBank
     end
 
+    if bankTypeName == 'Account' and snapshot.money == nil
+        and not isSecret(previousSnapshot) and type(previousSnapshot) == 'table' then
+        local money = previousSnapshot.money
+        local capturedAt = previousSnapshot.moneyCapturedAt
+        if not isSecret(money) and isInteger(money) and money >= 0 then
+            snapshot.money = money
+            if not isSecret(capturedAt) and isInteger(capturedAt) then
+                snapshot.moneyCapturedAt = capturedAt
+            end
+        end
+    end
+
     if snapshot.purchasedTabCount == 0
         and hasPopulatedBankSnapshot(previousSnapshot) then
         return false, 'zero-tab-result-preserves-existing-snapshot'
@@ -680,8 +709,14 @@ function BankData:GetTriageCandidates()
     return candidates
 end
 
-function BankData:SearchAll(term)
+function BankData:SearchAll(term, checkpoint)
     term = string.lower(term or '')
+    local categories = ns.InventoryCategories
+    local matches = categories and categories.CompileSearch and categories:CompileSearch(term)
+        or function(item)
+            local name = type(item.name) == 'string' and item.name or ''
+            return term == '' or string.find(string.lower(name), term, 1, true) ~= nil
+        end
     local results = {}
     local cache = getCache()
     local characters = cache.characters
@@ -691,8 +726,7 @@ function BankData:SearchAll(term)
             if type(snapshot) == 'table' then
                 for containerID, tab in pairs(snapshot.tabs or {}) do
                     for slot, item in pairs(tab.slots or {}) do
-                        local name = type(item.name) == 'string' and item.name or ''
-                        if term == '' or string.find(string.lower(name), term, 1, true) then
+                        if matches(item) then
                             results[#results + 1] = {
                                 character = characterKey,
                                 bankType = 'Character',
@@ -702,6 +736,7 @@ function BankData:SearchAll(term)
                                 item = item
                             }
                         end
+                        if checkpoint then checkpoint() end
                     end
                 end
             end
@@ -711,8 +746,7 @@ function BankData:SearchAll(term)
     if type(warband) == 'table' then
         for containerID, tab in pairs(warband.tabs or {}) do
             for slot, item in pairs(tab.slots or {}) do
-                local name = type(item.name) == 'string' and item.name or ''
-                if term == '' or string.find(string.lower(name), term, 1, true) then
+                if matches(item) then
                     results[#results + 1] = {
                         character = 'Warband',
                         bankType = 'Account',
@@ -722,6 +756,7 @@ function BankData:SearchAll(term)
                         item = item
                     }
                 end
+                if checkpoint then checkpoint() end
             end
         end
     end
@@ -976,6 +1011,7 @@ for _, eventName in ipairs({
     'BANK_TABS_CHANGED',
     'PLAYERBANKSLOTS_CHANGED',
     'PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED',
+    'ACCOUNT_MONEY',
     'BAG_UPDATE',
     'BAG_UPDATE_DELAYED',
     'GET_ITEM_INFO_RECEIVED',
@@ -987,6 +1023,11 @@ end
 eventFrame:SetScript('OnEvent', function(_, eventName, eventBankType)
     if eventName == 'BANKFRAME_OPENED' then
         bankFrameOpen = true
+        if BankFrame and hookedBankFrame ~= BankFrame and type(BankFrame.SetTab) == 'function'
+            and type(hooksecurefunc) == 'function' then
+            hooksecurefunc(BankFrame, 'SetTab', function() queueCapture() end)
+            hookedBankFrame = BankFrame
+        end
         queueCapture()
     elseif eventName == 'BANKFRAME_CLOSED' then
         bankFrameOpen = false
@@ -996,6 +1037,9 @@ eventFrame:SetScript('OnEvent', function(_, eventName, eventBankType)
         local bankTypes = Enum and Enum.BankType
         queueCapture(bankTypes and bankTypes.Character)
     elseif eventName == 'PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED' then
+        local bankTypes = Enum and Enum.BankType
+        queueCapture(bankTypes and bankTypes.Account)
+    elseif eventName == 'ACCOUNT_MONEY' then
         local bankTypes = Enum and Enum.BankType
         queueCapture(bankTypes and bankTypes.Account)
     elseif bankFrameOpen then

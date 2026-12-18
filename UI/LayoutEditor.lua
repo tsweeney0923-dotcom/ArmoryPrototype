@@ -274,13 +274,17 @@ function E:Close(save,confirmedShared)
       return
     end
     if activeName and pm.IsSharedProfile and pm:IsSharedProfile(activeName) and not confirmedShared then
-      if ns.panel and ns.panel.ShowSharedProfilePrompt then
-        ns.panel:Show()
-        ns.panel:ShowSharedProfilePrompt(activeName,function()
-          E:Close(true,true)
+      if ns.OpenSettingsPage then ns.OpenSettingsPage('General','Profiles') end
+      if ns.settingsWindow and ns.settingsWindow.ShowSharedProfilePrompt then
+        ns.settingsWindow:ShowSharedProfilePrompt(activeName,function()
+          if pm:GetActiveProfileName()==activeName then
+            E:Close(true,true)
+          else
+            print('Armory Layout: Active profile changed; layout changes were not applied.')
+          end
         end)
       else
-        print('Armory Layout: Confirm shared-profile edits in Settings > Profiles before saving.')
+        print('Armory Layout: Open Settings > Profiles to confirm shared-profile edits.')
       end
       return
     end

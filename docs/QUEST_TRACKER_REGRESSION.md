@@ -24,7 +24,7 @@ All items are **UNVERIFIED** until exercised in a Retail 12.0.1 client. Static L
 - [ ] Blizzard Edit Mode positions the native tracker; opening/closing it does not cause anchor drift.
 - [ ] Armory Layout Editor does not move the Blizzard-owned tracker and reports its unavailable status.
 - [ ] MicroMenu and XP/reputation bar positions remain independent.
-- [ ] Custom profile save/switch preserves the preferred engine; Default stays protected and restores Blizzard Native.
+- [ ] Custom profile save/switch and selecting protected Default leave the current preferred engine unchanged; explicit Restore Blizzard Defaults restores Blizzard Native.
 - [ ] A mode request during combat leaves the functioning tracker unchanged and resolves after combat ends.
 - [ ] Reload after a combat-deferred request applies the requested safe state without suppressing the native tracker.
 

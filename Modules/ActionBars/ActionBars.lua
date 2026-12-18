@@ -13,12 +13,39 @@ local BINDING_PREFIXES={'ACTIONBUTTON','MULTIACTIONBAR1BUTTON','MULTIACTIONBAR2B
  'MULTIACTIONBAR6BUTTON','MULTIACTIONBAR7BUTTON'}
 local BLIZZARD_BARS={'MainActionBar','MainMenuBar','MultiBarBottomLeft','MultiBarBottomRight',
  'MultiBarRight','MultiBarLeft','MultiBar5','MultiBar6','MultiBar7','StanceBar'}
+local BLIZZARD_BAR_POSITIONS={'MainActionBar','MultiBarBottomLeft','MultiBarBottomRight',
+ 'MultiBarRight','MultiBarLeft','MultiBar5','MultiBar6','MultiBar7'}
 local hiddenByUs={}
 local pendingBlizzUpdate=false
+local pendingBarRefresh=false
 local function combat() return InCombatLockdown and InCombatLockdown() end
 local function moduleEnabled() return not ns.ModuleManager or ns.ModuleManager:IsEnabled('ActionBars') end
 local function DefaultBarConfig() return {enabled=false,buttons=12,perRow=12,spacing=4,scale=1} end
 local function DefaultStanceConfig() return {enabled=false,perRow=10,spacing=4,scale=1} end
+function A:GetDefaultBarLayout(index)
+ local c=DefaultBarConfig()
+ c.enabled=index==1
+ return c
+end
+function A:GetDefaultStanceLayout()
+ local c=DefaultStanceConfig()
+ c.enabled=nil
+ return c
+end
+local function BlizzardBarCenter(index)
+ local frame=_G[BLIZZARD_BAR_POSITIONS[index]]
+ if not frame or type(frame.GetCenter)~='function' or type(frame.GetEffectiveScale)~='function' then return nil end
+ local x,y=frame:GetCenter()
+ local ux,uy=UIParent:GetCenter()
+ local scale=frame:GetEffectiveScale()
+ local parentScale=UIParent:GetEffectiveScale()
+ if type(issecretvalue)=='function' and
+  (issecretvalue(x) or issecretvalue(y) or issecretvalue(ux) or issecretvalue(uy)
+   or issecretvalue(scale) or issecretvalue(parentScale)) then return nil end
+ if type(x)~='number' or type(y)~='number' or type(ux)~='number' or type(uy)~='number'
+  or type(scale)~='number' or type(parentScale)~='number' or scale<=0 or parentScale<=0 then return nil end
+ return (x*scale-ux*parentScale)/parentScale,(y*scale-uy*parentScale)/parentScale
+end
 function A:GetRootConfig()
  ArmoryPrototypeDB=ArmoryPrototypeDB or {}
  ArmoryPrototypeDB.actionBars=ArmoryPrototypeDB.actionBars or {}
@@ -134,6 +161,72 @@ end
 local function ActiveSlot(b)
  local attr=b and b.GetAttribute and b:GetAttribute('action')
  return tonumber(attr) or (b and b.slotID) or 1
+end
+local function DragActionSlot(button)
+ local slot=button:GetAttribute('action')
+ if (type(issecretvalue)=='function' and issecretvalue(slot))
+  or type(slot)~='number' or slot<=0 or slot%1~=0 then
+  print('Armory Action Bars: Cannot determine the active action slot.')
+  return nil
+ end
+ return slot
+end
+local function StartActionDrag(button)
+ if combat() then return end
+ if not Settings or type(Settings.GetValue)~='function' then
+  print('Armory Action Bars: Action bar lock setting is unavailable.')
+  return
+ end
+ local locked=Settings.GetValue('lockActionBars')
+ if (type(issecretvalue)=='function' and issecretvalue(locked)) or type(locked)~='boolean' then
+  print('Armory Action Bars: Cannot determine whether action bars are locked.')
+  return
+ end
+ if locked then
+  if type(IsModifiedClick)~='function' then
+   print('Armory Action Bars: Action pickup modifier is unavailable.')
+   return
+  end
+  if not IsModifiedClick('PICKUPACTION') then return end
+ end
+ local slot=DragActionSlot(button)
+ if not slot then return end
+ if type(PickupAction)~='function' then
+  print('Armory Action Bars: Action pickup is unavailable.')
+  return
+ end
+ local copy=type(IsAnyIconSelectorPopupFrameShown)=='function' and IsAnyIconSelectorPopupFrameShown() or false
+ PickupAction(slot,copy)
+end
+local function ReceiveActionDrag(button)
+ if combat() then return end
+ if type(GetCursorInfo)~='function' or type(PlaceAction)~='function' then
+  print('Armory Action Bars: Action placement is unavailable.')
+  return
+ end
+ local kind,_,_,spellID=GetCursorInfo()
+ if type(issecretvalue)=='function' and issecretvalue(kind) then
+  print('Armory Action Bars: Cannot identify the cursor action.')
+  return
+ end
+ if not kind then return end
+ local slot=DragActionSlot(button)
+ if not slot then return end
+ if kind=='spell' then
+  if (type(issecretvalue)=='function' and issecretvalue(spellID)) or type(spellID)~='number'
+   or spellID<=0 or spellID%1~=0
+   or not C_ActionBar or type(C_ActionBar.SpellMatchesActionSpellTypeRestriction)~='function' then
+   print('Armory Action Bars: Cannot verify the spell for this action slot.')
+   return
+  end
+  local allowed=C_ActionBar.SpellMatchesActionSpellTypeRestriction(spellID,slot)
+  if type(issecretvalue)=='function' and issecretvalue(allowed) then
+   print('Armory Action Bars: Cannot verify the spell for this action slot.')
+   return
+  end
+  if not allowed then return end
+ end
+ PlaceAction(slot)
 end
 local function UpdateButtonVisual(b)
  if not b then return end
@@ -374,7 +467,8 @@ end
 function A:RefreshStanceBar()
  local f=self.stanceFrame
  if not moduleEnabled() then if f and not combat() then f:Hide() end;return false end
- if not f or combat() then return false end
+ if combat() then pendingBarRefresh=true;return false end
+ if not f then return false end
  local s=self:GetStanceConfig()
  local num=type(GetNumShapeshiftForms)=='function' and GetNumShapeshiftForms() or 0
  local count=math.max(1,num)
@@ -424,6 +518,7 @@ function A:BuildBar(index)
  local s=self:GetBarConfig(index)
  if not moduleEnabled() or not s.enabled or combat() then return false end
  if self.frames[index] then return true end
+ local defaultX,defaultY=BlizzardBarCenter(index)
  local template=index==1 and 'SecureHandlerStateTemplate' or nil
  local f=CreateFrame('Frame','ArmoryPrototypeActionBar'..index,UIParent,template)
  f:SetPoint('BOTTOM',UIParent,'BOTTOM',0,140+(index-1)*46)
@@ -436,6 +531,9 @@ function A:BuildBar(index)
   b.barIndex=index;b.buttonIndex=i;b.slotID=slot
   b:SetAttribute('type','action');b:SetAttribute('action',slot)
   b:RegisterForClicks('AnyUp','AnyDown')
+  b:RegisterForDrag('LeftButton','RightButton')
+  b:SetScript('OnDragStart',StartActionDrag)
+  b:SetScript('OnReceiveDrag',ReceiveActionDrag)
   MakeButtonVisuals(b,36,false)
   InstallPressFeedback(b)
   if index==1 then f:SetFrameRef('button'..i,b) end
@@ -464,6 +562,13 @@ function A:BuildBar(index)
  self.frames[index]=f
  if index==1 then self.frame=f end
  self:RefreshBar(index)
+ if defaultX then
+  local scale=f:GetEffectiveScale()/UIParent:GetEffectiveScale()
+  f:ClearAllPoints()
+  f:SetPoint('CENTER',UIParent,'CENTER',defaultX/scale,defaultY/scale)
+ else
+  print(('Armory Action Bars: Blizzard position for Bar %d is unavailable; using the existing Armory default.'):format(index))
+ end
  if ns.LayoutManager then ns.LayoutManager:Register('ActionBar'..index,f) end
  return true
 end
@@ -475,7 +580,8 @@ function A:RefreshBar(index)
   self:ApplyBlizzardBarVisibility()
   return false
  end
- if not f or combat() then return false end
+ if combat() then pendingBarRefresh=true;return false end
+ if not f then return false end
  local s=self:GetBarConfig(index)
  local count=math.max(1,math.min(12,tonumber(s.buttons) or 12))
  local per=math.max(1,math.min(count,tonumber(s.perRow) or 12))
@@ -499,6 +605,7 @@ function A:RefreshBar(index)
  return true
 end
 function A:Initialize()
+ if combat() then pendingBarRefresh=true;return false end
  if not moduleEnabled() then self:ApplyBlizzardBarVisibility();return false end
  for i=1,self.BAR_COUNT do if self:GetBarConfig(i).enabled then self:BuildBar(i) end end
  if self:GetStanceConfig().enabled then self:BuildStanceBar() end
@@ -507,6 +614,7 @@ function A:Initialize()
  return true
 end
 function A:Refresh()
+ if combat() then pendingBarRefresh=true;return false end
  for i=1,self.BAR_COUNT do
   if self:GetBarConfig(i).enabled and not self.frames[i] then self:BuildBar(i)
   else self:RefreshBar(i) end
@@ -554,6 +662,9 @@ events:SetScript('OnEvent',function(_,event)
  if event=='PLAYER_LOGIN' or event=='PLAYER_ENTERING_WORLD' then
   A:Initialize();A:UpdateAllButtons()
  elseif event=='PLAYER_REGEN_ENABLED' then
+  if pendingBarRefresh then
+   pendingBarRefresh=false;A:Refresh()
+  end
   if pendingBlizzUpdate then
    pendingBlizzUpdate=false;A:ApplyBlizzardBarVisibility()
   end

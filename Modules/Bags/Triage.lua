@@ -6,6 +6,7 @@ local CATEGORIES = {'KEEP', 'AUCTION CANDIDATES', 'VENDOR CANDIDATES', 'POSSIBLE
 T.categories = CATEGORIES
 
 local MAX_HISTORY = 100
+local vendorInfoRequested = {}
 
 local function secret(value)
     return type(issecretvalue) == 'function' and issecretvalue(value)
@@ -119,6 +120,7 @@ function T:RecordDecision(item, before, after, trigger)
     while #cfg.decisions > MAX_HISTORY do
         table.remove(cfg.decisions, 1)
     end
+    if ns.EnhancedQoL and ns.EnhancedQoL.Refresh then ns.EnhancedQoL:Refresh() end
     return true
 end
 
@@ -700,10 +702,19 @@ function T:GetVendorPrice(item)
     if itemInfo == nil or secret(itemInfo) then return nil end
     local getItemInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
     if type(getItemInfo) ~= 'function' then return nil end
-    local ok, _, _, _, _, _, _, _, _, _, price = pcall(getItemInfo, itemInfo)
-    if ok and type(price) == 'number' and not secret(price) and price >= 0 then return price end
-    if type(item.id) == 'number' and C_Item and type(C_Item.RequestLoadItemDataByID) == 'function' then
-        pcall(C_Item.RequestLoadItemDataByID, item.id)
+    local ok, _, _, _, _, _, _, _, _, _, _, price = pcall(getItemInfo, itemInfo)
+    if ok and type(price) == 'number' and not secret(price) and price >= 0 then
+        if type(item.id) == 'number' and not secret(item.id) then vendorInfoRequested[item.id] = nil end
+        return price
+    end
+    if type(item.id) == 'number' and not secret(item.id) and item.id > 0
+        and not vendorInfoRequested[item.id]
+        and C_Item and type(C_Item.RequestLoadItemDataByID) == 'function' then
+        vendorInfoRequested[item.id] = true
+        local requested, err = pcall(C_Item.RequestLoadItemDataByID, item.id)
+        if not requested then
+            print('Armory: Could not request vendor information for item ' .. item.id .. ': ' .. tostring(err))
+        end
     end
     return nil
 end
@@ -1006,6 +1017,48 @@ function T:CanAutoVendor(item)
     end
     if evaluation.state ~= 'VENDOR' then return false, 'triage-state-not-vendor' end
     return true, 'poor-quality-vendor-candidate'
+end
+
+function T:GetSellableJunkValue(items, getPrice)
+    local total, incomplete = 0, false
+    for _, item in ipairs(items or {}) do
+        if secret(item.offline) or item.offline == true then
+            incomplete = true
+        elseif secret(item.quality) or type(item.quality) ~= 'number' then
+            if getPrice then getPrice(item) end
+            incomplete = true
+        elseif item.quality == 0 then
+            local ok, live = false, nil
+            if C_Container and type(C_Container.GetContainerItemInfo) == 'function' then
+                ok, live = pcall(C_Container.GetContainerItemInfo, item.bag, item.slot)
+            end
+            if not ok or secret(live) or type(live) ~= 'table'
+                or secret(live.itemID) or secret(live.stackCount)
+                or secret(live.isLocked) or secret(live.hasNoValue) or secret(live.quality)
+                or type(live.isLocked) ~= 'boolean' or type(live.hasNoValue) ~= 'boolean'
+                or secret(item.id) or secret(item.count)
+                or type(item.count) ~= 'number' or item.count < 1
+                or live.itemID ~= item.id or live.stackCount ~= item.count
+                or live.quality ~= item.quality then
+                incomplete = true
+            else
+                local candidate = {}
+                for key, value in pairs(item) do candidate[key] = value end
+                candidate.isLocked, candidate.hasNoValue = live.isLocked, live.hasNoValue
+                local price
+                if getPrice then price = getPrice(candidate)
+                else price = self:GetVendorPrice(candidate) end
+                if self:CanAutoVendor(candidate) then
+                    if type(price) == 'number' and not secret(price) and price >= 0 then
+                        total = total + price * item.count
+                    else
+                        incomplete = true
+                    end
+                end
+            end
+        end
+    end
+    return total, incomplete
 end
 
 function T:Classify(item)

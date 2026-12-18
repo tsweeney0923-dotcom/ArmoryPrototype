@@ -119,4 +119,32 @@ assert(ns.ThemeManager:SetTheme('test.palette'))
 ns.ThemeManager:Refresh()
 assert(card.color[1] == 0.2 and card.color[2] == 0.3)
 assert(window.themeBackground.texture == 'Interface\\AddOns\\TestTheme\\background.png')
+
+ArmoryPrototypeDB = {
+    settings = saved,
+    questTracker = {preferredEngine = 'armory', failedEngine = 'armory', retained = true},
+    minimapModule = {shape = 'Square'},
+    statBars = {health = {enabled = false}},
+    priorityMode = 'custom',
+    showTrueStats = true,
+}
+local modulesReset, profileReset, minimapReset, trackerReset
+ns.ModuleManager = {ResetDefaults = function() modulesReset = true end}
+ns.ProfileManager = {ApplyProfile = function(_, name) profileReset = name return true end}
+ns.MinimapModule = {
+    ResetPosition = function() minimapReset = true end,
+    RefreshAppearance = function() end,
+}
+ns.QuestTrackerController = {Initialize = function() trackerReset = true end}
+ns.ApplySettingsSnapshot = function(snapshot)
+    for key, value in pairs(snapshot) do saved[key] = value end
+end
+StaticPopupDialogs.ARMORY_RESET_ALL_CONFIRM.OnAccept()
+assert(modulesReset and profileReset == 'Default' and minimapReset and trackerReset)
+assert(ArmoryPrototypeDB.questTracker.preferredEngine == 'blizzard')
+assert(ArmoryPrototypeDB.questTracker.failedEngine == nil and ArmoryPrototypeDB.questTracker.retained)
+assert(ArmoryPrototypeDB.minimapModule.shape == 'Circle')
+assert(next(ArmoryPrototypeDB.statBars) == nil)
+assert(ArmoryPrototypeDB.priorityMode == 'recommended' and not ArmoryPrototypeDB.showTrueStats)
+assert(saved.factionEmblem and saved.showMinimap and saved.showGameMenu)
 print('Settings theme tests passed.')

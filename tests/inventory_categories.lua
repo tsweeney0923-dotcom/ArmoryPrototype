@@ -96,6 +96,46 @@ loadAddonFile('Modules/Bags/InventoryCategories.lua')
 loadAddonFile('Modules/Bags/CategoryEngine.lua')
 
 local categories=namespace.InventoryCategories
+assert(categories:GetLayoutSettings().recentCategory == true)
+assert(categories:GetLayoutSettings().recentDuration == 600)
+assert(categories:SetLayoutOption('recentLabels', true))
+assert(categories:SetLayoutOption('recentDuration', 1800))
+assert(categories:SetLayoutOption('density', 'compact'))
+assert(categories:SetLayoutOption('showCategoryCounts', false))
+assert(categories:SetLayoutOption('showFreeSpace', false))
+assert(categories:SetLayoutOption('windowWidth', 1800))
+assert(categories:SetBankLayoutOption('Warband','windowHeight', 1100))
+local layout = categories:GetLayoutSettings()
+assert(layout.recentLabels and layout.recentDuration == 1800 and layout.density == 'compact')
+assert(not layout.showCategoryCounts and not layout.showFreeSpace)
+assert(layout.windowWidth==1800 and categories:GetBankLayoutSettings('Warband').windowHeight==1100)
+assert(not categories:SetLayoutOption('density', 'invalid'))
+assert(not categories:IsSubgroupCollapsed('Equipment','Dragonflight'))
+assert(categories:SetSubgroupCollapsed('Equipment','Dragonflight',true))
+assert(categories:IsSubgroupCollapsed('Equipment','Dragonflight'))
+assert(not categories:IsSubgroupCollapsed('Equipment','Shadowlands'))
+assert(categories:SetSubgroupCollapsed('Equipment','Dragonflight',false))
+assert(categories:SetLayoutOption('layoutMode','compact'))
+local placements,height=categories:PackCategoryBlocks({
+ {width=100,height=300},{width=100,height=50},{width=100,height=50},
+ {width=100,height=50}
+},320,10,10)
+assert(placements[1].x==0 and placements[2].x==110 and placements[3].x==220)
+assert(placements[4].x==110 and placements[4].y==60 and height==300,
+ 'compact packing should fill space beneath a short category')
+for i,a in ipairs(placements) do
+ for j,b in ipairs(placements) do
+  if i~=j then
+   assert(a.x+a.width<=b.x or b.x+b.width<=a.x
+    or a.y+a.height<=b.y or b.y+b.height<=a.y, 'category blocks must not overlap')
+  end
+ end
+end
+namespace.ProfileManager.GetActiveProfileName=function() return 'Default' end
+assert(not categories:SetLayoutOption('recentLabels', true), 'Default layout must remain protected')
+assert(categories:GetLayoutSettings().recentLabels == false)
+namespace.ProfileManager.GetActiveProfileName=function() return 'Tester' end
+assert(categories:GetLayoutSettings().recentLabels, 'layout options must remain profile-specific')
 local function expect(actual,wanted,label)
  assert(actual==wanted,('%s: expected %s, got %s'):format(label,tostring(wanted),tostring(actual)))
 end
@@ -173,6 +213,111 @@ expect(categories:Group({live})['Crafting / Ore and Stone'][1],live,'live classi
 expect(categories:Group({cached})['Crafting / Ore and Stone'][1],cached,'cached classification')
 expect(categories:Group({{id=31}}).Miscellaneous[1].id,31,'hidden legacy category fallback')
 
+do
+ local oldInfo=C_Item.GetItemInfo
+ local calls,loaded=0,false
+ Enum.ItemBind={OnEquip=2,ToWoWAccount=7,ToBnetAccount=8,ToBnetAccountUntilEquipped=9}
+ EXPANSION_NAME9='Dragonflight'
+ C_Item.GetItemInfo=function(id)
+  if id==9000 or id=='item:9000' then
+   calls=calls+1
+   return 'Dragon Armor','item:9000',4,180,1,'Armor','Plate',1,'INVTYPE_CHEST',1,0,4,4,2,9,nil,true
+  end
+  if id==9001 and loaded then
+   return 'Delayed Potion','item:9001',2,1,1,'Consumable','Potion',1,'',1,0,0,1,0,9,nil,false
+  end
+  return oldInfo(id)
+ end
+ C_Item.GetDetailedItemLevelInfo=function(id) if id=='item:9000' then return 225 end end
+ local armor={id=9000,link='item:9000',name='Dragon Armor',quality=4}
+ local cached={id=9000,link='item:9000',name='Dragon Armor',quality=4,offline=true}
+ local indicators=categories:CompileIndicators({
+  indicatorItemLevel=true,indicatorBoe=true,indicatorBoa=true,
+  indicatorWarbound=true,indicatorQuest=true,indicatorJunk=true
+ })
+ local level,flags=indicators(armor)
+ assert(level==225 and table.concat(flags)=='E', 'item level and binding must use item metadata')
+ local _,otherFlags=indicators({id=9000,link='item:9000',quality=0,warbound=true,questItem=true})
+ assert(table.concat(otherFlags)=='EWQJ', 'indicators must use per-item state despite shared metadata')
+ local _,disabledFlags=categories:CompileIndicators({indicatorJunk=true})(armor)
+ assert(#disabledFlags==0, 'disabled indicators must not be shown')
+ local unknownLevel,unknownFlags=indicators({id=999,name='Unknown'})
+ assert(not unknownLevel and #unknownFlags==0, 'missing metadata must not invent indicators')
+ assert(categories:CompileSearch('armor AND boe')(armor))
+ assert(categories:CompileSearch('type:armor AND binding:boe')(armor))
+ assert(categories:CompileSearch('quality = epic AND itemlevel > 200')(armor))
+ assert(categories:CompileSearch('expansion = dragonflight AND reagent')(cached))
+ assert(categories:CompileSearch('id:9000')(cached))
+ assert(categories:CompileSearch('NOT junk')(armor))
+ assert(categories:CompileSearch('junk OR armor')(armor))
+ assert(categories:CompileSearch('quest')({id=9000,link='item:9000',name='Quest armor',questItem=true}))
+ assert(not categories:CompileSearch('NOT quest')(armor))
+ assert(not categories:CompileSearch('junk')(armor))
+ assert(not categories:CompileSearch('NOT junk')({id=999,name='Unknown'}))
+ assert(not categories:CompileSearch('NOT type:armor')({id=999,name='Unknown'}))
+ assert(not categories:CompileSearch('itemlevel > 200')({id=9000,name='Dragon Armor',quality=4}))
+ local qualityMatch=categories:CompileSearch('quality = epic')
+ assert(qualityMatch({id=9000,link='',name='Dragon Armor',quality=4}))
+ assert(not qualityMatch({id=9000,link='',name='Dragon Armor',quality=2}))
+ local pending={id=9001}
+ assert(not categories:CompileSearch('potion')(pending))
+ loaded=true
+ assert(categories:CompileSearch('potion')(pending), 'loaded metadata must match on refresh')
+ local match=categories:CompileSearch('type:armor')
+ calls=0
+ assert(match(armor) and match(cached) and calls==0, 'metadata should be reused across searches')
+ categories:InvalidateSearchMetadata()
+ match=categories:CompileSearch('type:armor')
+ assert(match(armor) and match(cached) and calls==1, 'metadata invalidation must refresh cached values')
+ UnitFullName=function() return 'Tester','Realm' end
+ GetRealmName=function() return 'Realm' end
+ SlashCmdList={}
+ ArmoryPrototypeDB.inventoryCache={characters={
+  ['Tester-Realm']={bags={[0]={slots={[1]={id=9000,name='Dragon Armor',count=1,quality=4}}}},
+   bank={tabs={[1]={name='Tab',slots={[1]={id=9000,name='Dragon Armor',count=2,quality=4}}}}}},
+  ['Other-Realm']={bags={[0]={slots={[1]={id=9000,name='Dragon Armor',count=3,quality=4}}}}}
+ },warbandBank={tabs={[2]={name='Warband',slots={[1]={id=9000,name='Dragon Armor',count=4,quality=4}}}}}}
+ loadAddonFile('Modules/Bags/InventoryData.lua')
+ loadAddonFile('Modules/Bags/BankData.lua')
+ loadAddonFile('Modules/Bags/CrossStorageSearch.lua')
+ assert(#namespace.InventoryData:SearchAll('armor AND boe')==2)
+ assert(#namespace.BankData:SearchAll('quality = epic')==2)
+ local locations=namespace.CrossStorageSearch:Collect()
+ assert(#locations==4)
+ local editable,warband=0,0
+ for _,location in ipairs(locations) do
+  assert(location.cached, 'cross-storage results are snapshots')
+  if location.editable then editable=editable+1 end
+  if location.character=='Warband' then warband=warband+1 end
+ end
+ assert(editable==1 and warband==1)
+ local tab=ArmoryPrototypeDB.inventoryCache.characters['Tester-Realm'].bank.tabs[1]
+ for index=2,181 do
+  tab.slots[index]={id=9000,name='Dragon Armor',count=1,quality=4}
+ end
+ local queued,completed={},{}
+ local function schedule(callback) queued[#queued+1]=callback end
+ namespace.CrossStorageSearch:RunIncremental('armor',function(results)
+  completed[#completed+1]={'old',#results}
+ end,schedule)
+ assert(#queued>0 and #completed==0, 'large searches must yield')
+ namespace.CrossStorageSearch:RunIncremental('not-present',function(results)
+  completed[#completed+1]={'new',#results}
+ end,schedule)
+ while #queued>0 do table.remove(queued,1)() end
+ assert(#completed==1 and completed[1][1]=='new' and completed[1][2]==0,
+  'a newer query must cancel older results')
+ queued,completed={},{}
+ namespace.CrossStorageSearch:RunIncremental('armor',function(results)
+  completed[#completed+1]=#results
+ end,schedule)
+ ArmoryPrototypeDB.inventoryCache.revision=ArmoryPrototypeDB.inventoryCache.revision+1
+ tab.slots[182]={id=9000,name='Dragon Armor',count=1,quality=4}
+ while #queued>0 do table.remove(queued,1)() end
+ assert(#completed==1 and completed[1]==185, 'source changes must restart an in-progress search')
+ C_Item.GetItemInfo=oldInfo
+end
+
 assert(categories:SetHidden('Quest Items',false))
 assert(categories:SetPinned('Quest Items',false))
 assert(categories:SetCollapsed('Quest Items',false))
@@ -193,7 +338,7 @@ assert(ArmoryPrototypeDB.inventoryUI.profileCategories.Tester.collapsed.Quest==n
 assert(ArmoryPrototypeDB.inventoryUI.profileCategories.Tester.sort.Quest==nil)
 
 local exported=categories:ExportConfig()
-assert(categories:ImportConfig(exported),'round-trip config with built-in/custom name collision')
+assert(categories:ImportConfig(exported,'replace'),'round-trip config with built-in/custom name collision')
 expect(categories:Classify({id=33,name='Legacy collection'}),
  'Collections','preserved custom rule on built-in name collision')
 assert(categories:AssignItem(33,'Collections'))
@@ -209,7 +354,7 @@ expect(categories:GetGroupBy('Collections'),'Type','renamed collision keeps Grou
 expect(categoryFor(48,'Legacy collection'),'Legacy Collections','renamed custom collision rule')
 expect(categoryFor(33,'Legacy collection'),'Collections','manual built-in assignment after rename')
 
-assert(categories:ImportConfig(exported),'restore collision config before delete test')
+assert(categories:ImportConfig(exported,'replace'),'restore collision config before delete test')
 assert(categories:AssignItem(33,'Collections'))
 assert(categories:DeleteCategory('Collections'))
 assert(categories:IsBuiltin('Collections') and not categories:IsCustom('Collections'))
@@ -219,5 +364,32 @@ assert(ArmoryPrototypeDB.inventoryUI.profileCategories.Tester.hidden.Collections
 assert(ArmoryPrototypeDB.inventoryUI.profileCategories.Tester.collapsed.Collections)
 expect(categories:GetSortMode('Collections'),'quality','deleted collision keeps built-in sort setting')
 expect(categories:GetGroupBy('Collections'),'Type','deleted collision keeps Group By setting')
+
+local before=categories:ExportConfig()
+local imported='ARMORYCATEGORIES1\nC\tImported Herbs\tname:herb\t1\nA\t11\tImported Herbs\nA\t47\tImported Herbs\nO\tImported Herbs\nZ\tImported Herbs'
+local preview=assert(categories:PreviewImport(imported))
+assert(preview.categories==1 and preview.assignments==2 and preview.assignmentConflicts==1 and #preview.collisions==0)
+assert(categories:ExportConfig()==before, 'preview must not change the profile')
+assert(categories:ImportConfig(imported))
+assert(categories:IsCustom('Imported Herbs') and categories:IsCollapsed('Imported Herbs'))
+assert(categories:GetCategoryConfig().assignments[11]=='Manual', 'existing assignments must be preserved')
+assert(categories:GetCategoryConfig().assignments[47]=='Imported Herbs')
+local merged=categories:ExportConfig()
+preview=assert(categories:PreviewImport(imported))
+assert(#preview.collisions==1 and preview.collisions[1]=='Imported Herbs')
+assert(not categories:ImportConfig(imported), 'duplicate merge must fail')
+assert(categories:ExportConfig()==merged, 'failed merge must not change the profile')
+assert(not categories:ImportConfig('ARMORYCATEGORIES1\nC\tFoo\t\t0\nC\tfoo\t\t0','replace'))
+assert(not categories:ImportConfig('ARMORYCATEGORIES1\nreturn os.execute()','replace'))
+assert(not categories:ImportConfig('ARMORYCATEGORIES1\nC\tFoo\t\tnan','replace'))
+assert(not categories:ImportConfig('ARMORYCATEGORIES1\nO\tMissing','replace'))
+assert(not categories:ImportConfig('ARMORYCATEGORIES1\nH\tMiscellaneous','replace'))
+assert(not categories:ImportConfig(string.rep('x',60001),'replace'))
+assert(categories:ExportConfig()==merged, 'invalid imports must not change the profile')
+assert(categories:ImportConfig(imported,'replace'))
+assert(not categories:IsCustom('Manual') and categories:IsCustom('Imported Herbs'))
+namespace.ProfileManager.GetActiveProfileName=function() return 'Default' end
+assert(not categories:ImportConfig(imported,'replace'), 'Default must remain protected')
+namespace.ProfileManager.GetActiveProfileName=function() return 'Tester' end
 
 print('Inventory category classification tests passed.')

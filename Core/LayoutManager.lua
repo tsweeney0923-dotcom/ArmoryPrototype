@@ -7,6 +7,7 @@ M.defaultPositions=M.defaultPositions or {}
 M.displayNames=M.displayNames or {}
 M.alwaysShow=M.alwaysShow or {}
 M.unavailableTargets=M.unavailableTargets or {}
+M.followers=M.followers or {}
 local pendingDefaults={}
 local pendingPositions={}
 local captureWatcher
@@ -63,7 +64,11 @@ local function anchor(f)
  local cx,cy=f:GetCenter()
  local ux,uy=UIParent:GetCenter()
  if not cx or not cy or not ux or not uy then return nil end
- return {'CENTER','UIParent','CENTER',cx-ux,cy-uy}
+ local frameScale=f:GetEffectiveScale()
+ local parentScale=UIParent:GetEffectiveScale()
+ if not frameScale or not parentScale or frameScale<=0 or parentScale<=0 then return nil end
+ local scale=frameScale/parentScale
+ return {'CENTER','UIParent','CENTER',cx-ux/scale,cy-uy/scale}
 end
 local function setAnchors(frame,points)
  if not frame or type(points)~='table' then return false end
@@ -81,12 +86,46 @@ local function validSavedPosition(position)
  return type(position)=='table' and type(position[4])=='number'
   and type(position[5])=='number'
 end
+local function captureFollower(group)
+ local leader,follower=group.leader,group.frame
+ local x,y=leader:GetCenter()
+ local fx,fy=follower:GetCenter()
+ local scale,followScale=leader:GetEffectiveScale(),follower:GetEffectiveScale()
+ if type(issecretvalue)=='function' and
+  (issecretvalue(x) or issecretvalue(y) or issecretvalue(fx) or issecretvalue(fy)
+   or issecretvalue(scale) or issecretvalue(followScale)) then return false end
+ if type(x)~='number' or type(y)~='number' or type(fx)~='number' or type(fy)~='number'
+  or type(scale)~='number' or type(followScale)~='number' or scale<=0 or followScale<=0 then return false end
+ local points=capturePoints(follower)
+ if not points then return false end
+ group.x=(fx*followScale-x*scale)/followScale
+ group.y=(fy*followScale-y*scale)/followScale
+ group.defaultPositions=points
+ return true
+end
+local function followLeader(id)
+ local group=M.followers[id]
+ if not group then return end
+ group.frame:ClearAllPoints()
+ group.frame:SetPoint('CENTER',group.leader,'CENTER',group.x,group.y)
+end
+function M:RegisterFollower(id,leader,follower)
+ if type(id)~='string' or not leader or not follower or combat() or nativeEditModeActive() then return false end
+ local group={leader=leader,frame=follower}
+ if not captureFollower(group) then return false end
+ self.followers[id]=group
+ return true
+end
 local function applyPosition(id,frame,position)
  if position==false then
+  local group=M.followers[id]
+  if group then setAnchors(group.frame,group.defaultPositions) end
   return setAnchors(frame,M.defaultPositions[id])
  end
  if validSavedPosition(position) then
-  return setAnchors(frame,position)
+  local applied=setAnchors(frame,position)
+  if applied then followLeader(id) end
+  return applied
  end
  return false
 end
@@ -145,7 +184,7 @@ function M:Register(id,frame,defaultPosition)
   end
  elseif validSavedPosition(saved) then
   if self.defaultPositions[id] and not combat() and not nativeEditModeActive() then
-   setAnchors(frame,saved)
+   applyPosition(id,frame,saved)
   else
    pendingPositions[id]=copyPoint(saved)
   end
@@ -162,13 +201,13 @@ function M:Register(id,frame,defaultPosition)
  return true
 end
 function M:ApplySavedPositions(saved,onlyIDs)
- if combat() then return false end
  saved=type(saved)=='table' and saved or {}
  self.activeSavedPositions=copySavedPositions(saved)
  if nativeEditModeActive() then
   self.deferredProfileApply=true
   return false,'Blizzard Edit Mode is active; Armory positions will apply when it closes.'
  end
+ local locked=combat()
  for id,frame in pairs(self.frames) do
   if frame and (not onlyIDs or onlyIDs[id]) then
    local position=saved[id]
@@ -176,7 +215,13 @@ function M:ApplySavedPositions(saved,onlyIDs)
    if not self.defaultPositions[id] then
     self.defaultPositions[id]=capturePoints(frame)
    end
-   if self.defaultPositions[id] then
+   if locked then
+    pendingPositions[id]=requested
+    if not self.defaultPositions[id] then
+     pendingDefaults[id]=pendingDefaults[id] or {frame=frame}
+    end
+    ensureCaptureWatcher()
+   elseif self.defaultPositions[id] then
     pendingPositions[id]=requested
     self:ApplyPendingPositions()
    else
@@ -186,6 +231,7 @@ function M:ApplySavedPositions(saved,onlyIDs)
    end
   end
  end
+ if locked then return false,'Layout positions will apply when combat ends.' end
  return true
 end
 function M:CaptureDefaultPosition(id)
@@ -193,6 +239,8 @@ function M:CaptureDefaultPosition(id)
  if not frame or combat() or nativeEditModeActive() then return false end
  local points=capturePoints(frame)
  if not points then return false end
+ local group=self.followers[id]
+ if group and not captureFollower(group) then return false end
  self.defaultPositions[id]=copyDefaultPosition(points)
  return true
 end
@@ -202,15 +250,18 @@ function M:Begin()
   return false,'Close Blizzard Edit Mode before editing Armory layouts.'
  end
  self.original={}
+ self.originalFollowers={}
  self.pending={}
  for id,frame in pairs(self.frames) do
   self.original[id]=capturePoints(frame)
+  if self.followers[id] then self.originalFollowers[id]=capturePoints(self.followers[id].frame) end
   self.pending[id]=anchor(frame)
  end
  return true
 end
 function M:Preview(id)
  if not self.pending or not self.frames[id] or combat() or nativeEditModeActive() then return false end
+ followLeader(id)
  local p=anchor(self.frames[id]);if not p then return false end
  self.pending[id]=p
  return true
@@ -222,16 +273,20 @@ function M:Apply()
  end
  local store=db()
  for id,p in pairs(self.pending) do store[id]=copyPoint(p) end
- self.original=nil;self.pending=nil
+ self.activeSavedPositions=copySavedPositions(store)
+ self.original=nil;self.originalFollowers=nil;self.pending=nil
  return true
 end
 function M:Cancel()
  if not self.original or combat() then return false end
  for id,p in pairs(self.original) do
   local f=self.frames[id]
+  local group=self.followers[id]
+  local followerPoints=self.originalFollowers and self.originalFollowers[id]
+  if group and followerPoints then setAnchors(group.frame,followerPoints) end
   if f and p then setAnchors(f,p) end
  end
- self.original=nil;self.pending=nil
+ self.original=nil;self.originalFollowers=nil;self.pending=nil
  return true
 end
 function M:ResetSelected(id)

@@ -19,6 +19,7 @@ local headerMeasure
 local layoutApplyPending=false
 local lastCaptureError
 local lastCaptureSucceeded=false
+local recentTimerDue
 local function db()
  ArmoryPrototypeDB=ArmoryPrototypeDB or {}
  ArmoryPrototypeDB.inventoryUI=ArmoryPrototypeDB.inventoryUI or {mode='category',scale=1}
@@ -81,6 +82,10 @@ local function lowerItemName(item)
  if issecretvalue and issecretvalue(name) then return '' end
  return type(name)=='string' and string.lower(name) or ''
 end
+local function moneyText(value)
+ if type(GetMoneyString)=='function' then return GetMoneyString(value) end
+ return ('%dg %ds %dc'):format(math.floor(value/10000),math.floor((value%10000)/100),value%100)
+end
 local function getVendorPrice(item)
  if not item then return nil end
  local itemID=item.id
@@ -104,13 +109,26 @@ local function getVendorPrice(item)
   vendorInfoPending[itemID]=true
   if not pcall(itemAPI.RequestLoadItemDataByID,itemID) then
    vendorInfoPending[itemID]='failed'
+   print('Armory: Could not request vendor information for item '..itemID..'.')
   end
  end
  return nil
 end
+local function addVendorTooltipDetails(item,price)
+ if price==nil then
+  GameTooltip:AddLine('Vendor value: Unknown',.75,.75,.75)
+  return
+ end
+ GameTooltip:AddLine('Vendor value per item: '..moneyText(price),.75,.75,.75)
+ local count=item.count
+ if type(count)=='number' and not (issecretvalue and issecretvalue(count)) and count>1 then
+  GameTooltip:AddLine('Vendor value per stack: '..moneyText(price*count),.75,.75,.75)
+ end
+end
 local function addTriageTooltipDetails(button)
  local item=button.item
  if not item or not ns.Triage then return end
+ getVendorPrice(item)
  local evaluation=ns.Triage:Evaluate(item)
  local recommendation=evaluation.state
  local protected=ns.Triage:IsProtected(item)
@@ -118,14 +136,7 @@ local function addTriageTooltipDetails(button)
  GameTooltip:AddLine(' ')
  GameTooltip:AddLine('Armory Triage: '..recommendation,1,.67,.32)
  GameTooltip:AddLine('Binding: '..(item.bindStatus or 'Unknown'),.75,.75,.75)
- if evaluation.vendorPrice~=nil then
-  local count=type(item.count)=='number' and not (issecretvalue and issecretvalue(item.count)) and item.count or 1
-  local value=evaluation.vendorPrice*count
-  local valueText=type(GetMoneyString)=='function' and GetMoneyString(value) or tostring(value)
-  GameTooltip:AddLine('Vendor value: '..valueText,.75,.75,.75)
- else
-  GameTooltip:AddLine('Vendor value: Unknown',.75,.75,.75)
- end
+ addVendorTooltipDetails(item,evaluation.vendorPrice)
  if evaluation.auction then
   local valueText=type(GetMoneyString)=='function' and GetMoneyString(evaluation.auction.price) or tostring(evaluation.auction.price)
   GameTooltip:AddLine('Auction estimate: '..valueText..' ('..evaluation.auction.source..')',.75,.75,.75)
@@ -185,7 +196,11 @@ local function refreshTriageTooltip(itemID)
  else
   GameTooltip:SetText(button.item.name or 'Item')
  end
- addTriageTooltipDetails(button)
+ if mode=='triage' then
+  addTriageTooltipDetails(button)
+ elseif not (issecretvalue and issecretvalue(button.item.quality)) and button.item.quality==0 then
+  addVendorTooltipDetails(button.item,getVendorPrice(button.item))
+ end
  GameTooltip:Show()
 end
 local function resetNewItemVisuals(button)
@@ -227,15 +242,18 @@ local function makeSlot(live,item)
  local border=CreateFrame('Frame',nil,b,'BackdropTemplate');border:SetAllPoints()
  border:SetBackdrop({edgeFile='Interface\\Tooltips\\UI-Tooltip-Border',edgeSize=9})
  b.icon=icon;b.armoryCountText=armoryCountText;b.border=border
- if b.HookScript and not b._armoryTriageEnterHook then
-  b._armoryTriageEnterHook=true
-  b:HookScript('OnEnter',function(self)
-   if mode~='triage' or not self.item or not ns.Triage then return end
-   selectedTriageItem=self.item
-   selectedTriageButton=self
-   addTriageTooltipDetails(self)
-  end)
- end
+ local recentBorder=CreateFrame('Frame',nil,b,'BackdropTemplate')
+ recentBorder:SetPoint('TOPLEFT',b,'TOPLEFT',3,-3)
+ recentBorder:SetPoint('BOTTOMRIGHT',b,'BOTTOMRIGHT',-3,3)
+ recentBorder:SetBackdrop({edgeFile='Interface\\Tooltips\\UI-Tooltip-Border',edgeSize=5})
+ recentBorder:SetBackdropBorderColor(1,.8,.2,1);recentBorder:Hide()
+ local recentLabel=text(b,'NEW',9);recentLabel:SetPoint('TOPLEFT',4,-4)
+ recentLabel:SetJustifyH('LEFT');recentLabel:SetWordWrap(false)
+ recentLabel:SetTextColor(1,.85,.25);recentLabel:Hide()
+ b.armoryRecentBorder=recentBorder;b.armoryRecentLabel=recentLabel
+ local indicators=text(b,'',9);indicators:SetPoint('BOTTOMLEFT',3,3)
+ indicators:SetJustifyH('LEFT');indicators:SetWordWrap(false)
+ b.armoryIndicators=indicators
  if not live then
   b:SetScript('OnEnter',function(self)
    if not self.item then return end
@@ -246,6 +264,35 @@ local function makeSlot(live,item)
    GameTooltip:Show()
   end)
   b:SetScript('OnLeave',function()GameTooltip:Hide()end)
+ end
+ if b.HookScript and not b._armoryTriageEnterHook then
+  b._armoryTriageEnterHook=true
+  b:HookScript('OnEnter',function(self)
+   if not self.item then return end
+   selectedTriageButton=self
+   if mode=='triage' and ns.Triage then
+    selectedTriageItem=self.item
+    addTriageTooltipDetails(self)
+   elseif not (issecretvalue and issecretvalue(self.item.quality)) and self.item.quality==0 then
+    addVendorTooltipDetails(self.item,getVendorPrice(self.item))
+   end
+   if self.armoryIndicatorDetails and self.armoryIndicatorDetails~='' then
+    GameTooltip:AddLine('Indicators: '..self.armoryIndicatorDetails,.85,.85,.85)
+   end
+   if ns.ItemLocations then
+    local item=self.item
+    local function live()
+     return self.armoryLiveSnapshot and not (D.IsCapturePending and D:IsCapturePending())
+    end
+    ns.ItemLocations:Append(item,live(),function()
+     if self.item==item and self:IsShown() and self:IsMouseOver() and GameTooltip:IsShown() then
+      ns.ItemLocations:Append(item,live())
+      GameTooltip:Show()
+     end
+    end)
+   end
+   if GameTooltip and GameTooltip:IsShown() then GameTooltip:Show() end
+  end)
  end
  return b
 end
@@ -272,15 +319,28 @@ local function getHeader(i)
  local f=CreateFrame('Button',nil,content);f:SetSize(445,24)
  f:RegisterForClicks('LeftButtonUp')
  f:SetScript('OnClick',function(self)
+  if self.allItemsGroup then
+   local grouping=self.allItemsGrouping
+   C:SetAllItemsGroupCollapsed(grouping,self.allItemsGroup,
+    not C:IsAllItemsGroupCollapsed(grouping,self.allItemsGroup))
+   W:Refresh(true)
+   return
+  end
   local name=self.categoryName
   if not name or not C.SetCollapsed then return end
-  C:SetCollapsed(name,not C:IsCollapsed(name))
+  if self.subgroupName then
+   C:SetSubgroupCollapsed(name,self.subgroupName,not C:IsSubgroupCollapsed(name,self.subgroupName))
+  else
+   C:SetCollapsed(name,not C:IsCollapsed(name))
+  end
   W:Refresh(true)
  end)
  f:SetScript('OnEnter',function(self)
   if not self.categoryName then return end
   GameTooltip:SetOwner(self,'ANCHOR_RIGHT')
-  GameTooltip:AddLine(C:IsCollapsed(self.categoryName) and 'Click to expand' or 'Click to collapse')
+  local collapsed=self.subgroupName and C:IsSubgroupCollapsed(self.categoryName,self.subgroupName)
+   or not self.subgroupName and C:IsCollapsed(self.categoryName)
+  GameTooltip:AddLine(collapsed and 'Click to expand' or 'Click to collapse')
   GameTooltip:Show()
  end)
  f:SetScript('OnLeave',function() GameTooltip:Hide() end)
@@ -301,6 +361,10 @@ function W:Refresh(reflowOnly, captureCurrent)
  if not win or not win:IsShown() then return end
  if InCombatLockdown and InCombatLockdown() then return end
  local layout=C:GetLayoutSettings()
+ local density=layout.density=='compact' and .5 or (layout.density=='expanded' and 1.5 or 1)
+ layout.itemPadding=math.floor(layout.itemPadding*density+.5)
+ layout.horizontalSpacing=math.floor(layout.horizontalSpacing*density+.5)
+ layout.verticalSpacing=math.floor(layout.verticalSpacing*density+.5)
  SIZE,GAP=layout.itemSize,layout.itemPadding
  local key=selectedKey or D:GetKey()
  local accountBankMode=accountStorage=='bank'
@@ -326,23 +390,46 @@ function W:Refresh(reflowOnly, captureCurrent)
  else
   items=D:GetItems(key)
  end
- local pendingItems=liveSnapshot and mode=='category' and D:GetNewItems(key) or {}
+ local pendingItems=liveSnapshot and mode=='category' and layout.recentCategory and D:GetNewItems(key) or {}
+ local recentByIdentity={}
+ if liveSnapshot and (layout.recentLabels or layout.recentHighlight) then
+  local recentItems,expiry=D:GetNewItems(key,layout.recentDuration)
+  for _,item in ipairs(recentItems) do
+   if not (issecretvalue and issecretvalue(item.identity)) and type(item.identity)=='string' then
+    recentByIdentity[item.identity]=true
+   end
+  end
+  if expiry and (not recentTimerDue or expiry<recentTimerDue)
+   and C_Timer and type(C_Timer.After)=='function' and type(time)=='function' then
+   recentTimerDue=expiry
+   local due=expiry
+   C_Timer.After(math.max(.1,due-time()),function()
+    if recentTimerDue~=due then return end
+    recentTimerDue=nil
+    W:Refresh(false,false)
+   end)
+  end
+ end
+ local matches=C.CompileSearch and C:CompileSearch(filter) or function(item)
+  return filter=='' or lowerItemName(item):find(filter,1,true)~=nil
+ end
+ local indicatorsEnabled=layout.indicatorItemLevel or layout.indicatorBoe or layout.indicatorBoa
+  or layout.indicatorWarbound or layout.indicatorQuest or layout.indicatorJunk
+ local getIndicators=indicatorsEnabled and C.CompileIndicators and C:CompileIndicators(layout)
  local pendingByIdentity,newItems={},{}
  for _,item in ipairs(pendingItems) do
   if not (issecretvalue and issecretvalue(item.identity)) and type(item.identity)=='string' then
    pendingByIdentity[item.identity]=true
-   local name=lowerItemName(item)
-   if filter=='' or name:find(filter,1,true) then newItems[#newItems+1]=item end
+   if matches(item) then newItems[#newItems+1]=item end
   end
  end
  local found={}
  for _,item in ipairs(items) do
-  local name=lowerItemName(item)
   local isPending=false
   if not (issecretvalue and issecretvalue(item.identity)) and type(item.identity)=='string' then
    isPending=pendingByIdentity[item.identity]==true
   end
-  if not isPending and (filter=='' or name:find(filter,1,true)) then
+  if not isPending and matches(item) then
    found[#found+1]=item
   end
  end
@@ -358,7 +445,8 @@ function W:Refresh(reflowOnly, captureCurrent)
   groups={Unified=found}
   order={'Unified'}
  end
-  local viewportWidth=math.max(1,scroll:GetWidth())
+ local function renderContent(width)
+  local viewportWidth=math.max(1,width)
   local itemCell=SIZE+GAP
   COLS=math.max(1,math.floor((viewportWidth+GAP)/itemCell))
   content:SetWidth(viewportWidth)
@@ -370,6 +458,9 @@ function W:Refresh(reflowOnly, captureCurrent)
    h:SetPoint('TOPLEFT',content,'TOPLEFT',x+(indent or 0),-top)
    h.label:SetText(label);h:Show()
    h.categoryName=nil
+   h.subgroupName=nil
+   h.allItemsGroup=nil
+   h.allItemsGrouping=nil
    if h.clearButton then h.clearButton:Hide() end
    return h
   end
@@ -417,7 +508,7 @@ function W:Refresh(reflowOnly, captureCurrent)
     if normalTexture then
      normalTexture:SetShown(SIZE<=48)
     end
-    b.item=item;b.icon:SetTexture(item.icon or 134400)
+    b.item=item;b.armoryLiveSnapshot=liveSnapshot;b.icon:SetTexture(item.icon or 134400)
     local n=item.count
     b.armoryCountText:SetText(type(n)=='number' and n>1 and tostring(n) or '')
     local borderSize=math.max(1,math.floor(SIZE/4))
@@ -437,6 +528,21 @@ function W:Refresh(reflowOnly, captureCurrent)
     else
      b.border:SetBackdropBorderColor(.25,.25,.25,.35)
     end
+    local recent=not (issecretvalue and issecretvalue(item.identity))
+     and type(item.identity)=='string' and recentByIdentity[item.identity]==true
+    b.armoryRecentLabel:SetShown(recent and layout.recentLabels)
+    b.armoryRecentBorder:SetShown(recent and layout.recentHighlight)
+    local level,flags,details
+    if getIndicators then level,flags,details=getIndicators(item) end
+    local fontSize=math.max(7,math.min(9,math.floor(SIZE/4)))
+    b.armoryRecentLabel:SetFont(STANDARD_TEXT_FONT,fontSize,'OUTLINE')
+    b.armoryIndicators:SetFont(STANDARD_TEXT_FONT,fontSize,'OUTLINE')
+    b.armoryRecentLabel:SetWidth(math.max(1,SIZE-8))
+    b.armoryIndicators:SetWidth(math.max(1,type(n)=='number' and n>1 and SIZE/2-4 or SIZE-6))
+    local badge=flags and table.concat(flags,'') or ''
+    b.armoryIndicators:SetText((level and tostring(level) or '')..badge)
+    if level then table.insert(details,1,'Item level '..level) end
+    b.armoryIndicatorDetails=details and table.concat(details,', ') or ''
     b:ClearAllPoints()
     b:SetPoint('TOPLEFT',content,'TOPLEFT',x+((i-1)%columns)*itemCell,-top-math.floor((i-1)/columns)*itemCell)
     b:Show()
@@ -444,30 +550,36 @@ function W:Refresh(reflowOnly, captureCurrent)
    return #list>0 and math.ceil(#list/columns)*itemCell+9 or 0
   end
   local blocks={}
+  local function countLabel(label,count)
+   return layout.showCategoryCounts and (label..'  ('..count..')') or label
+  end
   if mode=='category' then
    if #pendingItems>0 then
-    blocks[#blocks+1]={label='New Items  ('..#pendingItems..')',clear=true,sections={{items=newItems}}}
+    blocks[#blocks+1]={label=countLabel('New Items',#pendingItems),clear=true,sections={{items=newItems}}}
    end
    for _,name in ipairs(order) do
     local list=groups[name]
     if list and #list>0 and C:IsCollapsed(name) then
-     blocks[#blocks+1]={label='+ '..name..'  ('..#list..')',category=name,sections={}}
+     blocks[#blocks+1]={label=countLabel('+ '..name,#list),category=name,sections={}}
     elseif list and #list>0 then
-     local block={label=name..'  ('..#list..')',category=name,sections={}}
+     local block={label=countLabel(name,#list),category=name,sections={}}
      local grouping=C:GetGroupBy(name)
+     if layout.categoryPresentation=='expansion' and grouping=='None' then grouping='Expansion' end
      if grouping=='None' then
       block.sections[1]={items=list}
      else
       local subgroups,keys={},{}
       for _,item in ipairs(list) do
-       local group=C:GroupKey(item,name) or 'Unknown'
+       local group=C:GroupKey(item,name,grouping) or 'Unknown'
        if not subgroups[group] then subgroups[group]={};keys[#keys+1]=group end
        subgroups[group][#subgroups[group]+1]=item
       end
       table.sort(keys)
       for _,group in ipairs(keys) do
+       local collapsed=C:IsSubgroupCollapsed(name,group)
        block.sections[#block.sections+1]={
-        label='  '..group..'  ('..#subgroups[group]..')',indent=8,items=subgroups[group]
+        label=countLabel((collapsed and '+ ' or '')..group,#subgroups[group]),
+        indent=8,items=collapsed and {} or subgroups[group],category=name,subgroup=group
        }
       end
      end
@@ -478,13 +590,85 @@ function W:Refresh(reflowOnly, captureCurrent)
    for _,name in ipairs(order) do
     local list=groups[name]
     if list and #list>0 then
-     blocks[#blocks+1]={label=name..'  ('..#list..')',sections={{items=list}}}
+     blocks[#blocks+1]={label=countLabel(name,#list),sections={{items=list}}}
     end
    end
   elseif #found>0 then
-   blocks[1]={unified=true,sections={{items=found}}}
+   local grouping=layout.allItemsGrouping
+   if grouping=='None' then
+    blocks[1]={unified=true,sections={{items=found}}}
+   else
+    local grouped,keys={},{}
+    for _,item in ipairs(found) do
+     local group=C:AllItemsGroupKey(item,grouping)
+     if not grouped[group] then grouped[group]={};keys[#keys+1]=group end
+     grouped[group][#grouped[group]+1]=item
+    end
+    table.sort(keys)
+    for _,group in ipairs(keys) do
+     local collapsed=C:IsAllItemsGroupCollapsed(grouping,group)
+     blocks[#blocks+1]={
+      label=countLabel((collapsed and '+ ' or '')..group,#grouped[group]),
+      allItemsGroup=group,allItemsGrouping=grouping,
+      sections={{items=collapsed and {} or grouped[group]}}
+     }
+    end
+   end
   end
-  local function prepareBlock(block)
+  if mode=='category' and layout.categoryPresentation~='flat' then
+   local roots,byName,parents={},{},{}
+   for _,block in ipairs(blocks) do
+    local parent
+    if block.category then parent=block.category:match('^(.-) / .+$') end
+    if parent and C:CategoryExists(parent) then parents[parent]=true end
+   end
+   for _,block in ipairs(blocks) do
+    local parent,child
+    if block.category then parent,child=block.category:match('^(.-) / (.+)$') end
+    if not parent and block.category and parents[block.category] then
+     parent,child=block.category,'Other'
+    end
+    if parent and parents[parent] then
+     local root=byName[parent]
+     if not root then
+      root={category=parent,children={},count=0}
+      byName[parent]=root
+      roots[#roots+1]=root
+     end
+     root.count=root.count+#groups[block.category]
+     block.label=countLabel((C:IsCollapsed(block.category) and '+ ' or '')..child,#groups[block.category])
+     if block.category==parent then block.category=nil end
+     root.children[#root.children+1]=block
+    else
+     roots[#roots+1]=block
+    end
+   end
+   for _,root in ipairs(roots) do
+    if root.children then
+     local collapsed=C:IsCollapsed(root.category)
+     root.label=countLabel((collapsed and '+ ' or '')..root.category,root.count)
+     if collapsed then root.children={} end
+    end
+   end
+   blocks=roots
+  end
+  local prepareBlock
+  prepareBlock=function(block)
+   if block.children then
+    local maxChildWidth=0
+    for _,child in ipairs(block.children) do
+     prepareBlock(child)
+     maxChildWidth=math.max(maxChildWidth,child.width)
+    end
+    local childColumns=math.max(1,math.min(#block.children,
+     math.ceil(math.sqrt(#block.children*viewportWidth/math.max(1,scroll:GetHeight())))))
+    block.width=layout.layoutMode=='rows' and viewportWidth or math.min(viewportWidth,math.max(MIN_CATEGORY_WIDTH,
+     headerRequiredWidth(block.label,false),childColumns*maxChildWidth+(childColumns-1)*layout.horizontalSpacing))
+    block.childPositions,block.childHeight=C:PackCategoryBlocks(block.children,block.width,
+     layout.horizontalSpacing,layout.verticalSpacing)
+    block.height=27+block.childHeight
+    return
+   end
    local maxItems,requiredWidth=0,MIN_CATEGORY_WIDTH
    if block.label then requiredWidth=math.max(requiredWidth,headerRequiredWidth(block.label,block.clear)) end
    for _,section in ipairs(block.sections) do
@@ -492,7 +676,7 @@ function W:Refresh(reflowOnly, captureCurrent)
     if section.label then requiredWidth=math.max(requiredWidth,headerRequiredWidth(section.label,false)) end
    end
    local columns
-   if block.unified then
+   if block.unified or layout.layoutMode=='rows' then
     block.width=viewportWidth
     columns=COLS
    else
@@ -508,6 +692,29 @@ function W:Refresh(reflowOnly, captureCurrent)
     columns=math.max(1,math.min(columns,math.floor((block.width+GAP)/itemCell)))
    end
    block.columns=columns
+   if layout.layoutMode=='compact' and #block.sections>1 then
+    local sectionBlocks,maxSectionWidth={},0
+    for index,section in ipairs(block.sections) do
+     local sectionColumns=math.max(1,math.min(layout.itemsPerRow,math.ceil(#section.items/layout.preferredMaxCategoryRows)))
+     local sectionWidth=math.max(MIN_CATEGORY_WIDTH,headerRequiredWidth(section.label or '',false),sectionColumns*itemCell+8)
+     sectionWidth=math.min(viewportWidth,sectionWidth)
+     sectionColumns=math.max(1,math.min(sectionColumns,math.floor((sectionWidth+GAP)/itemCell)))
+     section.columns=sectionColumns
+     section.width=sectionWidth
+     section.height=27+(#section.items>0 and math.ceil(#section.items/sectionColumns)*itemCell+9 or 0)
+     sectionBlocks[index]={width=section.width,height=section.height}
+     maxSectionWidth=math.max(maxSectionWidth,section.width)
+    end
+    local viewportHeight=math.max(1,scroll:GetHeight())
+    local sectionColumns=math.max(1,math.min(#block.sections,
+     math.ceil(math.sqrt(#block.sections*viewportWidth/viewportHeight))))
+    block.width=math.min(viewportWidth,math.max(requiredWidth,
+     sectionColumns*maxSectionWidth+(sectionColumns-1)*layout.horizontalSpacing))
+    block.sectionPositions,block.sectionHeight=C:PackCategoryBlocks(sectionBlocks,block.width,
+     layout.horizontalSpacing,layout.verticalSpacing)
+    block.height=(block.label and 27 or 0)+block.sectionHeight
+    return
+   end
    local height=block.label and 27 or 0
    for _,section in ipairs(block.sections) do
     if section.label then height=height+27 end
@@ -517,38 +724,61 @@ function W:Refresh(reflowOnly, captureCurrent)
    end
    block.height=height
   end
-  local function drawBlock(block,x,top)
+  local drawBlock
+  drawBlock=function(block,x,top)
    local blockY=top
    if block.label then
     if block.clear then drawNewItemsHeader(block.label,x,blockY,block.width)
     else
      local header=drawHeader(block.label,x,blockY,block.width)
      header.categoryName=block.category
+     header.allItemsGroup=block.allItemsGroup
+     header.allItemsGrouping=block.allItemsGrouping
     end
     blockY=blockY+27
    end
-   for _,section in ipairs(block.sections) do
-    if section.label then
-     drawHeader(section.label,x,blockY,block.width,section.indent)
-     blockY=blockY+27
+   if block.children then
+    for index,child in ipairs(block.children) do
+     local position=block.childPositions[index]
+     drawBlock(child,x+position.x,blockY+position.y)
     end
-    blockY=blockY+drawItems(section.items,x,blockY,block.columns)
+    return
+   end
+   for index,section in ipairs(block.sections) do
+    local position=block.sectionPositions and block.sectionPositions[index]
+    local sectionX=position and x+position.x or x
+    local sectionY=position and blockY+position.y or blockY
+    if section.label then
+     local header=drawHeader(section.label,sectionX,sectionY,section.width or block.width,section.indent)
+     header.categoryName=section.category
+     header.subgroupName=section.subgroup
+     sectionY=sectionY+27
+    end
+    local itemsHeight=drawItems(section.items,sectionX,sectionY,section.columns or block.columns)
+    if not position then blockY=sectionY+itemsHeight end
    end
   end
-  local x,rowHeight=0,0
-  for _,block in ipairs(blocks) do
-   prepareBlock(block)
-   if x>0 and x+block.width>viewportWidth then
-    y=y+rowHeight+layout.verticalSpacing
-    x,rowHeight=0,0
+  for _,block in ipairs(blocks) do prepareBlock(block) end
+  if layout.layoutMode=='compact' then
+   local positions,height=C:PackCategoryBlocks(blocks,viewportWidth,layout.horizontalSpacing,layout.verticalSpacing)
+   for index,block in ipairs(blocks) do drawBlock(block,positions[index].x,positions[index].y) end
+   y=height
+  else
+   local x,rowHeight=0,0
+   for _,block in ipairs(blocks) do
+    if x>0 and x+block.width>viewportWidth then
+     y=y+rowHeight+layout.verticalSpacing
+     x,rowHeight=0,0
+    end
+    drawBlock(block,x,y)
+    rowHeight=math.max(rowHeight,block.height)
+    x=x+block.width+layout.horizontalSpacing
    end
-   drawBlock(block,x,y)
-   rowHeight=math.max(rowHeight,block.height)
-   x=x+block.width+layout.horizontalSpacing
+   if #blocks>0 then y=y+rowHeight end
   end
-  if #blocks>0 then y=y+rowHeight+9 end
+  if #blocks>0 then y=y+9 end
   if W.emptySummary then W.emptySummary:Hide() end
-  if liveSnapshot then
+  if liveSnapshot and layout.showFreeSpace then
    local empty=getEmptyBagSlots()
    if #empty>0 then
     drawHeader('Empty',0,y,viewportWidth)
@@ -578,7 +808,9 @@ function W:Refresh(reflowOnly, captureCurrent)
   for i=used+1,#activeSlots do activeSlots[i]:Hide() end
   for i=1,#inactiveSlots do inactiveSlots[i]:Hide() end
  for i=headerCount+1,#headers do headers[i]:Hide() end
- content:SetHeight(math.max(100,y+5))
+  return math.max(100,y+5)
+ end
+ ns.PanelTemplate:LayoutScrollArea(scroll,content,37,17,34,renderContent)
  local record=D:GetCharacter(key)
    if titleText then
     if accountBankMode then
@@ -593,20 +825,30 @@ function W:Refresh(reflowOnly, captureCurrent)
     end
    end
    if currencyText then
-    local money=record and record.money
+    local money=accountBankMode and selectedKey=='WARBAND' and snapshot and snapshot.money
+     or (not (accountBankMode and selectedKey=='WARBAND') and record and record.money)
     if current and type(GetMoney)=='function' then
      local ok,value=pcall(GetMoney)
      if ok and type(value)=='number' and not (issecretvalue and issecretvalue(value)) then money=value end
     end
-    if type(money)=='number' then
-     currencyText:SetText(('%dg  %ds  %dc'):format(math.floor(money/10000),math.floor((money%10000)/100),money%100))
-    else currencyText:SetText('Currency not yet recorded') end
+    if type(money)=='number' and not (issecretvalue and issecretvalue(money)) then
+     local value=('%dg  %ds  %dc'):format(math.floor(money/10000),math.floor((money%10000)/100),money%100)
+     local recorded=accountBankMode and selectedKey=='WARBAND' and snapshot and snapshot.moneyCapturedAt
+     if type(recorded)=='number' and not (issecretvalue and issecretvalue(recorded)) and type(date)=='function' then
+      value=value..' | '..date('%Y-%m-%d %H:%M',recorded)
+     end
+     currencyText:SetText(value)
+    else currencyText:SetText('Currency not recorded') end
    end
  local displayCount=#found+(mode=='category' and #newItems or 0)
  if accountBankMode then
   local timestamp=snapshot and snapshot.capturedAt
-  subtitle:SetText('READ ONLY | '..displayCount..' cached items | '..
-   (timestamp and type(date)=='function' and date('%Y-%m-%d %H:%M',timestamp) or 'Cache unavailable'))
+  if snapshot then
+   subtitle:SetText('READ ONLY | '..displayCount..' cached items | '..
+    (timestamp and type(date)=='function' and date('%Y-%m-%d %H:%M',timestamp) or 'Time unavailable'))
+  else
+   subtitle:SetText('READ ONLY | No bank snapshot. Visit a bank to capture one.')
+  end
  elseif not snapshot then
   local freshness=liveSnapshot and 'LIVE'
    or (current and (record and 'STALE SNAPSHOT' or 'SNAPSHOT UNAVAILABLE') or 'CACHED')
@@ -615,15 +857,33 @@ function W:Refresh(reflowOnly, captureCurrent)
   subtitle:SetText(freshness..captureFailure..' | '..displayCount..' items | '..
    (record and date('%Y-%m-%d %H:%M',record.updated or time()) or 'Not recorded'))
  end
+ if liveSnapshot and ns.Triage and ns.Triage.GetSellableJunkValue then
+  local total,incomplete=ns.Triage:GetSellableJunkValue(items,getVendorPrice)
+  local qos=ns.EnhancedQoL
+  local summary=qos and qos.GetBagSummary and qos:GetBagSummary()
+  local function format(value)
+   return qos and qos.FormatCoinValue and qos:FormatCoinValue(value) or moneyText(value)
+  end
+  local valueText=format(total)
+  if incomplete then
+   valueText=total>0 and ('at least '..valueText..' (incomplete)') or 'Unknown (incomplete)'
+  end
+  local junkText=summary and format(summary.junkValue) or 'Unknown (incomplete)'
+  if summary and summary.unknown then
+   junkText=summary.junkValue>0 and ('at least '..junkText..' (incomplete)') or 'Unknown (incomplete)'
+  end
+  subtitle:SetText('LIVE | '..displayCount..' items | Junk Value: '..junkText..' | Safe to Sell: '..valueText)
+ end
 end
+local chooseCharacter
 local function buildBrowser()
  if browser then return end
  browser=CreateFrame('Frame','ArmoryInventoryCharacterBrowser',UIParent,'BackdropTemplate')
  browser:SetSize(330,430);browser:SetPoint('RIGHT',win,'LEFT',-14,0)
- browser:SetFrameStrata('DIALOG');browser:SetMovable(true);browser:EnableMouse(true)
+ browser:SetFrameStrata('DIALOG');browser:SetMovable(true);browser:SetClampedToScreen(true);browser:EnableMouse(true)
  browser:RegisterForDrag('LeftButton')
  browser:SetScript('OnDragStart',function(self) if not InCombatLockdown() then self:StartMoving() end end)
- browser:SetScript('OnDragStop',function(self) self:StopMovingOrSizing() end)
+ browser:SetScript('OnDragStop',function(self) self:StopMovingOrSizing();C:ClampToScreen(self) end)
  browser:SetBackdrop({bgFile='Interface\\Buttons\\WHITE8X8',edgeFile='Interface\\Tooltips\\UI-Tooltip-Border',edgeSize=16})
  browser:SetBackdropColor(.045,.05,.07,.97)
  local r,g,b=accent();browser:SetBackdropBorderColor(r,g,b,1)
@@ -739,7 +999,7 @@ local function toggleBagSlots()
  buildBagPanel()
  if bagPanel:IsShown() then bagPanel:Hide() else updateBagSlots();bagPanel:Show() end
 end
-local function chooseCharacter()
+chooseCharacter=function()
  buildBrowser()
  for _,b in ipairs(browserRows) do b:Hide() end
  local keys={}
@@ -778,13 +1038,14 @@ local function chooseCharacter()
   end
  end
  browser:Show()
+ C:ClampToScreen(browser)
 end
 function W:Build()
  if win then return end
  win=CreateFrame('Frame','ArmoryInventoryWindow',UIParent,'BackdropTemplate')
  local settings=db()
  local layout=C:GetLayoutSettings()
- win:SetSize(math.max(330,math.min(UIParent:GetWidth()-20,layout.windowWidth)),math.max(300,math.min(UIParent:GetHeight()-20,layout.windowHeight)));win:SetPoint('CENTER',UIParent,'CENTER',230,0)
+ win:SetSize(layout.windowWidth,layout.windowHeight);win:SetPoint('CENTER',UIParent,'CENTER',230,0)
  win:SetFrameStrata('DIALOG');win:SetMovable(true);win:SetClampedToScreen(true);win:EnableMouse(true)
  win:RegisterForDrag('LeftButton');win:SetScript('OnDragStart',function(self)if not InCombatLockdown() then self:StartMoving() end end)
  win:SetScript('OnDragStop',function(self)
@@ -796,7 +1057,12 @@ function W:Build()
    print('Armory: Window position is kept for this session only. '..tostring(message))
   end
  end)
- win:SetResizeBounds(330,300,1200,900)
+ win:SetResizable(true)
+ C:TrackWindowResizeBounds(win,function()
+  if W.LayoutToolbar then W:LayoutToolbar() end
+  if scroll and content and win:IsShown() then W:Refresh(true) end
+  syncSettingsDimensions(win:GetWidth(),win:GetHeight())
+ end)
  local resize=CreateFrame('Button',nil,win)
  resize:SetSize(19,19);resize:SetPoint('BOTTOMRIGHT',win,'BOTTOMRIGHT',-3,3)
  resize:SetFrameLevel(win:GetFrameLevel()+10)
@@ -809,6 +1075,7 @@ function W:Build()
   self.sizePoint=point
   self.lastNarrow=win:GetWidth()<390
   self.lastLayoutWidth=scroll:GetWidth()
+  self.lastLayoutHeight=scroll:GetHeight()
   self.lastSizeWidth=win:GetWidth()
   self.lastSizeHeight=win:GetHeight()
   self.startSizeWidth=math.floor(win:GetWidth()+.5)
@@ -825,9 +1092,10 @@ function W:Build()
    self.lastNarrow=narrow
    W:LayoutToolbar()
   end
-  local width=scroll:GetWidth()
-  if math.abs(width-(self.lastLayoutWidth or width))>=1 then
-   self.lastLayoutWidth=width
+  local width,height=scroll:GetWidth(),scroll:GetHeight()
+  if math.abs(width-(self.lastLayoutWidth or width))>=1
+   or math.abs(height-(self.lastLayoutHeight or height))>=1 then
+   self.lastLayoutWidth,self.lastLayoutHeight=width,height
    W:Refresh(true)
   end
   local currentWidth,currentHeight=win:GetWidth(),win:GetHeight()
@@ -842,6 +1110,7 @@ function W:Build()
   if not self.resizing then return end
   self.resizing=false
   self.lastLayoutWidth=nil
+  self.lastLayoutHeight=nil
   self.lastSizeWidth=nil
   self.lastSizeHeight=nil
   win:StopMovingOrSizing()
@@ -851,24 +1120,23 @@ function W:Build()
   local startWidth,startHeight=self.startSizeWidth,self.startSizeHeight
   self.startSizeWidth=nil
   self.startSizeHeight=nil
-  local maxWidth=math.max(330,math.min(1200,UIParent:GetWidth()-20))
-  local maxHeight=math.max(300,math.min(900,UIParent:GetHeight()-20))
+  local minWidth,minHeight,maxWidth,maxHeight=C:GetWindowResizeBounds(win)
   if layout.snapToGrid then
    local cell=SIZE+GAP
-   local maxGridWidth=330+math.floor((maxWidth-330)/cell)*cell
-   local maxGridHeight=300+math.floor((maxHeight-300)/cell)*cell
+   local maxGridWidth=minWidth+math.floor((maxWidth-minWidth)/cell)*cell
+   local maxGridHeight=minHeight+math.floor((maxHeight-minHeight)/cell)*cell
    if self.sizePoint~='BOTTOM' then
-    width=330+math.floor((width-330)/cell+.5)*cell
+    width=minWidth+math.floor((width-minWidth)/cell+.5)*cell
     width=math.min(width,maxGridWidth)
    end
    if self.sizePoint~='RIGHT' then
-    height=300+math.floor((height-300)/cell+.5)*cell
+    height=minHeight+math.floor((height-minHeight)/cell+.5)*cell
     height=math.min(height,maxGridHeight)
    end
   end
   self.sizePoint=nil
-  width=math.floor(math.max(330,math.min(maxWidth,width))+.5)
-  height=math.floor(math.max(300,math.min(maxHeight,height))+.5)
+  width=math.floor(math.max(minWidth,math.min(maxWidth,width))+.5)
+  height=math.floor(math.max(minHeight,math.min(maxHeight,height))+.5)
   win:SetSize(width,height)
   local saveError
   if width~=startWidth then
@@ -916,7 +1184,7 @@ function W:Build()
  local modeButtons={}
  local modeData={
   {key='category',text='Categories',icon='Interface\\Icons\\INV_Misc_Bag_09'},
-  {key='unified',text='Unified',icon='Interface\\Icons\\INV_Misc_Bag_10'},
+  {key='unified',text='All Items',icon='Interface\\Icons\\INV_Misc_Bag_10'},
   {key='triage',text='Obsidian Triage',icon='Interface\\Icons\\INV_Misc_Coin_01'}
  }
  local function updateModeButtons()
@@ -928,6 +1196,12 @@ function W:Build()
     entry.border:SetBackdropBorderColor(entry.selected and r or .25,entry.selected and g or .25,entry.selected and b or .25,entry.selected and 1 or .45)
    end
   end
+ end
+ function W:SyncViewMode()
+  mode=C:GetViewMode()
+  updateModeButtons()
+  if triageManagerButton then triageManagerButton:SetShown(mode=='triage') end
+  if cleanupButton then cleanupButton:SetShown(mode=='unified') end
  end
  for index,entry in ipairs(modeData) do
   local button=CreateFrame('Button',nil,win)
@@ -942,7 +1216,9 @@ function W:Build()
   end)
   button:SetScript('OnLeave',function()GameTooltip:Hide()end)
   button:SetScript('OnClick',function()
-   mode=entry.key;db().mode=mode
+   local saved,message=C:SetViewMode(entry.key)
+   if not saved and message then print('Armory: View choice is for this session only. '..message) end
+   mode=entry.key
    if triageManagerButton then triageManagerButton:SetShown(mode=='triage') end
    if cleanupButton then
     if mode=='unified' then cleanupButton:Show() else cleanupButton:Hide() end
@@ -965,11 +1241,17 @@ function W:Build()
  clearSearch:SetScript('OnClick',function()search:SetText('');search:ClearFocus()end)
  clearSearch:Hide()
  search:SetTextInsets(3,20,0,0)
+ search:SetScript('OnEnter',function(self) if C.ShowSearchHelp then C:ShowSearchHelp(self) end end)
+ search:SetScript('OnLeave',function() if GameTooltip then GameTooltip:Hide() end end)
+ local searchUpdateSerial=0
  search:SetScript('OnTextChanged',function(self)
   local value=self:GetText() or ''
   filter=string.lower(value)
   if value~='' then clearSearch:Show() else clearSearch:Hide() end
-  W:Refresh(false,false)
+  searchUpdateSerial=searchUpdateSerial+1
+  local serial=searchUpdateSerial
+  local function update() if serial==searchUpdateSerial then W:Refresh(false,false) end end
+  if C_Timer and type(C_Timer.After)=='function' then C_Timer.After(.15,update) else update() end
  end)
  search:SetScript('OnEscapePressed',function(self)self:ClearFocus()end)
  local bagButton=CreateFrame('Button',nil,win)
@@ -1112,21 +1394,23 @@ function W:Build()
    search:SetPoint('LEFT',characterButton,'RIGHT',13,0)
    scroll:SetPoint('TOPLEFT',17,-105)
   end
-  scroll:SetPoint('BOTTOMRIGHT',-34,37)
+  scroll:SetPoint('BOTTOMRIGHT',scroll.ScrollBar:IsShown() and -34 or -17,37)
  end
  W:LayoutToolbar()
  content=CreateFrame('Frame',nil,scroll);content:SetSize(445,200);scroll:SetScrollChild(content)
  win:SetScript('OnShow',function()W:Refresh()end)
- win:SetScript('OnHide',function()if browser then browser:Hide() end if bagPanel then bagPanel:Hide() end end)
+ win:SetScript('OnHide',function()
+  selectedKey=nil
+  accountStorage='inventory'
+  if browser then browser:Hide() end
+  if bagPanel then bagPanel:Hide() end
+ end)
  win:Hide()
  if ns.LayoutManager then ns.LayoutManager:Register('Inventory',win) end
  C:ApplyWindowPosition('inventory',win)
+ C:ClampToScreen(win)
  if UISpecialFrames then table.insert(UISpecialFrames,win:GetName()) end
- mode=db().mode or 'category'
- if mode~='category' and mode~='unified' and mode~='triage' then mode='category' end
- updateModeButtons()
- if triageManagerButton then triageManagerButton:SetShown(mode=='triage') end
- if mode=='unified' then cleanupButton:Show() else cleanupButton:Hide() end
+ W:SyncViewMode()
 end
 function W:ApplyLayoutSettings()
  local layout=C:GetLayoutSettings()
@@ -1141,13 +1425,15 @@ function W:ApplyLayoutSettings()
   return
  end
  layoutApplyPending=false
+ if self.SyncViewMode then self:SyncViewMode() end
  SIZE,GAP=layout.itemSize,layout.itemPadding
- win:SetSize(
-  math.max(330,math.min(UIParent:GetWidth()-20,layout.windowWidth)),
-  math.max(300,math.min(UIParent:GetHeight()-20,layout.windowHeight))
- )
+ C:RefreshWindowResizeBounds(win)
+ local minWidth,minHeight,maxWidth,maxHeight=C:GetWindowResizeBounds(win)
+ win:SetSize(math.max(minWidth,math.min(maxWidth,layout.windowWidth)),
+  math.max(minHeight,math.min(maxHeight,layout.windowHeight)))
  if self.LayoutToolbar then self:LayoutToolbar() end
  C:ApplyWindowPosition('inventory',win)
+ C:ClampToScreen(win)
  if win:IsShown() then self:Refresh(true) end
  syncSettingsDimensions(win:GetWidth(),win:GetHeight())
 end
@@ -1165,6 +1451,7 @@ function W:Open()
  if not win:IsShown() then win:Show() end
 end
 function W:Close()
+ self.openedByInteraction=nil
  if not win then return end
  if win:IsShown() then win:Hide() end
  if browser then browser:Hide() end
@@ -1181,13 +1468,43 @@ function W:Toggle()
 end
 SLASH_ARMORYINVENTORY1='/armoryinventory'
 SlashCmdList.ARMORYINVENTORY=function()W:Toggle()end
-local events=CreateFrame('Frame');events:RegisterEvent('PLAYER_ENTERING_WORLD');events:RegisterEvent('BAG_UPDATE_DELAYED');events:RegisterEvent('PLAYER_EQUIPMENT_CHANGED');events:RegisterEvent('PLAYER_REGEN_ENABLED');events:RegisterEvent('ITEM_PUSH');events:RegisterEvent('BANKFRAME_OPENED');events:RegisterEvent('BANKFRAME_CLOSED');events:RegisterEvent('GET_ITEM_INFO_RECEIVED')
+local pendingVendorRefresh={}
+local vendorRefreshScheduled=false
+local searchMetadataRefreshScheduled=false
+local function refreshVendorData()
+ vendorRefreshScheduled=false
+ if win and win:IsShown() then W:Refresh(false,true) end
+ for id in pairs(pendingVendorRefresh) do
+  pendingVendorRefresh[id]=nil
+  refreshTriageTooltip(id)
+ end
+end
+local events=CreateFrame('Frame');events:RegisterEvent('PLAYER_ENTERING_WORLD');events:RegisterEvent('BAG_UPDATE_DELAYED');events:RegisterEvent('PLAYER_EQUIPMENT_CHANGED');events:RegisterEvent('PLAYER_REGEN_ENABLED');events:RegisterEvent('ITEM_PUSH');events:RegisterEvent('BANKFRAME_OPENED');events:RegisterEvent('BANKFRAME_CLOSED');events:RegisterEvent('GET_ITEM_INFO_RECEIVED');events:RegisterEvent('ITEM_DATA_LOAD_RESULT')
 events:SetScript('OnEvent',function(_,event,itemID,success)
- if event=='GET_ITEM_INFO_RECEIVED' then
+ if event=='GET_ITEM_INFO_RECEIVED' or event=='ITEM_DATA_LOAD_RESULT' then
+  local layout=C:GetLayoutSettings()
+  local needsMetadata=filter~='' or (mode=='unified' and layout.allItemsGrouping~='None')
+   or layout.indicatorItemLevel or layout.indicatorBoe or layout.indicatorBoa
+   or layout.indicatorWarbound or layout.indicatorQuest or layout.indicatorJunk
+  if needsMetadata and win and win:IsShown() and not searchMetadataRefreshScheduled then
+   searchMetadataRefreshScheduled=true
+   local function refreshSearch()
+    searchMetadataRefreshScheduled=false
+    W:Refresh(false,false)
+   end
+   if C_Timer and type(C_Timer.After)=='function' then C_Timer.After(.15,refreshSearch) else refreshSearch() end
+  end
   if type(itemID)=='number' and vendorInfoPending[itemID] then
    vendorInfoPending[itemID]=success==true and 'loaded' or 'failed'
-   if win and win:IsShown() then W:Refresh(true) end
-   refreshTriageTooltip(itemID)
+   pendingVendorRefresh[itemID]=true
+   if not vendorRefreshScheduled then
+    vendorRefreshScheduled=true
+    if C_Timer and type(C_Timer.After)=='function' then
+     C_Timer.After(0,refreshVendorData)
+    else
+     refreshVendorData()
+    end
+   end
   end
   return
  end
@@ -1196,16 +1513,13 @@ events:SetScript('OnEvent',function(_,event,itemID,success)
  if bagPanel and bagPanel:IsShown() then updateBagSlots() end
 end)
 
--- Native bag replacement is on by default while the Bags module is enabled; an explicit
--- saved false (/armorybags blizzard) is respected. Disabling the Bags module restores
--- Blizzard bags. Post-hooks run after Blizzard's own handling; Blizzard frames are only
--- closed through Blizzard's CloseAllBags, never hidden or reparented directly.
+-- Post-hooks close native bags through Blizzard's CloseAllBags while the Bags module is enabled.
 local handlingBagToggle=false
-local function replaceBagsPreferred() return db().replaceBlizzardBags~=false end
+local function bagsEnabled()
+ return ns.ModuleManager and ns.ModuleManager.IsEnabled and ns.ModuleManager:IsEnabled('Bags')
+end
 local function replacementActive()
- if not replaceBagsPreferred() then return false end
- if ns.ModuleManager and ns.ModuleManager.IsEnabled
-   and not ns.ModuleManager:IsEnabled('Bags') then return false end
+ if not bagsEnabled() then return false end
  if InCombatLockdown and InCombatLockdown() then return false end
  return true
 end
@@ -1216,12 +1530,12 @@ end
 local function closeNativeBags()
  if type(CloseAllBags)~='function' then return end
  handlingBagToggle=true
- pcall(CloseAllBags)
+ local ok,err=pcall(CloseAllBags)
  handlingBagToggle=false
+ if not ok then print('Armory: Could not close Blizzard bags: '..tostring(err)) end
 end
 local function nativeBagToggle()
  if handlingBagToggle then return end
- if armoryBankOwnsBags() then closeNativeBags();return end
  if not replacementActive() then return end
  handlingBagToggle=true
  W:Toggle()
@@ -1249,18 +1563,41 @@ local function nativeCloseAllBags(frame)
  W.openedByInteraction=nil
  W:Close()
 end
-local function suppressBankBags()
- if not armoryBankOwnsBags() then return end
- if W.openedByInteraction then
-  W.openedByInteraction=nil
-  W:Close()
+local bankInteractionOpen,bankOpenPending,bankClosePending=false,false,false
+local function openBankInventory()
+ if not bankInteractionOpen then return end
+ if InCombatLockdown and InCombatLockdown() then bankOpenPending=true;return end
+ bankOpenPending=false
+ if not bagsEnabled() then return end
+ if not W:IsOpen() then
+  W:Open()
+  W.openedByInteraction='BANKFRAME'
  end
  closeNativeBags()
 end
 local bankBagEvents=CreateFrame('Frame')
 bankBagEvents:RegisterEvent('BANKFRAME_OPENED')
-bankBagEvents:SetScript('OnEvent',function()
- if C_Timer and C_Timer.After then C_Timer.After(0,suppressBankBags) else suppressBankBags() end
+bankBagEvents:RegisterEvent('BANKFRAME_CLOSED')
+bankBagEvents:RegisterEvent('PLAYER_REGEN_ENABLED')
+bankBagEvents:SetScript('OnEvent',function(_,event)
+ if event=='BANKFRAME_OPENED' then
+  bankInteractionOpen=true
+  bankClosePending=false
+  if C_Timer and C_Timer.After then C_Timer.After(0,openBankInventory) else openBankInventory() end
+ elseif event=='BANKFRAME_CLOSED' then
+  bankInteractionOpen=false
+  bankOpenPending=false
+  if W.openedByInteraction=='BANKFRAME' then
+   if InCombatLockdown and InCombatLockdown() then bankClosePending=true
+   else W:Close() end
+  end
+ elseif event=='PLAYER_REGEN_ENABLED' then
+  if bankClosePending then
+   bankClosePending=false
+   if W.openedByInteraction=='BANKFRAME' then W:Close() end
+  end
+  if bankOpenPending then openBankInventory() end
+ end
 end)
 -- The user's own keys for Blizzard's bag actions (B = OPENALLBAGS by default) are routed
 -- to an Armory button with override bindings, so B works even if another addon changes how
@@ -1269,8 +1606,7 @@ local bindOwner=CreateFrame('Frame')
 local bindButton=CreateFrame('Button','ArmoryInventoryBindButton',UIParent)
 bindButton:RegisterForClicks('AnyUp')
 bindButton:SetScript('OnClick',function()
- if handlingBagToggle then return end
- if armoryBankOwnsBags() then closeNativeBags();return end
+ if handlingBagToggle or not replacementActive() then return end
  handlingBagToggle=true
  W:Toggle()
  handlingBagToggle=false
@@ -1281,9 +1617,7 @@ function W:SyncBindings()
  if InCombatLockdown and InCombatLockdown() then bindingsPending=true return end
  bindingsPending=false
  ClearOverrideBindings(bindOwner)
- local wanted=replaceBagsPreferred()
-  and not (ns.ModuleManager and ns.ModuleManager.IsEnabled and not ns.ModuleManager:IsEnabled('Bags'))
- if not wanted then return end
+ if not bagsEnabled() then return end
  for _,action in ipairs({'OPENALLBAGS','TOGGLEBACKPACK'}) do
   local keys={GetBindingKey(action)}
   for _,key in ipairs(keys) do
@@ -1304,16 +1638,3 @@ if type(ToggleBackpack)=='function' then hooksecurefunc('ToggleBackpack',nativeB
 if type(ToggleBag)=='function' then hooksecurefunc('ToggleBag',nativeBagToggle) end
 if type(OpenAllBags)=='function' then hooksecurefunc('OpenAllBags',nativeOpenAllBags) end
 if type(CloseAllBags)=='function' then hooksecurefunc('CloseAllBags',nativeCloseAllBags) end
-SLASH_ARMORYBAGS1='/armorybags'
-SlashCmdList.ARMORYBAGS=function(msg)
- msg=(msg or ''):lower():match('^%s*(.-)%s*$')
- if msg=='armory' or msg=='on' then
-  db().replaceBlizzardBags=true
- elseif msg=='blizzard' or msg=='off' then
-  db().replaceBlizzardBags=false
- elseif msg=='' then
-  print('Armory bags: use /armorybags armory or /armorybags blizzard')
- end
- W:SyncBindings()
- print('Armory bag hotkey: '..(replaceBagsPreferred() and 'ARMORY' or 'BLIZZARD'))
-end

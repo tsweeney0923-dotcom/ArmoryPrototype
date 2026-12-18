@@ -1,11 +1,14 @@
 # Armory Enhanced QoL: Tonight Acceptance Checklist
 
-**Back up your installed addon and SavedVariables before testing.** Test on `integration/inventory`, not `main`. This is a broad integration beta, not a certified all-26 release.
+**Back up your installed addon and SavedVariables before testing.** This is a broad integration beta, not a certified all-26 release.
 
 ## Startup and regressions
 - [ ] Load core with Art Pack enabled and disabled. No missing texture errors.
 - [ ] Check Lua errors on login, `/reload`, relog and spec switch.
 - [ ] Test inventory hotkey, bank NPC, account Inventory/Bank tabs and cached read-only content.
+- [ ] View cached Warband Bank, close Inventory, and reopen using the inventory key and then a bank NPC; each opening must show live character bags. Confirm the snapshot is still accessible and read-only.
+- [ ] View Warband Bank while live, then check its cached currency and recorded timestamp. An unavailable balance must not appear as zero.
+- [ ] Select All Items; test grouping in Bags > Inventory, search, collapsing groups, resizing, and profile switching. Confirm Categories and Triage still work.
 - [ ] Check minimap menu Settings / Layout Editor / Whispers and character-name conversation list.
 - [ ] Verify Action Bar abilities, cooldowns, hotkeys and secure buttons during combat.
 - [ ] Confirm original Blizzard UI restores when Armory modules are disabled.
@@ -22,11 +25,18 @@
 
 ## Profiles and persistence
 - [ ] Save a custom profile with QoL preferences; switch profiles and back; verify options.
+- [ ] Switch profiles with different module preferences; verify live Action Bar changes and reload-required module notices. Theme, tracker, minimap appearance, and account-wide preferences remain unchanged.
 - [ ] Reload; check HUD location and utility bar state.
 - [ ] Confirm Default profile remains protected and other profiles/caches remain intact.
+- [ ] With legacy global layouts and Default selected, verify Default opens at its baseline; old coordinates are retained in `profileSystem.legacyDefaultLayoutBackups`.
+- [ ] With Bar 1 disabled and another bar enabled in an editable profile, switch to Default: confirm Bar 1 is visible, Bars 2-8 are hidden, and the Blizzard bars do not reappear unexpectedly. Duplicate Default and confirm the copy uses the same baseline; switch back and confirm the editable profile is unchanged.
+- [ ] Move multiple Armory action bars and the Micro Menu independently, Apply, reload, and switch profiles. Verify each position and repeat after opening and closing Blizzard Edit Mode.
+- [ ] Confirm enabled bars return after a combat-locked profile change or reload once combat ends.
 - [ ] In an editable profile, move the Micro Menu and shared XP / Reputation Bars; Apply, reload, and switch profiles. Verify micro-button and bag behavior, automatic bar switching, and tooltips.
 - [ ] Cancel layout edits and confirm pre-edit anchors return; open Blizzard Edit Mode and verify its saved positions remain independent.
-- [ ] Confirm the protected Default profile cannot enter Armory Layout Mode and shared-profile edits require confirmation.
+- [ ] Confirm the protected Default profile cannot enter Armory Layout Mode and the shared-profile confirmation can be reached from the editor. Reconsider the confirmation UX before public release.
+- [ ] Delete an assigned profile and verify character and specialization assignments return to Default. Confirm Reset Profile affects only the selected profile.
+- [ ] Move XP / Reputation Bars when XP and reputation are both visible, then test tracked-faction changes, maximum level, reload, combat, and Blizzard Edit Mode.
 - [ ] Reset to Defaults: cancel first, then confirm on a disposable test configuration; check modules/theme/positions and manually reload.
 
 ## Dungeon readiness
@@ -37,3 +47,5 @@
 ## Not implemented or not verified in this beta
 - Full 26-feature completion is **not** claimed: Blizzard Quest Tracker movement (native Edit Mode custom positioning reparents this managed frame, which this integration is prohibited from doing); universal layout presets and frame alignment/distribution; secure spec-specific layout assignments; safe profile export/import; per-item equipment-set categories and item-level overlays; durable new-item acknowledgment UI; cross-character recent-loot persistence; full Mythic+ objective/progress/affix tracking; verified battle-res charges; verified party utility cooldowns; full combat HUD composition with cast/unit frames.
 - Exact Blizzard-default positioning for every custom frame is not verified.
+
+Retail 12.1.7.71423 source references: [StatusTrackingBar.xml](https://github.com/Gethe/wow-ui-source/blob/ff5f9e7/Interface/AddOns/Blizzard_StatusTrackingBar/Mainline/StatusTrackingBar.xml) defines the two Edit Mode containers; [StatusTrackingManager.lua](https://github.com/Gethe/wow-ui-source/blob/ff5f9e7/Interface/AddOns/Blizzard_StatusTrackingBar/Shared/StatusTrackingManager.lua) assigns visible bars by priority; [StatusTrackingManagerOverrides.lua](https://github.com/Gethe/wow-ui-source/blob/ff5f9e7/Interface/AddOns/Blizzard_StatusTrackingBar/Mainline/StatusTrackingManagerOverrides.lua) creates the XP, reputation and other supported bars in each container.

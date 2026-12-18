@@ -84,6 +84,24 @@ chunk('ArmoryPrototype', triageNS)
 local T = triageNS.Triage
 assert(T and type(T.Evaluate) == 'function')
 
+local originalGetItemInfo = C_Item.GetItemInfo
+C_Item.GetItemInfo = function()
+  return 'Junk', nil, 0, nil, nil, nil, nil, nil, nil, 987654, 250
+end
+assert(T:GetVendorPrice({id = 123}) == 250,
+  'vendor price must use sellPrice rather than the texture ID')
+C_Item.GetItemInfo = function() return 'Unknown', nil, 0 end
+local loadRequests = 0
+local originalRequestItemData = C_Item.RequestLoadItemDataByID
+C_Item.RequestLoadItemDataByID = function() loadRequests = loadRequests + 1 end
+assert(T:GetVendorPrice({id = 123}) == nil, 'uncached vendor price must remain unknown')
+assert(T:GetVendorPrice({id = 123}) == nil and loadRequests == 1,
+  'uncached vendor data must not trigger repeated load requests')
+C_Item.GetItemInfo = function() return 'Junk', nil, 0, nil, nil, nil, nil, nil, nil, 987654, 0 end
+assert(T:GetVendorPrice({id = 123}) == 0, 'a known zero price must not be treated as unknown')
+C_Item.GetItemInfo = originalGetItemInfo
+C_Item.RequestLoadItemDataByID = originalRequestItemData
+
 local link = '|cff123456|Hitem:500::::::::::|h[Loose Gear]|h|r'
 local auctionResult = T:IsAuctionEligible({id = 500, link = link, quality = 2})
 assert(auctionResult
@@ -183,6 +201,38 @@ T:SetCraftingReservation(grey, nil)
 T:SetManual(grey, 'REVIEW')
 assert(T:CanAutoVendor(grey) == false, 'review grey item must never be vendor-safe')
 T:SetManual(grey, nil)
+
+local liveJunk = {
+  [1] = {itemID = 123, stackCount = 3, quality = 0, isLocked = false, hasNoValue = false},
+  [2] = {itemID = 124, stackCount = 2, quality = 0, isLocked = false, hasNoValue = false},
+  [3] = {itemID = 125, stackCount = 1, quality = 0, isLocked = false, hasNoValue = false},
+}
+C_Container.GetContainerItemInfo = function(_, slot) return liveJunk[slot] end
+local junkItems = {
+  {id = 123, quality = 0, count = 3, bag = 0, slot = 1},
+  {id = 124, quality = 0, count = 2, bag = 0, slot = 2},
+  {id = 125, quality = 0, count = 1, bag = 0, slot = 3},
+}
+T:SetProtected(junkItems[2], true)
+local total, incomplete = T:GetSellableJunkValue(junkItems, function(item)
+  if item.id == 123 then return 250 end
+  return nil
+end)
+assert(total == 750 and incomplete, 'total must multiply stacks, exclude protected items, and report unknown prices')
+liveJunk[3].isLocked = true
+total, incomplete = T:GetSellableJunkValue(junkItems, function() return 250 end)
+assert(total == 750 and not incomplete, 'locked items must be excluded from the sellable total')
+liveJunk[1].stackCount = 4
+total, incomplete = T:GetSellableJunkValue(junkItems, function() return 250 end)
+assert(total == 0 and incomplete, 'stale live item quantities must not produce a misleading total')
+liveJunk[1].stackCount = 3
+liveJunk[1].hasNoValue = true
+total, incomplete = T:GetSellableJunkValue(junkItems, function() return 250 end)
+assert(total == 0 and not incomplete, 'items with no vendor value must be excluded')
+liveJunk[1].hasNoValue = 'secret'
+total, incomplete = T:GetSellableJunkValue(junkItems, function() return 250 end)
+assert(total == 0 and incomplete, 'restricted live metadata must make the estimate incomplete')
+T:SetProtected(junkItems[2], false)
 
 local unknown = {id = 'secret', quality = nil}
 local unknownEval = T:Evaluate(unknown)

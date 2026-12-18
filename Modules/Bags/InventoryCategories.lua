@@ -139,9 +139,25 @@ local LAYOUT_DEFAULTS={
  itemSize=36,
  itemPadding=4,
  qualityBorders=true,
+ recentLabels=false,
+ recentHighlight=false,
+ recentCategory=true,
+ recentDuration=600,
+ density='normal',
+ showCategoryCounts=true,
+ showFreeSpace=true,
+ indicatorItemLevel=false,
+ indicatorBoe=false,
+ indicatorBoa=false,
+ indicatorWarbound=false,
+ indicatorQuest=false,
+ indicatorJunk=false,
  windowWidth=500,
  windowHeight=565,
  snapToGrid=false,
+ categoryPresentation='flat',
+ viewMode='legacy',
+ allItemsGrouping='Expansion',
 }
 local LAYOUT_RANGES={
  fixedCategoryColumns={1,6,1},
@@ -151,8 +167,9 @@ local LAYOUT_RANGES={
  verticalSpacing={0,32,1},
  itemSize={24,64,2},
  itemPadding={0,16,1},
- windowWidth={330,1200,1},
- windowHeight={300,900,1},
+ recentDuration={60,86400,60},
+ windowWidth={330,nil,1},
+ windowHeight={300,nil,1},
 }
 local function config()
  ArmoryPrototypeDB=ArmoryPrototypeDB or {}
@@ -166,11 +183,32 @@ local function config()
  return cfg
 end
 local function normalizeLayoutValue(key,value)
- if key=='layoutMode' then
-  if value=='automatic' or value=='fixed' then return value end
+ if key=='viewMode' then
+  if value=='legacy' or value=='category' or value=='unified' or value=='triage' then return value end
   return nil
  end
- if key=='qualityBorders' or key=='snapToGrid' then
+ if key=='allItemsGrouping' then
+  if value=='None' or value=='Expansion' or value=='Quality'
+   or value=='Type' or value=='Item Level' then return value end
+  return nil
+ end
+ if key=='categoryPresentation' then
+  if value=='flat' or value=='hierarchical' or value=='expansion' then return value end
+  return nil
+ end
+ if key=='layoutMode' then
+  if value=='automatic' or value=='fixed' or value=='compact' or value=='rows' then return value end
+  return nil
+ end
+ if key=='density' then
+  if value=='normal' or value=='compact' or value=='expanded' then return value end
+  return nil
+ end
+ if key=='qualityBorders' or key=='snapToGrid' or key=='recentLabels'
+  or key=='recentHighlight' or key=='recentCategory' or key=='showCategoryCounts'
+  or key=='showFreeSpace' or key=='indicatorItemLevel' or key=='indicatorBoe'
+  or key=='indicatorBoa' or key=='indicatorWarbound' or key=='indicatorQuest'
+  or key=='indicatorJunk' then
   if type(value)=='boolean' then return value end
   return nil
  end
@@ -180,7 +218,7 @@ local function normalizeLayoutValue(key,value)
  if not number or number~=number or number==math.huge or number==-math.huge then return nil end
  local minimum,maximum,step=range[1],range[2],range[3]
  number=math.floor((number-minimum)/step+.5)*step+minimum
- return math.max(minimum,math.min(maximum,number))
+ return math.max(minimum,maximum and math.min(maximum,number) or number)
 end
 local function activeEditableProfile()
  local pm=ns.ProfileManager
@@ -256,14 +294,54 @@ function C:ClearWindowPosition(key)
 end
 -- Anchors a frame from the stored profile position; returns false if none is stored.
 local clampTargets=setmetatable({},{__mode='k'})
+local resizeTargets=setmetatable({},{__mode='k'})
+local screenBoundsPending=false
 local clampEvents=CreateFrame('Frame')
 clampEvents:RegisterEvent('UI_SCALE_CHANGED')
 clampEvents:RegisterEvent('DISPLAY_SIZE_CHANGED')
-clampEvents:SetScript('OnEvent',function()
+clampEvents:RegisterEvent('PLAYER_REGEN_ENABLED')
+clampEvents:SetScript('OnEvent',function(_,event)
+ if event=='PLAYER_REGEN_ENABLED' and not screenBoundsPending then return end
+ if InCombatLockdown and InCombatLockdown() then
+  screenBoundsPending=true
+  return
+ end
+ screenBoundsPending=false
+ for frame in pairs(resizeTargets) do
+  C:RefreshWindowResizeBounds(frame)
+ end
  for frame in pairs(clampTargets) do
   if frame:IsShown() then C:ClampToScreen(frame) end
  end
 end)
+function C:GetWindowResizeBounds(frame)
+ local parentScale=UIParent:GetEffectiveScale()
+ local frameScale=frame:GetEffectiveScale()
+ local ratio=parentScale/frameScale
+ local maxWidth=math.max(1,math.floor((UIParent:GetWidth()-20)*ratio))
+ local maxHeight=math.max(1,math.floor((UIParent:GetHeight()-20)*ratio))
+ return math.min(330,maxWidth),math.min(300,maxHeight),maxWidth,maxHeight
+end
+function C:RefreshWindowResizeBounds(frame)
+ if InCombatLockdown and InCombatLockdown() then
+  screenBoundsPending=true
+  return
+ end
+ local minWidth,minHeight,maxWidth,maxHeight=self:GetWindowResizeBounds(frame)
+ frame:SetResizeBounds(minWidth,minHeight,maxWidth,maxHeight)
+ local width=math.max(minWidth,math.min(maxWidth,frame:GetWidth()))
+ local height=math.max(minHeight,math.min(maxHeight,frame:GetHeight()))
+ local changed=width~=frame:GetWidth() or height~=frame:GetHeight()
+ if changed then frame:SetSize(width,height) end
+ self:ClampToScreen(frame)
+ local callback=resizeTargets[frame]
+ if changed and type(callback)=='function' then callback() end
+ return minWidth,minHeight,maxWidth,maxHeight
+end
+function C:TrackWindowResizeBounds(frame,callback)
+ resizeTargets[frame]=callback or true
+ return self:RefreshWindowResizeBounds(frame)
+end
 function C:ApplyWindowPosition(key,frame)
  if not frame or (InCombatLockdown and InCombatLockdown()) then return false end
  local x,y=self:GetWindowPosition(key)
@@ -503,8 +581,8 @@ function C:PreviewDescription(category)
  local samples={['None']='All items',Expansion='Midnight / The War Within',Type='Armor / Weapons',Slot='Head / Chest / Legs',Quality='Epic / Rare / Uncommon',['Upgrade Track']='Champion / Hero / Myth'}
  return samples[option] or 'All items'
 end
-function C:GroupKey(item,category)
- local choice=self:GetGroupBy(category)
+function C:GroupKey(item,category,grouping)
+ local choice=grouping or self:GetGroupBy(category)
  if choice=='None' then return nil end
  if choice=='Quality' then
   local quality=type(item.quality)=='number' and item.quality or 1

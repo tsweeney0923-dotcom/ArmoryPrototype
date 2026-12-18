@@ -42,8 +42,7 @@ end
 
 local function bagsEnabled()
     local moduleManager = ns.ModuleManager
-    return not moduleManager or not moduleManager.IsEnabled
-        or moduleManager:IsEnabled('Bags')
+    return moduleManager and moduleManager.IsEnabled and moduleManager:IsEnabled('Bags')
 end
 
 local function inCombat()
@@ -196,6 +195,17 @@ local function makeButton(parent)
     return button
 end
 
+local function addItemLocations(button)
+    if not ns.ItemLocations or not button.item then return end
+    local item=button.item
+    ns.ItemLocations:Append(item,false,function()
+        if button.item==item and button:IsShown() and button:IsMouseOver() and GameTooltip:IsShown() then
+            ns.ItemLocations:Append(item,false)
+            GameTooltip:Show()
+        end
+    end)
+end
+
 local function configureLiveButton(button)
     button:RegisterForClicks('LeftButtonUp', 'RightButtonUp')
     button:RegisterForDrag('LeftButton')
@@ -212,6 +222,7 @@ local function configureLiveButton(button)
                 GameTooltip:SetText(self.item.name)
             end
             GameTooltip:AddLine('Select this tab to use this item', 1, .7, .3)
+            addItemLocations(self)
             GameTooltip:Show()
             return
         end
@@ -226,6 +237,7 @@ local function configureLiveButton(button)
                 end
             end
         end
+        addItemLocations(self)
         GameTooltip:Show()
     end)
     button:SetScript('OnClick', function(self, mouseButton)
@@ -274,6 +286,7 @@ local function configureCachedButton(button)
             GameTooltip:SetText(self.item.name or 'Cached bank item')
         end
         GameTooltip:AddLine('Cached bank item - may be outdated', 1, .7, .3)
+        addItemLocations(self)
         GameTooltip:Show()
     end)
     button:SetScript('OnClick', nil)
@@ -496,12 +509,8 @@ end
 local function replacementActive()
     return bagsEnabled() and replacementPreferred() and not usesBankBags()
 end
-local function nativeBagReplacementPreferred()
-    local cfg = ArmoryPrototypeDB and ArmoryPrototypeDB.inventoryUI
-    return type(cfg) ~= 'table' or cfg.replaceBlizzardBags ~= false
-end
 function BW:ShouldSuppressNativeBags()
-    if presentationSuspended or not replacementActive() or not nativeBagReplacementPreferred()
+    if presentationSuspended or not replacementActive()
         or (InCombatLockdown and InCombatLockdown())
         or not BankFrame or not BankFrame.IsShown then
         return false
@@ -586,6 +595,10 @@ end
 
 function BW:Refresh()
     if not frame or not frame:IsShown() then
+        return
+    end
+    if inCombat() then
+        pendingSecureRefresh = true
         return
     end
     if not C_Container or not C_Container.GetContainerNumSlots then
@@ -690,6 +703,9 @@ function BW:Refresh()
         end
     end
 
+    local noItems
+    local function renderContent(available)
+    content:SetWidth(available)
     for _, header in ipairs(headers) do
         header:Hide()
     end
@@ -702,7 +718,6 @@ function BW:Refresh()
     local step = BANK_ICON_SIZE + spacing
     local verticalSpacing = bankLayout and bankLayout.verticalSpacing or 8
     -- Columns follow the window width so resizing repacks the grid.
-    local available = (scroll and scroll:GetWidth() or 468)
     local columns = math.max(1, math.floor((available + spacing) / step))
 
     local function placeItems(list, top)
@@ -748,6 +763,12 @@ function BW:Refresh()
         return nil
     end
 
+    local categories = ns.InventoryCategories
+    local matches = categories and categories.CompileSearch and categories:CompileSearch(filter)
+        or function(item)
+            local name = type(item.name) == 'string' and item.name or ''
+            return filter == '' or string.find(string.lower(name), filter, 1, true) ~= nil
+        end
     local function collectTab(tabID)
         local tab = snapshot and snapshot.tabs and snapshot.tabs[tabID]
         local slotCount = tab and tab.size or 0
@@ -784,7 +805,7 @@ function BW:Refresh()
         local list = {}
         for slot = 1, slotCount do
             local item = items[slot]
-            if item and (filter == '' or string.find(string.lower(item.name or ''), filter, 1, true)) then
+            if item and matches(item) then
                 item.tabID, item.slotIndex = tabID, slot
                 list[#list + 1] = item
             end
@@ -873,7 +894,7 @@ function BW:Refresh()
         end
     else
         for _, tabID in ipairs(shownTabs) do
-            local list, tab, slotCount = collectTab(tabID)
+            local list, tab = collectTab(tabID)
             local tabName = tab and tab.name or ('Bank Tab ' .. tostring(tabID))
             local header = headers[headerIndex]
             if not header then
@@ -887,17 +908,19 @@ function BW:Refresh()
             header:SetTextColor(accent())
             header:Show()
             y = y + 24
-            placeItems(list, y)
-            y = y + math.ceil(slotCount / columns) * step + verticalSpacing
+            y = y + placeItems(list, y)
         end
     end
 
-    if buttonIndex == 1 and statusText then
+    noItems = buttonIndex == 1
+    hideUnusedButtons(buttonIndex)
+    return math.max(100, y + 20)
+    end
+    ns.PanelTemplate:LayoutScrollArea(scroll, content, 18, 18, 34, renderContent)
+    if noItems and statusText then
         statusText:SetText(liveMode and 'No matching items'
             or (statusText:GetText() or 'READ ONLY') .. ' | No matching items')
     end
-    hideUnusedButtons(buttonIndex)
-    content:SetHeight(math.max(100, y + 20))
     updatePurchaseButton()
     if managementPanel and managementPanel:IsShown() then
         refreshManagementPanel()
@@ -937,7 +960,13 @@ function BW:Build()
         return
     end
     frame = CreateFrame('Frame', 'ArmoryBankOverlay', UIParent, 'BackdropTemplate')
-    frame:SetSize(520, 540)
+    local bankTypeName = isAccountType(currentBankType()) and 'Warband' or 'Character'
+    local initialLayout = ns.InventoryCategories:GetBankLayoutSettings(bankTypeName)
+    frame:SetSize(initialLayout.windowWidth, initialLayout.windowHeight)
+    frame:SetResizable(true)
+    ns.InventoryCategories:TrackWindowResizeBounds(frame, function()
+        if scroll and content and frame:IsShown() then BW:Refresh() end
+    end)
     local function positionDefault()
         local width = UIParent:GetWidth() or 1024
         frame:ClearAllPoints()
@@ -1141,6 +1170,10 @@ function BW:Build()
     search:SetPoint('TOPLEFT', frame, 'TOPLEFT', 18, -82)
     search:SetAutoFocus(false)
     search:SetTextInsets(5, 18, 0, 0)
+    search:SetScript('OnEnter', function(self)
+        if ns.InventoryCategories and ns.InventoryCategories.ShowSearchHelp then ns.InventoryCategories:ShowSearchHelp(self) end
+    end)
+    search:SetScript('OnLeave', function() if GameTooltip then GameTooltip:Hide() end end)
     local clear = CreateFrame('Button', nil, search)
     clear:SetSize(16, 16)
     clear:SetPoint('RIGHT', search, 'RIGHT', -3, 0)
@@ -1154,6 +1187,7 @@ function BW:Build()
         search:ClearFocus()
     end)
     clear:Hide()
+    local searchUpdateSerial = 0
     search:SetScript('OnTextChanged', function(self)
         local value = self:GetText() or ''
         filter = string.lower(value)
@@ -1162,7 +1196,12 @@ function BW:Build()
         else
             clear:Hide()
         end
-        BW:Refresh()
+        searchUpdateSerial = searchUpdateSerial + 1
+        local serial = searchUpdateSerial
+        local function update()
+            if serial == searchUpdateSerial then BW:Refresh() end
+        end
+        if C_Timer and type(C_Timer.After) == 'function' then C_Timer.After(.15, update) else update() end
     end)
     search:SetScript('OnEscapePressed', function(self)
         self:ClearFocus()
@@ -1175,8 +1214,6 @@ function BW:Build()
     content:SetSize(468, 100)
     scroll:SetScrollChild(content)
 
-    frame:SetResizable(true)
-    frame:SetResizeBounds(330, 300, 1200, 900)
     local resize = CreateFrame('Button', nil, frame)
     resize:SetSize(19, 19)
     resize:SetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', -3, 3)
@@ -1223,8 +1260,11 @@ function BW:Build()
             and 'Warband' or 'Character'
         local layouts = ns.InventoryCategories
         if layouts and layouts.SetBankLayoutOption then
-            layouts:SetBankLayoutOption(bankTypeName, 'windowWidth', math.floor(frame:GetWidth() + .5))
-            layouts:SetBankLayoutOption(bankTypeName, 'windowHeight', math.floor(frame:GetHeight() + .5))
+            local widthSaved, widthMessage = layouts:SetBankLayoutOption(bankTypeName, 'windowWidth', math.floor(frame:GetWidth() + .5))
+            local heightSaved, heightMessage = layouts:SetBankLayoutOption(bankTypeName, 'windowHeight', math.floor(frame:GetHeight() + .5))
+            if not widthSaved or not heightSaved then
+                print('Armory: ' .. tostring(widthMessage or heightMessage))
+            end
         end
         BW:Refresh()
     end)
@@ -1262,10 +1302,14 @@ function BW:ApplyLayoutSettings()
     if frame and inCombat() then
         pendingLayout = true
     elseif frame then
+        ns.InventoryCategories:RefreshWindowResizeBounds(frame)
+        local minWidth, minHeight, maxWidth, maxHeight =
+            ns.InventoryCategories:GetWindowResizeBounds(frame)
         frame:SetSize(
-            math.max(330, math.min(UIParent:GetWidth()-20, layout.windowWidth)),
-            math.max(300, math.min(UIParent:GetHeight()-20, layout.windowHeight)))
+            math.max(minWidth, math.min(maxWidth, layout.windowWidth)),
+            math.max(minHeight, math.min(maxHeight, layout.windowHeight)))
         ns.InventoryCategories:ApplyWindowPosition(BW:PositionKey(), frame)
+        BW:ClampToScreen()
         BW:Refresh()
     end
 end
@@ -1439,8 +1483,20 @@ event:RegisterEvent('PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED')
 event:RegisterEvent('ACCOUNT_MONEY')
 event:RegisterEvent('BAG_UPDATE_DELAYED')
 event:RegisterEvent('PLAYER_REGEN_ENABLED')
+event:RegisterEvent('GET_ITEM_INFO_RECEIVED')
+event:RegisterEvent('ITEM_DATA_LOAD_RESULT')
+local searchMetadataRefreshScheduled = false
 event:SetScript('OnEvent', function(_, eventName)
-    if eventName == 'PLAYER_LOGIN' then
+    if eventName == 'GET_ITEM_INFO_RECEIVED' or eventName == 'ITEM_DATA_LOAD_RESULT' then
+        if filter ~= '' and frame and frame:IsShown() and not searchMetadataRefreshScheduled then
+            searchMetadataRefreshScheduled = true
+            local function refreshSearch()
+                searchMetadataRefreshScheduled = false
+                if frame and frame:IsShown() then BW:Refresh() end
+            end
+            if C_Timer and type(C_Timer.After) == 'function' then C_Timer.After(.15, refreshSearch) else refreshSearch() end
+        end
+    elseif eventName == 'PLAYER_LOGIN' then
         installNativeHooks()
     elseif eventName == 'BANKFRAME_OPENED' then
         installNativeHooks()

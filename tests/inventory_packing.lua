@@ -1,0 +1,365 @@
+local frames={}
+local methods={}
+local function widget(parent,kind,name)
+ local frame=setmetatable({parent=parent,kind=kind,name=name,width=100,height=100,
+  scripts={},points={},shown=true}, {__index=methods})
+ frames[#frames+1]=frame
+ return frame
+end
+local noop={'SetFrameStrata','SetMovable','SetClampedToScreen','EnableMouse',
+ 'RegisterForDrag','RegisterForClicks','SetFrameLevel','SetAllPoints',
+ 'SetTexture','SetBackdrop','SetBackdropColor','SetBackdropBorderColor','SetFont',
+ 'SetTextColor','SetAlpha','SetAutoFocus','SetTextInsets','SetVertexColor','SetScrollChild',
+ 'SetColorTexture','SetJustifyH','SetWordWrap'}
+for _,name in ipairs(noop) do methods[name]=function() end end
+function methods:SetScript(name,callback) self.scripts[name]=callback end
+function methods:RegisterEvent(name) self.events=self.events or {};self.events[name]=true end
+function methods:SetID(value) self.id=value end
+function methods:GetParent() return self.parent end
+function methods:SetParent(parent) self.parent=parent end
+function methods:SetSize(w,h) self.width,self.height=w,h end
+function methods:SetWidth(w) self.width=w end
+function methods:SetHeight(h) self.height=h end
+function methods:GetWidth() return self.width end
+function methods:GetHeight() return self.height end
+function methods:GetEffectiveScale() return 1 end
+function methods:GetFrameLevel() return 1 end
+function methods:GetLeft() return nil end
+function methods:GetRight() return nil end
+function methods:GetTop() return nil end
+function methods:GetBottom() return nil end
+function methods:SetPoint(...)
+ local args={...}
+ self.points[#self.points+1]=args
+ if self.kind=='ScrollFrame' and args[1]=='BOTTOMRIGHT' and type(args[2])=='number' then
+  local inset=-args[2]
+  self.width=self.width+(self.inset or inset)-inset
+  self.inset=inset
+ end
+end
+function methods:ClearAllPoints() self.points={} end
+function methods:GetVerticalScroll() return self.offset or 0 end
+function methods:SetVerticalScroll(value) self.offset=value end
+function methods:UpdateScrollChildRect() end
+function methods:SetResizable(value) self.resizable=value end
+function methods:SetResizeBounds(...) self.bounds={...} end
+function methods:StartSizing(point) assert(self.resizable);self.sizing=point end
+function methods:StopMovingOrSizing() self.sizing=nil end
+function methods:SetText(value) self.value=value end
+function methods:GetText() return self.value end
+function methods:GetStringWidth() return #(self.value or '')*7 end
+function methods:GetNormalTexture() return nil end
+function methods:Show()
+ local wasShown=self.shown
+ self.shown=true
+ if not wasShown and self.scripts.OnShow then self.scripts.OnShow(self) end
+end
+function methods:Hide()
+ local wasShown=self.shown
+ self.shown=false
+ if wasShown and self.scripts.OnHide then self.scripts.OnHide(self) end
+end
+function methods:SetShown(value) if value then self:Show() else self:Hide() end end
+function methods:IsShown() return self.shown end
+function methods:CreateTexture() return widget(self) end
+function methods:CreateFontString() return widget(self) end
+
+UIParent=widget(nil,'root')
+UIParent:SetSize(1600,1000)
+CreateFrame=function(kind,name,parent)
+ local frame=widget(parent,kind,name)
+ if kind=='ScrollFrame' then
+  frame:SetSize(900,300)
+  frame.ScrollBar=widget(frame,'Slider')
+ end
+ return frame
+end
+InCombatLockdown=function() return false end
+issecretvalue=function() return false end
+SlashCmdList={}
+STANDARD_TEXT_FONT='font'
+date=function() return 'recorded' end
+time=function() return 1 end
+Enum={ItemQuality={Poor=0},BankType={Character=1,Account=2}}
+EXPANSION_NAME8='Shadowlands'
+EXPANSION_NAME9='Dragonflight'
+EXPANSION_NAME10='The War Within'
+C_Item={
+ GetItemInfoInstant=function(id)
+  if id==4 then return id,nil,nil,nil,nil,7,9 end
+  if id==5 then return id,nil,nil,nil,nil,7,5 end
+  return id,nil,nil,nil,nil,4,1
+ end,
+ GetItemInfo=function(id)
+  if type(id)=='string' then id=tonumber(id:match('%d+')) end
+  local expansion=({[1]=8,[2]=9,[3]=10})[id]
+  local subtype=({[4]='Herb',[5]='Cloth'})[id] or 'Plate'
+  return 'Item '..id,'item:'..id,2,id*10,1,'Armor',subtype,1,'INVTYPE_CHEST',1,0,4,1,2,expansion
+ end
+}
+ArmoryPrototypeDB={inventoryUI={
+ profileLayouts={Tester={layoutMode='compact',recentCategory=false,showFreeSpace=false}},
+ profileGroups={Tester={Equipment='Expansion'}}
+}}
+local items={
+ {id=1,name='One',quality=2,count=1,bag=0,slot=1},
+ {id=2,name='Two',quality=2,count=1,bag=0,slot=2},
+ {id=3,name='Three',quality=2,count=1,bag=0,slot=3}
+}
+local activeProfile='Tester'
+local ns={ProfileManager={GetActiveProfileName=function() return activeProfile end},InventoryData={}}
+local captureSuccess=false
+function ns.InventoryData:GetKey() return 'Current-Realm' end
+function ns.InventoryData:GetItems() return items end
+function ns.InventoryData:GetCharacter() return {name='Current',updated=1} end
+function ns.InventoryData:GetCharacters() return {['Current-Realm']={}} end
+function ns.InventoryData:GetNewItems() return {} end
+function ns.InventoryData:Capture() return captureSuccess,'not available' end
+local function load(path) assert(loadfile(path))('ArmoryPrototype',ns) end
+load('Modules/Bags/InventoryCategories.lua')
+load('Modules/Bags/CategoryEngine.lua')
+assert(type(ns.InventoryCategories.AllItemsGroupKey)=='function'
+ and type(ns.InventoryCategories.IsAllItemsGroupCollapsed)=='function',
+ 'All Items grouping must be available immediately after load')
+assert(ns.InventoryCategories:AllItemsGroupKey({id=1},'Quality')=='Unknown',
+ 'missing quality must not be presented as a known quality')
+load('UI/PanelTemplate.lua')
+load('Modules/Bags/InventoryWindow.lua')
+ns.InventoryWindow:Build()
+ns.InventoryWindow:Open()
+ns.InventoryWindow:Refresh(true)
+local scroll
+for _,frame in ipairs(frames) do if frame.kind=='ScrollFrame' then scroll=frame end end
+local function subgroupHeaders()
+ local result={}
+ for _,frame in ipairs(frames) do
+  if frame.categoryName=='Equipment' and frame.subgroupName and frame.shown then
+   result[frame.subgroupName]=frame
+  end
+ end
+ return result
+end
+local headers=subgroupHeaders()
+assert(headers.Dragonflight and headers.Shadowlands and headers['The War Within'])
+assert(headers.Dragonflight.points[1][5]==headers.Shadowlands.points[1][5],
+ 'wide layout should place expansion groups side by side')
+local count=0
+for _,frame in ipairs(frames) do
+ if frame.item and frame.shown then
+  count=count+1
+  assert(frame.width==36 and frame.height==36, 'packing must not stretch icons')
+ end
+end
+assert(count==3, 'every item must render once')
+local handle
+for _,frame in ipairs(frames) do
+ if frame.parent and frame.parent.name=='ArmoryInventoryWindow'
+  and frame.scripts.OnMouseDown and frame.scripts.OnUpdate then handle=frame;break end
+end
+assert(handle)
+handle.scripts.OnMouseDown(handle,'LeftButton')
+scroll:SetSize(900,1000)
+handle.scripts.OnUpdate(handle,.11)
+headers=subgroupHeaders()
+assert(headers.Dragonflight.points[1][5]~=headers['The War Within'].points[1][5],
+ 'height-only resizing should reflow compact groups')
+handle.scripts.OnMouseUp(handle,'LeftButton')
+scroll:SetSize(220,300)
+ns.InventoryWindow:Refresh(true)
+headers=subgroupHeaders()
+assert(headers.Dragonflight.points[1][5]~=headers.Shadowlands.points[1][5],
+ 'narrow layout should reflow expansion groups vertically')
+headers.Dragonflight.scripts.OnClick(headers.Dragonflight)
+assert(ns.InventoryCategories:IsSubgroupCollapsed('Equipment','Dragonflight'))
+assert(not ns.InventoryCategories:IsSubgroupCollapsed('Equipment','Shadowlands'))
+
+assert(ns.InventoryCategories:SetSubgroupCollapsed('Equipment','Dragonflight',false))
+assert(ns.InventoryCategories:SetLayoutOption('layoutMode','rows'))
+for i=#items,1,-1 do items[i]=nil end
+for i=1,12 do
+ items[i]={id=1,name='Row item '..i,quality=2,count=1,bag=0,slot=i}
+end
+scroll:SetSize(220,100)
+ns.InventoryWindow:Refresh(true)
+assert(scroll.ScrollBar.shown, 'overflowing rows should show the scrollbar')
+local positions={}
+for _,frame in ipairs(frames) do
+ if frame.item and frame.shown then positions[frame.item.slot]=frame.points[1] end
+end
+assert(positions[1] and positions[2] and positions[6] and positions[12])
+assert(positions[1][5]==positions[2][5] and positions[2][4]>positions[1][4],
+ 'rows should flow horizontally before wrapping')
+assert(positions[6][5]<positions[1][5], 'rows should wrap when the viewport is full')
+headers=subgroupHeaders()
+headers.Shadowlands.scripts.OnClick(headers.Shadowlands)
+assert(not scroll.ScrollBar.shown, 'collapsing a subgroup should reclaim scrollbar space')
+headers=subgroupHeaders()
+headers.Shadowlands.scripts.OnClick(headers.Shadowlands)
+assert(scroll.ScrollBar.shown, 'expanding a subgroup should restore the scrollbar')
+scroll.offset=50
+local search
+for _,frame in ipairs(frames) do
+ if frame.kind=='EditBox' and frame.scripts.OnTextChanged then search=frame;break end
+end
+assert(search)
+search:SetText('no matching item')
+search.scripts.OnTextChanged(search)
+assert(not scroll.ScrollBar.shown and scroll.offset==0,
+ 'filtering to no matches should hide the scrollbar and clear its offset')
+search:SetText('')
+search.scripts.OnTextChanged(search)
+assert(scroll.ScrollBar.shown, 'clearing search should restore the scrollbar')
+scroll:SetSize(900,1000)
+ns.InventoryWindow:Refresh(true)
+assert(not scroll.ScrollBar.shown, 'a larger viewport should hide the scrollbar')
+
+assert(ns.InventoryCategories:SetLayoutOption('categoryPresentation','expansion'))
+for i=#items,1,-1 do items[i]=nil end
+items[1]={id=4,name='Herb',quality=3,count=1,bag=0,slot=1}
+items[2]={id=5,name='Cloth',quality=2,count=1,bag=0,slot=2}
+ns.InventoryWindow:Refresh(true)
+local function findHeader(category,subgroup)
+ for _,frame in ipairs(frames) do
+  if frame.shown and frame.categoryName==category and frame.subgroupName==subgroup then return frame end
+ end
+end
+local parent=findHeader('Crafting')
+local herbs=findHeader('Crafting / Herbs')
+local cloth=findHeader('Crafting / Cloth')
+assert(parent and herbs and cloth, 'parent and child category headers should be rendered')
+local visible=0
+for _,frame in ipairs(frames) do if frame.item and frame.shown then visible=visible+1 end end
+assert(visible==2, 'hierarchical rows must render each item once')
+herbs.scripts.OnClick(herbs)
+visible=0
+for _,frame in ipairs(frames) do if frame.item and frame.shown then visible=visible+1 end end
+assert(visible==1 and ns.InventoryCategories:IsCollapsed('Crafting / Herbs'),
+ 'a child category must collapse independently')
+parent=findHeader('Crafting')
+parent.scripts.OnClick(parent)
+visible=0
+for _,frame in ipairs(frames) do if frame.item and frame.shown then visible=visible+1 end end
+assert(visible==0 and ns.InventoryCategories:IsCollapsed('Crafting'),
+ 'collapsing a parent must hide its descendants')
+
+local allItemsButton
+for _,frame in ipairs(frames) do if frame.mode=='unified' then allItemsButton=frame end end
+assert(allItemsButton)
+allItemsButton.scripts.OnClick(allItemsButton)
+assert(ns.InventoryCategories:GetViewMode()=='unified')
+assert(ArmoryPrototypeDB.inventoryUI.profileLayouts.Tester.viewMode=='unified')
+visible=0
+for _,frame in ipairs(frames) do if frame.item and frame.shown then visible=visible+1 end end
+assert(visible==2, 'All Items must ignore collapsed category state')
+local unknown
+for _,frame in ipairs(frames) do
+ if frame.shown and frame.allItemsGroup=='Legacy / Unknown' then unknown=frame end
+end
+assert(unknown, 'missing expansion metadata must use the Legacy / Unknown group')
+unknown.scripts.OnClick(unknown)
+visible=0
+for _,frame in ipairs(frames) do if frame.item and frame.shown then visible=visible+1 end end
+assert(visible==0, 'All Items groups should collapse independently')
+unknown.scripts.OnClick(unknown)
+for _,grouping in ipairs({'Quality','Type','Item Level','None'}) do
+ assert(ns.InventoryCategories:SetLayoutOption('allItemsGrouping',grouping))
+ ns.InventoryWindow:Refresh(true)
+ visible=0
+ for _,frame in ipairs(frames) do if frame.item and frame.shown then visible=visible+1 end end
+ assert(visible==2, grouping..' must display every item exactly once')
+ if grouping~='None' then
+  local count=0
+  for _,frame in ipairs(frames) do
+   if frame.shown and frame.allItemsGrouping==grouping then count=count+1 end
+  end
+  assert(count==2, grouping..' should create separate populated groups')
+ end
+end
+activeProfile='Other'
+ns.InventoryWindow:ApplyLayoutSettings()
+assert(ns.InventoryCategories:GetViewMode()=='category', 'view choice must follow the active profile')
+activeProfile='Tester'
+ns.InventoryWindow:ApplyLayoutSettings()
+assert(ns.InventoryCategories:GetViewMode()=='unified', 'editable profile view choice must persist')
+activeProfile='Default'
+local savedDefault=ArmoryPrototypeDB.inventoryUI.profileLayouts.Default
+assert(not ns.InventoryCategories:SetViewMode('triage'))
+assert(ns.InventoryCategories:GetViewMode()=='triage'
+ and ArmoryPrototypeDB.inventoryUI.profileLayouts.Default==savedDefault,
+ 'Default may change view for the session without writing its protected profile')
+activeProfile='Tester'
+local reloaded={ProfileManager={GetActiveProfileName=function() return 'Tester' end}}
+assert(loadfile('Modules/Bags/InventoryCategories.lua'))('ArmoryPrototype',reloaded)
+assert(loadfile('Modules/Bags/CategoryEngine.lua'))('ArmoryPrototype',reloaded)
+assert(reloaded.InventoryCategories:GetViewMode()=='unified', 'view choice must survive reload')
+items[1].id=1
+items[2].id=2
+assert(ns.InventoryCategories:SetLayoutOption('allItemsGrouping','Expansion'))
+ns.InventoryWindow:Refresh(true)
+local groups={}
+for _,frame in ipairs(frames) do
+ if frame.shown and frame.allItemsGroup then groups[frame.allItemsGroup]=true end
+end
+assert(groups.Shadowlands and groups.Dragonflight, 'expansion groups should contain only matching items')
+search:SetText('Herb')
+search.scripts.OnTextChanged(search)
+visible=0
+for _,frame in ipairs(frames) do if frame.item and frame.shown then visible=visible+1 end end
+assert(visible==1, 'search must filter All Items without duplicates')
+search:SetText('')
+search.scripts.OnTextChanged(search)
+
+local snapshot={capturedAt=12,money=20304,moneyCapturedAt=11,
+ tabs={[9]={slots={[1]={id=3,name='Cached warband',count=1,quality=2}}}}}
+ns.BankData={GetSnapshot=function() return snapshot end}
+ns.ModuleManager={IsEnabled=function() return true end}
+captureSuccess=true
+local account,bind
+for _,frame in ipairs(frames) do
+ if frame.value=='View Account' then account=frame end
+ if frame.name=='ArmoryInventoryBindButton' then bind=frame end
+end
+local function event(name)
+ for _,frame in ipairs(frames) do
+  if frame.events and frame.events[name] and frame.scripts.OnEvent then frame.scripts.OnEvent(frame,name) end
+ end
+end
+local function openWarband()
+ account.scripts.OnClick(account)
+ local bank
+ for _,frame in ipairs(frames) do
+  if frame.parent and frame.parent.name=='ArmoryInventoryCharacterBrowser' and frame.value=='Bank' then bank=frame end
+ end
+ assert(bank)
+ bank.scripts.OnClick(bank)
+ local found=false
+ for _,frame in ipairs(frames) do
+  if frame.item and frame.shown and frame.item.name=='Cached warband' then
+   found=true
+   assert(frame.kind=='Button' and not frame.scripts.OnClick, 'cached slots must remain read-only')
+  end
+ end
+ assert(found)
+ local currency=false
+ for _,frame in ipairs(frames) do if frame.value=='2g  3s  4c | recorded' then currency=true end end
+ assert(currency, 'cached Warband currency and timestamp should be displayed')
+end
+assert(account and bind)
+openWarband()
+bind.scripts.OnClick(bind)
+bind.scripts.OnClick(bind)
+local live=false
+for _,frame in ipairs(frames) do
+ if frame.item and frame.shown and frame.item.name=='Herb' then live=frame.armoryLiveSnapshot end
+end
+assert(live, 'reopening via the inventory binding must select live character bags')
+openWarband()
+ns.InventoryWindow:Close()
+event('BANKFRAME_OPENED')
+live=false
+for _,frame in ipairs(frames) do
+ if frame.item and frame.shown and frame.item.name=='Herb' then live=frame.armoryLiveSnapshot end
+end
+assert(live, 'bank interaction must reopen live character bags, not the Warband snapshot')
+assert(snapshot.money==20304 and snapshot.tabs[9].slots[1].name=='Cached warband')
+print('Inventory packing tests passed.')

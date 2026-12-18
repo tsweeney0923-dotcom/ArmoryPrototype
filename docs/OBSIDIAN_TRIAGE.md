@@ -73,6 +73,9 @@ validation. This repository's Lua tests establish mocked source behavior only.
   invalidate the profession item index.
 - Inventory slot tooltip Triage hooks are installed once by `makeSlot`. Refreshes
   update `b.item` and reuse the current item state.
+- Optional item-location lines in inventory and bank tooltips use a separate,
+  revision-invalidated index. Bank snapshots are labeled cached; incomplete
+  counts are labeled as lower bounds or unknown.
 - Auction eligibility reads the named 14th `GetItemInfo` bindType return rather
   than a packed pcall index. Unknown, Soulbound, Warbound, account-bound, and
   restricted bindings remain ineligible or REVIEW.

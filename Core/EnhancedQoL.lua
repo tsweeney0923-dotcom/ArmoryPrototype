@@ -154,14 +154,46 @@ local function durability()
         return critical .. ('Durability: %d%%|r'):format(math.floor(lowest + 0.5))
     end
 end
+local pendingVendorInfo = {}
+local vendorLookupErrors = {}
+local function getJunkPrice(item)
+    local id = safeNumber(item.itemID)
+    local link = item.hyperlink
+    if not isSecret(link) and type(link) == 'string' and link ~= ''
+        and C_Item and type(C_Item.GetItemInfo) == 'function' then
+        local ok, itemName, _, _, _, _, _, _, _, _, _, price = pcall(C_Item.GetItemInfo, link)
+        if not ok and not vendorLookupErrors[link] then
+            vendorLookupErrors[link] = true
+            print('Armory QoL: vendor price lookup failed: ' .. tostring(itemName))
+        elseif ok then
+            vendorLookupErrors[link] = nil
+        end
+        price = ok and safeNumber(price) or nil
+        if price and price >= 0 then
+            if id then pendingVendorInfo[id] = nil end
+            return price
+        end
+    end
+    if id and id > 0 and id % 1 == 0 and not pendingVendorInfo[id]
+        and C_Item and type(C_Item.RequestLoadItemDataByID) == 'function' then
+        pendingVendorInfo[id] = true
+        local ok, err = pcall(C_Item.RequestLoadItemDataByID, id)
+        if not ok then
+            print('Armory QoL: could not request item data for ' .. id .. ': ' .. tostring(err))
+        end
+    end
+    return nil
+end
 local function scanBags()
     if type(C_Container) ~= 'table' or type(C_Container.GetContainerNumSlots) ~= 'function'
         or type(C_Container.GetContainerItemInfo) ~= 'function' then return nil end
-    local used, total, junkCount, junkValue, unknown = 0, 0, 0, 0, false
+    local used, total, junkCount, junkValue = 0, 0, 0, 0
+    local unknown, countIncomplete = false, false
+    local poor = Enum and Enum.ItemQuality and safeNumber(Enum.ItemQuality.Poor)
     for bag = 0, 5 do
         local ok, count = pcall(C_Container.GetContainerNumSlots, bag)
         count = ok and safeNumber(count) or nil
-        if count and count >= 0 and count <= 100 then
+        if count and count >= 0 and count <= 100 and count % 1 == 0 then
             total = total + count
             for slot = 1, count do
                 local good, item = pcall(C_Container.GetContainerItemInfo, bag, slot)
@@ -169,23 +201,40 @@ local function scanBags()
                 if item then
                     used = used + 1
                     local quality = safeNumber(item.quality)
-                    local id = safeNumber(item.itemID)
-                    local quantity = safeNumber(item.stackCount) or 1
-                    if quality == 0 and id and quantity > 0 and quantity <= 100000 then
-                        junkCount = junkCount + quantity
-                        if type(GetItemInfo) == 'function' then
-                            local infoOK, _, _, _, _, _, _, _, _, _, price = pcall(GetItemInfo, id)
-                            price = infoOK and safeNumber(price) or nil
-                            if price and price >= 0 then junkValue = junkValue + price * quantity
-                            else unknown = true end
-                        else unknown = true end
+                    if isSecret(item.hasNoValue) then
+                        unknown = true
+                        countIncomplete = true
+                    elseif item.hasNoValue ~= true then
+                        if quality == nil or poor == nil then
+                            unknown = true
+                            countIncomplete = true
+                            getJunkPrice(item)
+                        elseif quality == poor then
+                            local quantity = safeNumber(item.stackCount)
+                            if quantity and quantity > 0 and quantity <= 100000 and quantity % 1 == 0 then
+                                junkCount = junkCount + quantity
+                                local price = getJunkPrice(item)
+                                if price ~= nil then
+                                    junkValue = junkValue + price * quantity
+                                else
+                                    unknown = true
+                                end
+                            else
+                                unknown = true
+                                countIncomplete = true
+                            end
+                        end
                     end
                 end
             end
+        else
+            unknown = true
+            countIncomplete = true
         end
     end
     if total == 0 then return nil end
-    return {used = used, total = total, junkCount = junkCount, junkValue = junkValue, unknown = unknown}
+    return {used = used, total = total, junkCount = junkCount, junkValue = junkValue,
+        unknown = unknown, countIncomplete = countIncomplete}
 end
 local function money(copper)
     copper = safeNumber(copper)
@@ -194,6 +243,23 @@ local function money(copper)
     local silver = math.floor(copper / 100) % 100
     local bronze = math.floor(copper) % 100
     return ('%dg %ds %dc'):format(gold, silver, bronze)
+end
+local lastBagSummary
+function Q:GetBagSummary()
+    if not lastBagSummary then lastBagSummary = scanBags() end
+    return lastBagSummary
+end
+function Q:FormatCoinValue(value)
+    if C_CurrencyInfo and type(C_CurrencyInfo.GetCoinText) == 'function' then
+        return C_CurrencyInfo.GetCoinText(value)
+    elseif C_CurrencyInfo and type(C_CurrencyInfo.GetCoinTextureString) == 'function' then
+        return C_CurrencyInfo.GetCoinTextureString(value)
+    elseif type(GetCoinText) == 'function' then
+        return GetCoinText(value)
+    elseif type(GetCoinTextureString) == 'function' then
+        return GetCoinTextureString(value)
+    end
+    return 'unavailable'
 end
 local function repairEstimate()
     if not atMerchant or type(GetRepairAllCost) ~= 'function' then return nil end
@@ -208,13 +274,24 @@ function Q:Refresh()
     local d = durability()
     if d then parts[#parts + 1] = d end
     local bags = scanBags()
+    lastBagSummary = bags
     if bags then
         if enabled('qolInventoryCapacity') then
             parts[#parts + 1] = ('Bags: %d/%d (%d free)'):format(bags.used, bags.total, bags.total - bags.used)
         end
         if bags.junkCount > 0 then
-            local suffix = bags.unknown and '+' or ''
-            parts[#parts + 1] = ('Junk: %d (%s%s est.)'):format(bags.junkCount, money(bags.junkValue), suffix)
+            local value
+            if bags.unknown then
+                value = bags.junkValue == 0 and 'unknown' or nil
+            end
+            if not value then
+                value = self:FormatCoinValue(bags.junkValue)
+            end
+            local count = tostring(bags.junkCount) .. (bags.countIncomplete and '+' or '')
+            parts[#parts + 1] = 'Junk: ' .. count .. ' | Vendor value: ' .. value
+                .. (bags.unknown and ' (incomplete)' or '')
+        elseif bags.unknown and bags.used > 0 then
+            parts[#parts + 1] = 'Junk: unknown | Vendor value: unknown (incomplete)'
         end
     end
     local repair = repairEstimate()
@@ -239,10 +316,27 @@ local function build()
 end
 local events = CreateFrame('Frame')
 for _, event in ipairs({'PLAYER_LOGIN', 'PLAYER_ENTERING_WORLD', 'UPDATE_INVENTORY_DURABILITY',
-    'BAG_UPDATE_DELAYED', 'PLAYER_EQUIPMENT_CHANGED', 'MERCHANT_SHOW', 'MERCHANT_CLOSED'}) do
+    'BAG_UPDATE_DELAYED', 'PLAYER_EQUIPMENT_CHANGED', 'MERCHANT_SHOW', 'MERCHANT_CLOSED',
+    'GET_ITEM_INFO_RECEIVED', 'ITEM_DATA_LOAD_RESULT', 'PLAYER_REGEN_ENABLED'}) do
     events:RegisterEvent(event)
 end
-events:SetScript('OnEvent', function(_, event)
+local vendorRefreshScheduled = false
+events:SetScript('OnEvent', function(_, event, itemID)
+    if event == 'GET_ITEM_INFO_RECEIVED' or event == 'ITEM_DATA_LOAD_RESULT' then
+        if type(itemID) == 'number' and not isSecret(itemID) and pendingVendorInfo[itemID]
+            and not vendorRefreshScheduled then
+            if not C_Timer or type(C_Timer.After) ~= 'function' then
+                print('Armory QoL: item data refresh is unavailable.')
+                return
+            end
+            vendorRefreshScheduled = true
+            C_Timer.After(0, function()
+                vendorRefreshScheduled = false
+                Q:Refresh()
+            end)
+        end
+        return
+    end
     if event == 'MERCHANT_SHOW' then atMerchant = true; autoRepair(); sellGrey()
     elseif event == 'MERCHANT_CLOSED' then atMerchant = false end
     if not panel then build() end

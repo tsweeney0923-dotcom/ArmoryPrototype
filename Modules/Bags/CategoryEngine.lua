@@ -21,7 +21,7 @@ local function isBuiltin(name)
  return false
 end
 local function newStore()
- return {custom={},assignments={},order={},pinned={},hidden={},collapsed={},sort={}}
+ return {custom={},assignments={},order={},pinned={},hidden={},collapsed={},subgroups={},sort={}}
 end
 local function normalizeStore(store)
  for key in pairs(newStore()) do
@@ -81,10 +81,46 @@ local function mutate(fn)
  return true
 end
 
+local sessionViewModes={}
 function C:GetViewMode()
- local mode=inventoryDB().mode
+ local mode=sessionViewModes[profileName()] or self:GetLayoutSettings().viewMode
+ if mode=='legacy' then mode=inventoryDB().mode end
  if mode=='unified' or mode=='triage' then return mode end
  return 'category'
+end
+function C:SetViewMode(mode)
+ if mode~='category' and mode~='unified' and mode~='triage' then return false,'Invalid inventory view.' end
+ local ok,message=self:SetLayoutOption('viewMode',mode)
+ local name=profileName()
+ if ok then sessionViewModes[name]=nil else sessionViewModes[name]=mode end
+ return ok,message
+end
+
+function C:PackCategoryBlocks(blocks,viewportWidth,horizontalSpacing,verticalSpacing)
+ local placed,totalHeight={},0
+ for index,block in ipairs(blocks) do
+  local bestX,bestY=0,math.huge
+  local candidates={0}
+  for _,other in ipairs(placed) do
+   candidates[#candidates+1]=other.x+other.width+horizontalSpacing
+  end
+  for _,x in ipairs(candidates) do
+   if x+block.width<=viewportWidth then
+    local y=0
+    for _,other in ipairs(placed) do
+     if x<other.x+other.width+horizontalSpacing
+      and x+block.width+horizontalSpacing>other.x then
+      y=math.max(y,other.y+other.height+verticalSpacing)
+     end
+    end
+    if y<bestY or (y==bestY and x<bestX) then bestX,bestY=x,y end
+   end
+  end
+  local position={x=bestX,y=bestY,width=block.width,height=block.height}
+  placed[index]=position
+  totalHeight=math.max(totalHeight,bestY+block.height)
+ end
+ return placed,totalHeight
 end
 
 -- ===== names and ordering =====
@@ -168,6 +204,55 @@ function C:SetCollapsed(name,value)
  end
  return true
 end
+local sessionSubgroups={}
+local function subgroupKey(category,group)
+ return 'subgroup:'..#category..':'..category..group
+end
+function C:IsSubgroupCollapsed(category,group)
+ local key=subgroupKey(category,group)
+ local session=sessionSubgroups[profileName()]
+ if session and session[key]~=nil then return session[key] end
+ local cfg=self:GetCategoryConfig()
+ if cfg~=EMPTY then return cfg.subgroups[key]==true end
+ return false
+end
+function C:SetSubgroupCollapsed(category,group,value)
+ if not self:CategoryExists(category) or type(group)~='string' or group=='' then return false end
+ local key=subgroupKey(category,group)
+ local ok=mutate(function(store) store.subgroups[key]=value==true or nil end)
+ local profile=profileName()
+ if ok then
+  if sessionSubgroups[profile] then sessionSubgroups[profile][key]=nil end
+ else
+  sessionSubgroups[profile]=sessionSubgroups[profile] or {}
+  sessionSubgroups[profile][key]=value==true
+  revision=revision+1
+ end
+
+ return true
+end
+
+local function allItemsGroupCategory(grouping)
+ return '\1AllItems:'..grouping
+end
+function C:IsAllItemsGroupCollapsed(grouping,group)
+ return self:IsSubgroupCollapsed(allItemsGroupCategory(grouping),group)
+end
+function C:SetAllItemsGroupCollapsed(grouping,group,value)
+ if type(grouping)~='string' or type(group)~='string' or group=='' then return false end
+ local category=allItemsGroupCategory(grouping)
+ local key=subgroupKey(category,group)
+ local ok=mutate(function(store) store.subgroups[key]=value==true or nil end)
+ local profile=profileName()
+ if ok then
+  if sessionSubgroups[profile] then sessionSubgroups[profile][key]=nil end
+ else
+  sessionSubgroups[profile]=sessionSubgroups[profile] or {}
+  sessionSubgroups[profile][key]=value==true
+  revision=revision+1
+ end
+ return true
+end
 
 local function validateName(name,current)
  if type(name)~='string' then return nil,'Enter a category name.' end
@@ -232,6 +317,20 @@ function C:ValidateRule(rule)
  return true
 end
 
+local metadataCache,metadataCacheSize={},0
+function C:InvalidateSearchMetadata()
+ metadataCache={}
+ metadataCacheSize=0
+end
+local metadataEvents=CreateFrame('Frame')
+metadataEvents:RegisterEvent('GET_ITEM_INFO_RECEIVED')
+metadataEvents:RegisterEvent('ITEM_DATA_LOAD_RESULT')
+metadataEvents:RegisterEvent('BAG_UPDATE_DELAYED')
+metadataEvents:RegisterEvent('BANK_TABS_CHANGED')
+metadataEvents:RegisterEvent('PLAYERBANKSLOTS_CHANGED')
+metadataEvents:RegisterEvent('PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED')
+metadataEvents:SetScript('OnEvent',function() C:InvalidateSearchMetadata() end)
+
 local function itemFields(item)
  local fields={}
  local name=item.name
@@ -242,8 +341,23 @@ local function itemFields(item)
  if type(id)=='number' and not secret(id) then
   local fn=(C_Item and C_Item.GetItemInfo) or GetItemInfo
   if type(fn)=='function' then
-   local ok,infoName,_,infoQuality,level,_,class,subclass,_,equipLoc=pcall(fn,id)
-   if ok then
+   local infoKey=not secret(item.link) and type(item.link)=='string' and item.link~='' and item.link or id
+   local info=metadataCache[infoKey]
+   if not info then
+    local ok,infoName,_,infoQuality,level,_,class,subclass,_,equipLoc,_,_,classID,subclassID,bindType,expansionID,_,crafting=pcall(fn,infoKey)
+    if ok then
+     info={infoName,infoQuality,level,class,subclass,equipLoc,classID,subclassID,bindType,expansionID,crafting}
+     if not secret(infoName) and type(infoName)=='string' and infoName~=''
+      and not secret(classID) and type(classID)=='number' then
+      if metadataCacheSize>=2048 then C:InvalidateSearchMetadata() end
+      metadataCache[infoKey]=info
+      metadataCacheSize=metadataCacheSize+1
+     end
+
+    end
+   end
+   if info then
+    local infoName,infoQuality,level,class,subclass,equipLoc,classID,subclassID,bindType,expansionID,crafting=unpack(info,1,11)
     if not fields.name and type(infoName)=='string' and not secret(infoName) then fields.name=infoName:lower() end
     if fields.quality==nil and type(infoQuality)=='number' and not secret(infoQuality) then fields.quality=infoQuality end
     if type(level)=='number' and not secret(level) then fields.ilvl=level end
@@ -253,12 +367,233 @@ local function itemFields(item)
      local localized=_G[equipLoc]
      fields.slot=equipLoc:lower()..' '..(type(localized)=='string' and localized:lower() or '')
     end
+    if type(classID)=='number' and not secret(classID) then fields.classID=classID end
+    if type(subclassID)=='number' and not secret(subclassID) then fields.subclassID=subclassID end
+    if type(bindType)=='number' and not secret(bindType) then fields.bindType=bindType end
+    if type(crafting)=='boolean' and not secret(crafting) then fields.crafting=crafting end
+    if type(expansionID)=='number' and not secret(expansionID) then
+     local expansion=_G['EXPANSION_NAME'..expansionID]
+     if type(expansion)=='string' and not secret(expansion) then fields.expansion=expansion:lower() end
+    end
    end
   end
  end
  return fields
 end
-local function compare(op,actual,expected)
+
+function C:AllItemsGroupKey(item,grouping)
+ if grouping=='Quality' and (secret(item.quality) or type(item.quality)~='number') then
+  return 'Unknown'
+ end
+ if grouping=='Item Level' then
+  local fields=itemFields(item)
+  local level=fields.ilvl
+  if type(item.link)=='string' and not secret(item.link)
+   and C_Item and type(C_Item.GetDetailedItemLevelInfo)=='function' then
+   local ok,value=pcall(C_Item.GetDetailedItemLevelInfo,item.link)
+   if ok and type(value)=='number' and not secret(value) and value>0 then level=value end
+  end
+  return level and ('Item Level '..level) or 'Unknown'
+ end
+ local key=self:GroupKey(item,nil,grouping)
+ if grouping=='Expansion' and (not key or key=='Unknown') then return 'Legacy / Unknown' end
+ return key or 'Unknown'
+end
+
+function C:CompileIndicators(options)
+ local cache={}
+ return function(item)
+  local id=item.id
+  if secret(id) or type(id)~='number' then return nil,{},{} end
+  local key=not secret(item.link) and type(item.link)=='string' and item.link~='' and item.link or id
+  local fields=cache[key]
+  if not fields then
+   fields=itemFields(item)
+   if options.indicatorItemLevel and fields.slot and type(key)=='string'
+    and C_Item and type(C_Item.GetDetailedItemLevelInfo)=='function' then
+    local ok,level=pcall(C_Item.GetDetailedItemLevelInfo,key)
+    if ok and not secret(level) and type(level)=='number' and level>0 then fields.actualLevel=level end
+   end
+   cache[key]=fields
+  end
+  local flags,details={},{}
+  local function add(enabled,condition,flag,description)
+   if enabled and condition then flags[#flags+1]=flag;details[#details+1]=description end
+  end
+  local binds=Enum and Enum.ItemBind or {}
+  local classes=Enum and Enum.ItemClass or {}
+  add(options.indicatorBoe,type(binds.OnEquip)=='number' and fields.bindType==binds.OnEquip,'E','Bind on Equip')
+  add(options.indicatorBoa,
+   (type(binds.ToWoWAccount)=='number' and fields.bindType==binds.ToWoWAccount)
+    or (type(binds.ToBnetAccount)=='number' and fields.bindType==binds.ToBnetAccount),'A','Bind on Account')
+  add(options.indicatorWarbound,
+   (not secret(item.warbound) and item.warbound==true)
+    or (type(binds.ToBnetAccountUntilEquipped)=='number' and fields.bindType==binds.ToBnetAccountUntilEquipped),
+   'W','Warbound')
+  add(options.indicatorQuest,
+   (not secret(item.questItem) and item.questItem==true)
+    or (type(classes.Questitem)=='number' and fields.classID==classes.Questitem),'Q','Quest item')
+  add(options.indicatorJunk,not secret(item.quality) and item.quality==0,'J','Poor quality')
+  return fields.actualLevel,flags,details
+ end
+end
+
+local compare,termMatches
+local function searchTerm(raw)
+ local term=raw:gsub('^%s+',''):gsub('%s+$','')
+ local field,op,value=term:match('^(%a+)%s*([<>=]+)%s*(.-)%s*$')
+ if field=='itemlevel' then field='ilvl' end
+ if field=='quality' or field=='ilvl' or field=='id' then
+  local number=tonumber(value) or (field=='quality' and QUALITY_NAMES[value])
+  if number and (op=='=' or op=='>' or op=='<' or op=='>=' or op=='<=') then
+   return {field=field,op=op,value=number}
+  end
+ elseif field=='expansion' and op=='=' and value~='' then
+  return {field='expansion',value=value}
+ end
+ local prefix,rest=term:match('^(%a+):%s*(.+)$')
+ if prefix=='itemlevel' then prefix='ilvl' end
+ if prefix=='binding' or prefix=='bind' then
+  if rest=='boe' or rest=='boa' or rest=='warbound' then return {field=rest} end
+ end
+ if prefix and (FIELDS[prefix] or prefix=='expansion' or prefix=='id') then
+  if prefix=='id' then
+   local number=tonumber(rest)
+   if number then return {field='id',op='=',value=number} end
+  else return {field=prefix,value=rest} end
+ end
+ if term=='junk' or term=='consumable' or term=='reagent' or term=='quest'
+  or term=='boe' or term=='boa' or term=='warbound' then
+  return {field=term}
+ end
+ return {field='any',value=term}
+end
+function C:CompileSearch(query)
+ local raw=type(query)=='string' and query:lower():gsub('^%s+',''):gsub('%s+$','') or ''
+ if raw=='' then return function() return true end end
+ local groups,group,words,negate={},{},{},false
+ local function finishTerm()
+  if #words==0 then return end
+  group[#group+1]={term=searchTerm(table.concat(words,' ')),negate=negate}
+  words={};negate=false
+ end
+ for word in raw:gmatch('%S+') do
+  if word=='and' then finishTerm()
+  elseif word=='or' then
+   finishTerm()
+   if #group>0 then groups[#groups+1]=group;group={} end
+  elseif word=='not' and #words==0 then negate=not negate
+  else words[#words+1]=word end
+ end
+ finishTerm()
+ if #group>0 then groups[#groups+1]=group end
+ local needItemLevel=false
+ for _,terms in ipairs(groups) do
+  for _,entry in ipairs(terms) do
+   if entry.term.field=='ilvl' then needItemLevel=true end
+  end
+ end
+ local cache={}
+ return function(item)
+  if type(item)~='table' then return false end
+  local name=item.name
+  if type(name)=='string' and not secret(name) and name:lower():find(raw,1,true) then return true end
+  local id=item.id
+  local key=not secret(item.link) and type(item.link)=='string' and item.link~='' and item.link or nil
+  if not key and type(id)=='number' and not secret(id) then
+   local quality=not secret(item.quality) and type(item.quality)=='number' and item.quality or ''
+   local itemName=not secret(name) and type(name)=='string' and name or ''
+   key=tostring(id)..'\031'..tostring(quality)..'\031'..itemName
+  end
+  local fields=key and cache[key]
+  if not fields then
+   fields=itemFields(item)
+   if needItemLevel then
+    fields.ilvl=nil
+    -- An item ID alone cannot distinguish the level of different item variants.
+    if not secret(item.link) and type(item.link)=='string' and item.link~=''
+     and C_Item and type(C_Item.GetDetailedItemLevelInfo)=='function' then
+     local ok,actual=pcall(C_Item.GetDetailedItemLevelInfo,item.link)
+     if ok and type(actual)=='number' and not secret(actual) then fields.ilvl=actual end
+    end
+   end
+   if key then cache[key]=fields end
+  end
+  for _,terms in ipairs(groups) do
+   local matches=true
+   for _,entry in ipairs(terms) do
+    local term=entry.term
+    local result
+    if term.field=='id' then
+     if type(id)=='number' and not secret(id) then result=compare(term.op,id,term.value) end
+    elseif term.field=='junk' then
+     if fields.quality~=nil and fields.quality==0 then result=true
+     else
+      local classes=Enum and Enum.ItemClass
+      local subclasses=Enum and Enum.ItemMiscellaneousSubclass
+      if fields.classID~=nil and fields.subclassID~=nil
+       and classes and type(classes.Miscellaneous)=='number'
+       and subclasses and type(subclasses.Junk)=='number' then
+       result=fields.classID==classes.Miscellaneous and fields.subclassID==subclasses.Junk
+      elseif fields.quality~=nil and fields.classID~=nil and classes
+       and type(classes.Miscellaneous)=='number' and fields.classID~=classes.Miscellaneous then
+       result=false
+      end
+     end
+    elseif term.field=='consumable' or term.field=='quest' then
+     local classes=Enum and Enum.ItemClass
+     local expected=classes and classes[term.field=='quest' and 'Questitem' or 'Consumable']
+     if term.field=='quest' and not secret(item.questItem) and item.questItem==true then result=true
+     elseif fields.classID~=nil and type(expected)=='number' then
+      if term.field~='quest' or fields.classID==expected
+       or (not secret(item.questItem) and item.questItem==false) then
+       result=fields.classID==expected
+      end
+     end
+    elseif term.field=='reagent' then result=fields.crafting
+    elseif term.field=='boe' or term.field=='boa' or term.field=='warbound' then
+     local bind=Enum and Enum.ItemBind
+     if fields.bindType~=nil and type(bind)=='table' then
+      if term.field=='boe' and type(bind.OnEquip)=='number' then result=fields.bindType==bind.OnEquip
+      elseif term.field=='warbound' and type(bind.ToBnetAccountUntilEquipped)=='number' then
+       result=fields.bindType==bind.ToBnetAccountUntilEquipped
+      elseif term.field=='boa' and type(bind.ToWoWAccount)=='number' and type(bind.ToBnetAccount)=='number' then
+       result=fields.bindType==bind.ToWoWAccount or fields.bindType==bind.ToBnetAccount
+      end
+     end
+    elseif term.field=='ilvl' or term.field=='quality' then
+     local actual=fields[term.field]
+     if actual~=nil then result=compare(term.op,actual,term.value) end
+    elseif term.field=='any' then
+     if term.value:match('^%d+$') and type(id)=='number' and not secret(id)
+      and tostring(id):find(term.value,1,true) then result=true
+     elseif termMatches(term,fields) then result=true
+     elseif fields.name and fields.type and fields.subtype then result=false end
+    else
+     local actual=fields[term.field]
+     if actual~=nil then result=actual:find(term.value,1,true)~=nil end
+    end
+    if result==nil or (entry.negate and result) or (not entry.negate and not result) then
+     matches=false;break
+    end
+   end
+   if matches then return true end
+  end
+  return false
+ end
+end
+function C:ShowSearchHelp(owner)
+ if not GameTooltip then return end
+ GameTooltip:SetOwner(owner,'ANCHOR_RIGHT')
+ GameTooltip:AddLine('Inventory Search')
+ GameTooltip:AddLine('Name, ID, type, subtype or slot. Combine terms with AND, OR and NOT.',1,1,1,true)
+ GameTooltip:AddLine('Examples: armor AND boe; itemlevel > 200; quality = epic; expansion = dragonflight',1,1,1,true)
+ GameTooltip:AddLine('Fields: name:, type:, subtype:, slot:, id:, binding:. Keywords: junk, consumable, reagent, quest, boe, boa, warbound.',1,1,1,true)
+ GameTooltip:AddLine('Binding searches describe item bind type, not current trade eligibility.',1,1,1,true)
+ GameTooltip:AddLine('Unavailable item data cannot match metadata filters.',1,.7,.3,true)
+ GameTooltip:Show()
+end
+compare=function(op,actual,expected)
  if op=='=' then return actual==expected end
  if op=='>' then return actual>expected end
  if op=='<' then return actual<expected end
@@ -266,7 +601,7 @@ local function compare(op,actual,expected)
  if op=='<=' then return actual<=expected end
  return false
 end
-local function termMatches(term,fields)
+termMatches=function(term,fields)
  if term.field=='ilvl' or term.field=='quality' then
   local actual=fields[term.field]
   return actual~=nil and compare(term.op,actual,term.value)
@@ -573,7 +908,11 @@ local function parseExport(str)
  local first=true
  local known={}
  for _,name in ipairs(C.builtinOrder) do known[name]=true end
- for name in pairs(C.legacyAliases or {}) do known[name]=true end
+ local reservedAliases={}
+ for name in pairs(C.legacyAliases or {}) do
+  known[name]=true
+  reservedAliases[name:lower()]=true
+ end
  local customNames={}
  local lineNumber=0
  local deferred={}
@@ -589,13 +928,16 @@ local function parseExport(str)
      if #store.custom>=MAX_CUSTOM then return nil,'Too many custom categories.' end
      local name=a
      if name=='' or #name>MAX_NAME or name:find('[%c|]')
-      or (C.legacyAliases and C.legacyAliases[name]) or customNames[name] then
+      or reservedAliases[name:lower()] or customNames[name:lower()] then
       return nil,'Line '..lineNumber..': invalid or duplicate category name.'
      end
-     customNames[name]=true
+     customNames[name:lower()]=true
      if b~='' then
       local ok,message=C:ValidateRule(b)
       if not ok then return nil,'Line '..lineNumber..': '..tostring(message) end
+     end
+     if c~='' and (not tonumber(c) or tonumber(c)%1~=0) then
+      return nil,'Line '..lineNumber..': invalid priority.'
      end
      known[name]=true
      store.custom[#store.custom+1]={name=name,rule=b,priority=math.max(-99,math.min(99,math.floor(tonumber(c) or 0)))}
@@ -617,22 +959,84 @@ local function parseExport(str)
    if assignmentCount>MAX_ASSIGNMENTS then return nil,'Too many manual assignments.' end
    store.assignments[id]=entry.b
   elseif entry.kind=='O' then
-   if known[entry.a] then store.order[#store.order+1]=entry.a end
+   if not known[entry.a] then return nil,'Line '..entry.line..': unknown category.' end
+   store.order[#store.order+1]=entry.a
   elseif entry.kind=='P' then
-   if known[entry.a] then store.pinned[entry.a]=true end
+   if not known[entry.a] then return nil,'Line '..entry.line..': unknown category.' end
+   store.pinned[entry.a]=true
   elseif entry.kind=='H' then
-   if known[entry.a] and entry.a~='Other' then store.hidden[entry.a]=true end
+   if not known[entry.a] or entry.a=='Other' or entry.a=='Miscellaneous' then
+    return nil,'Line '..entry.line..': invalid hidden category.'
+   end
+   store.hidden[entry.a]=true
   elseif entry.kind=='Z' then
-   if known[entry.a] then store.collapsed[entry.a]=true end
+   if not known[entry.a] then return nil,'Line '..entry.line..': unknown category.' end
+   store.collapsed[entry.a]=true
   elseif entry.kind=='S' then
-   if known[entry.a] and SORT_VALID[entry.b] and entry.b~='default' then store.sort[entry.a]=entry.b end
+   if not known[entry.a] or not SORT_VALID[entry.b] or entry.b=='default' then
+    return nil,'Line '..entry.line..': invalid category sort.'
+   end
+   store.sort[entry.a]=entry.b
   end
  end
  return store
 end
-function C:ImportConfig(str)
+local function importSummary(parsed)
+ local existing={}
+ for _,name in ipairs(C:GetAllNames()) do existing[name:lower()]=true end
+ local collisions,names={},{}
+ for _,def in ipairs(parsed.custom) do
+  if #names<5 then names[#names+1]=def.name end
+  if existing[def.name:lower()] then collisions[#collisions+1]=def.name end
+ end
+ local assignments,assignmentConflicts=0,0
+ local current=C:GetCategoryConfig().assignments
+ for id,name in pairs(parsed.assignments) do
+  assignments=assignments+1
+  if current[id]~=nil and current[id]~=name then assignmentConflicts=assignmentConflicts+1 end
+ end
+ return {categories=#parsed.custom,names=names,assignments=assignments,collisions=collisions,
+  assignmentConflicts=assignmentConflicts}
+end
+function C:PreviewImport(str)
+ local parsed,err=parseExport(str)
+ if not parsed then return nil,err end
+ return importSummary(parsed)
+end
+function C:ImportConfig(str,mode)
  local parsed,err=parseExport(str)
  if not parsed then return false,err end
+ mode=mode or 'merge'
+ if mode~='merge' and mode~='replace' then return false,'Unknown import mode.' end
+ if mode=='merge' then
+  local summary=importSummary(parsed)
+  if #summary.collisions>0 then
+   return false,'Duplicate category names: '..table.concat(summary.collisions,', ')..'. Rename them or explicitly replace the configuration.'
+  end
+  local current=self:GetCategoryConfig()
+  if #current.custom+#parsed.custom>MAX_CUSTOM then return false,'Custom category limit reached ('..MAX_CUSTOM..').' end
+  local count=0
+  for _ in pairs(current.assignments) do count=count+1 end
+  for id in pairs(parsed.assignments) do if current.assignments[id]==nil then count=count+1 end end
+  if count>MAX_ASSIGNMENTS then return false,'Manual assignment limit reached.' end
+  return mutate(function(store)
+   for _,def in ipairs(parsed.custom) do store.custom[#store.custom+1]=def end
+   for id,name in pairs(parsed.assignments) do
+    if store.assignments[id]==nil then store.assignments[id]=name end
+   end
+   local imported={}
+   for _,def in ipairs(parsed.custom) do imported[def.name]=true end
+   for _,name in ipairs(parsed.order) do
+    if imported[name] then store.order[#store.order+1]=name;imported[name]=nil end
+   end
+   for _,def in ipairs(parsed.custom) do
+    local name=def.name
+    for _,field in ipairs({'pinned','hidden','collapsed','sort'}) do
+     store[field][name]=parsed[field][name]
+    end
+   end
+  end)
+ end
  return mutate(function(store,profile,cfg)
   cfg.profileCategories[profile]=parsed
   if type(cfg.profileGroups)=='table' and type(cfg.profileGroups[profile])=='table' then
@@ -674,7 +1078,7 @@ function C:LoadPreset(name)
  local cfg=ArmoryPrototypeDB and ArmoryPrototypeDB.inventoryUI
  local text=type(cfg)=='table' and type(cfg.categoryPresets)=='table' and cfg.categoryPresets[name]
  if type(text)~='string' then return false,'Preset not found.' end
- return self:ImportConfig(text)
+ return self:ImportConfig(text,'replace')
 end
 function C:DeletePreset(name)
  local cfg=ArmoryPrototypeDB and ArmoryPrototypeDB.inventoryUI
