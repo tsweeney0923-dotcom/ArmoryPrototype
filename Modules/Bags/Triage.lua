@@ -67,6 +67,13 @@ end
 local function isQuestItem(item)
     if item and item.questItem == true then return true end
     if not item or secret(item.id) or type(item.id) ~= 'number' then return false end
+    local facts = ns.ItemClassification and ns.ItemClassification:GetItemFacts(item)
+    if facts then
+        local itemClass = Enum and Enum.ItemClass or {}
+        local questClass = type(itemClass.Questitem) == 'number' and itemClass.Questitem or 12
+        if facts.classID == questClass or facts.itemType == 'Quest' then return true end
+        if type(facts.classID) == 'number' then return false end
+    end
     local getItemInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
     if type(getItemInfo) ~= 'function' then return false end
     local ok, _, _, _, _, _, className = pcall(getItemInfo, item.id)
@@ -356,6 +363,8 @@ end
 
 local function isEquipment(item)
     if not item or secret(item.id) or type(item.id) ~= 'number' then return false end
+    local facts = ns.ItemClassification and ns.ItemClassification:GetItemFacts(item)
+    if facts and type(facts.isEquipment) == 'boolean' then return facts.isEquipment end
     if C_Item and type(C_Item.GetItemInfoInstant) == 'function' then
         local ok, _, _, _, _, classID = pcall(C_Item.GetItemInfoInstant, item.id)
         if ok and type(classID) == 'number' and type(Enum) == 'table'

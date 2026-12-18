@@ -23,34 +23,23 @@ local function enumValue(enumName,name,fallback)
  if type(value)=='number' and not secret(value) then return value end
  return fallback
 end
-local function itemClassInfo(id)
- local fn=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
- if type(fn)~='function' then return nil,nil end
- local ok,_,_,_,_,_,classID,subclassID=pcall(fn,id)
- if not ok or secret(classID) or type(classID)~='number' then
-  return nil,nil
- end
- if secret(subclassID) or type(subclassID)~='number' then subclassID=nil end
- return classID,subclassID
-end
-local function legacyClass(itemID)
- local fn=(C_Item and C_Item.GetItemInfo) or GetItemInfo
- if type(fn)~='function' then return nil end
- local ok,_,_,quality,_,_,class=pcall(fn,itemID)
- if not ok or secret(quality) or secret(class) then return nil end
- if quality==0 then return 'Junk' end
- if class=='Armor' or class=='Weapon' then return 'Equipment' end
- if class=='Consumable' then return 'Consumables' end
- if class=='Trade Goods' then return 'Crafting / Other Reagents' end
- if class=='Quest' then return 'Quest Items' end
- if class=='Recipe' then return 'Recipes / Other Professions' end
- return nil
-end
-local function classifyItem(item,id)
+local function classifyItem(item)
  local quality=item.quality
  if type(quality)=='number' and not secret(quality) and quality==0 then return 'Junk' end
- local classID,subclassID=itemClassInfo(id)
- if classID==nil then return legacyClass(id) or 'Miscellaneous' end
+ local facts=ns.ItemClassification and ns.ItemClassification:GetItemFacts(item)
+ local classID=facts and facts.classID
+ local subclassID=facts and facts.subclassID
+ if classID==nil then
+  local itemQuality=facts and facts.quality
+  if type(itemQuality)=='number' and not secret(itemQuality) and itemQuality==0 then return 'Junk' end
+  local className=facts and facts.itemType
+  if className=='Armor' or className=='Weapon' then return 'Equipment' end
+  if className=='Consumable' then return 'Consumables' end
+  if className=='Trade Goods' then return 'Crafting / Other Reagents' end
+  if className=='Quest' then return 'Quest Items' end
+  if className=='Recipe' then return 'Recipes / Other Professions' end
+  return 'Miscellaneous'
+ end
 
  local consumable=enumValue('ItemClass','Consumable',0)
  local weapon=enumValue('ItemClass','Weapon',2)
@@ -113,7 +102,7 @@ function C:Classify(item)
  local id=item.id
  if type(id)~='number' or secret(id) then return 'Miscellaneous' end
  if id==6948 then return 'Consumables' end
- return classifyItem(item,id)
+ return classifyItem(item)
 end
 function C:Group(items)
  local groups={}
@@ -590,23 +579,19 @@ function C:GroupKey(item,category,grouping)
  end
  if not item.id or secret(item.id) then return 'Unknown' end
  if choice=='Type' or choice=='Slot' then
-  local fn=(C_Item and C_Item.GetItemInfo) or GetItemInfo
-  if type(fn)~='function' then return 'Unknown' end
-  local ok,_,_,_,_,_,typeName,subtype,_,equipLoc=pcall(fn,item.id)
-  if not ok then return 'Unknown' end
-  local value=choice=='Type' and (subtype or typeName) or equipLoc
-  return not secret(value) and value and value~='' and tostring(value) or 'Unknown'
+  local facts=ns.ItemClassification and ns.ItemClassification:GetItemFacts(item)
+  if not facts then return 'Unknown' end
+  local value=choice=='Type' and (facts.itemSubType or facts.itemType) or facts.equipSlot
+  return value and tostring(value) or 'Unknown'
  end
  if choice=='Expansion' then
-  if C_Item and type(C_Item.GetItemInfo)=='function' then
-   -- expansionID is the 15th GetItemInfo return.
-   local ok,expansion=pcall(function() return select(15,C_Item.GetItemInfo(item.id)) end)
-   if ok and type(expansion)=='number' and not secret(expansion) then
-    local label=_G['EXPANSION_NAME'..tostring(expansion)]
-    if type(label)=='string' and label~='' then return label end
-    local fallback={[0]='Classic',[1]='The Burning Crusade',[2]='Wrath of the Lich King',[3]='Cataclysm',[4]='Mists of Pandaria',[5]='Warlords of Draenor',[6]='Legion',[7]='Battle for Azeroth',[8]='Shadowlands',[9]='Dragonflight',[10]='The War Within',[11]='Midnight'}
-    return fallback[expansion] or ('Unknown expansion ('..expansion..')')
-   end
+  local facts=ns.ItemClassification and ns.ItemClassification:GetItemFacts(item)
+  local expansion=facts and facts.expansionID
+  if type(expansion)=='number' then
+   local label=_G['EXPANSION_NAME'..tostring(expansion)]
+   if type(label)=='string' and label~='' then return label end
+   local fallback={[0]='Classic',[1]='The Burning Crusade',[2]='Wrath of the Lich King',[3]='Cataclysm',[4]='Mists of Pandaria',[5]='Warlords of Draenor',[6]='Legion',[7]='Battle for Azeroth',[8]='Shadowlands',[9]='Dragonflight',[10]='The War Within',[11]='Midnight'}
+   return fallback[expansion] or ('Unknown expansion ('..expansion..')')
   end
  end
  -- Upgrade track requires a supported, verified upgrade API.

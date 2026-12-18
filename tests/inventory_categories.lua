@@ -92,6 +92,7 @@ local function loadAddonFile(path)
  assert(chunk,err)
  chunk('ArmoryPrototype',namespace)
 end
+loadAddonFile('Core/Items/ItemClassification.lua')
 loadAddonFile('Modules/Bags/InventoryCategories.lua')
 loadAddonFile('Modules/Bags/CategoryEngine.lua')
 

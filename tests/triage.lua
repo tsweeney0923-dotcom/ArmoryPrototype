@@ -78,11 +78,16 @@ time = function() return 1234 end
 
 ArmoryPrototypeDB = savedDB
 local triageNS = {}
+local classificationChunk = assert(loadfile('Core/Items/ItemClassification.lua'))
+classificationChunk('ArmoryPrototype', triageNS)
 local chunk = assert(loadfile('Modules/Bags/Triage.lua'))
 chunk('ArmoryPrototype', triageNS)
 
 local T = triageNS.Triage
 assert(T and type(T.Evaluate) == 'function')
+assert(T:IsQuestItem({id = 999}), 'shared facts must preserve quest-item identification')
+assert(T:IsPossibleDisenchant({id = 500, quality = 2, enchanting = true}),
+  'shared equipment facts must preserve possible-disenchant detection')
 
 local originalGetItemInfo = C_Item.GetItemInfo
 C_Item.GetItemInfo = function()

@@ -20,6 +20,7 @@ Core\QuestTrackerController.lua
 
 UI\Theme.lua
 UI\PanelTemplate.lua
+Core\Items\ItemClassification.lua
 Modules\Bags\InventoryData.lua
 Modules\Bags\BankData.lua
 Modules\Bags\InventoryCategories.lua
