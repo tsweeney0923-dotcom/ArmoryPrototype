@@ -41,6 +41,9 @@ local pendingProfileReset = nil
 local pendingStartupApply = false
 
 local function DeepCopy(value, seen)
+    if ns.ProfileSchema and ns.ProfileSchema.DeepCopy then
+        return ns.ProfileSchema:DeepCopy(value)
+    end
     if type(value) ~= 'table' then return value end
     seen = seen or {}
     if seen[value] then return seen[value] end
@@ -53,6 +56,9 @@ local function DeepCopy(value, seen)
 end
 
 local function ValidName(name)
+    if ns.ProfileSchema and ns.ProfileSchema.ValidName then
+        return ns.ProfileSchema:ValidName(name)
+    end
     if type(name) ~= 'string' then return nil end
     name = name:match('^%s*(.-)%s*$')
     if name == '' or #name > 64 or name:find('[%c]') then return nil end
@@ -80,6 +86,9 @@ local function ProfileSettings(settings)
 end
 
 local function SanitizeProfileConfiguration(configuration)
+    if ns.ProfileSchema and ns.ProfileSchema.Sanitize then
+        return ns.ProfileSchema:Sanitize(configuration)
+    end
     local result = DeepCopy(type(configuration) == 'table' and configuration or {})
     result.enhancedQoLPlus = nil
     result.inventoryCache = nil

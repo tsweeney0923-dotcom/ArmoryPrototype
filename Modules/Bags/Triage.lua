@@ -13,6 +13,9 @@ local function secret(value)
 end
 
 local function db()
+    if ns.TriagePersistence and ns.TriagePersistence.EnsureDB then
+        return ns.TriagePersistence:EnsureDB()
+    end
     ArmoryPrototypeDB = ArmoryPrototypeDB or {}
     ArmoryPrototypeDB.triage = ArmoryPrototypeDB.triage or {}
     local cfg = ArmoryPrototypeDB.triage
@@ -42,6 +45,9 @@ local function db()
 end
 
 local function itemKey(item)
+    if ns.TriagePersistence and ns.TriagePersistence.GetItemKey then
+        return ns.TriagePersistence:GetItemKey(item)
+    end
     if not item then return nil end
     if type(item.identity) == 'string' and not secret(item.identity) then return item.identity end
     if type(item.guid) == 'string' and not secret(item.guid) then return 'guid:' .. item.guid end

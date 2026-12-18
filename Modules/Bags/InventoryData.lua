@@ -25,15 +25,24 @@ local function isPositiveInteger(value)
  return type(value)=='number' and not secret(value) and value==value and value%1==0 and value>0
 end
 local function signature(id,link)
+ if ns.InventoryIdentity and ns.InventoryIdentity.Signature then
+  return ns.InventoryIdentity:Signature(id,link)
+ end
  if secret(link) or not isPositiveInteger(id) or type(link)~='string' or link=='' then return nil end
  return tostring(id)..'\031'..link
 end
 local function fallbackIdentity(itemSignature,bag,slot,equipment)
+ if ns.InventoryIdentity and ns.InventoryIdentity.Fallback then
+  return ns.InventoryIdentity:Fallback(itemSignature,bag,slot,equipment)
+ end
  if not itemSignature then return nil end
  local location=equipment and 'equipment' or tostring(bag)
  return 'f:'..itemSignature..'\031'..location..':'..tostring(slot)
 end
 local function itemGUID(bag,slot,equipment)
+ if ns.InventoryIdentity and ns.InventoryIdentity.GetGUID then
+  return ns.InventoryIdentity:GetGUID(bag,slot,equipment)
+ end
  if type(ItemLocation)~='table' or type(C_Item)~='table'
    or type(C_Item.GetItemGUID)~='function' then return nil end
  local ok,location
@@ -59,6 +68,9 @@ function D:GetLiveItemIdentity(bag,slot,id,link)
  return guid and 'g:'..guid or fallbackIdentity(itemSignature,bag,slot,false),guid
 end
 local function itemBinding(bag,slot,equipment)
+ if ns.InventoryIdentity and ns.InventoryIdentity.GetBinding then
+  return ns.InventoryIdentity:GetBinding(bag,slot,equipment)
+ end
  if type(ItemLocation)~='table' or type(C_Item)~='table' then return nil,nil end
  local ok,location
  if equipment then

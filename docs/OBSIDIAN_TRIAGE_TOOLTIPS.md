@@ -37,8 +37,15 @@ preferences remain unchanged and missing new fields receive the defaults above.
 
 ## Context and safety
 
-The presenter preserves existing Blizzard tooltip content and appends lines.
-It does not replace the tooltip, hide item lines, or alter comparison frames.
+The presenter preserves existing Blizzard tooltip content and appends lines. Duplicate tracking
+is reset on `OnTooltipCleared`/`OnHide`, and is also keyed by item, Shift state and active tooltip
+preferences so the same item can be appended after clear/reuse and preference changes cannot leave
+an old signature active.
+
+Shift and preference refreshes use a context-specific refresh callback when the Armory consumer
+provides one. Blizzard tooltips use `RefreshData` where available. The presenter does not use a
+generic hyperlink rebuild for active tooltip refresh.
+It does not replace normal tooltip ownership or alter comparison frames.
 No item facts are persisted. Vendor price display comes from the existing
 Triage evaluation/vendor API and remains informational; it does not imply that
 an item is safe to sell or destroy.

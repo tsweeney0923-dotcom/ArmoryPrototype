@@ -58,6 +58,8 @@ CreateFrame = function()
  return frame
 end
 
+local identityChunk = assert(loadfile('Modules/Bags/Inventory/ItemIdentity.lua'))
+identityChunk('ArmoryPrototype', namespace)
 local chunk, err = loadfile('Modules/Bags/InventoryData.lua')
 assert(chunk, err)
 chunk('ArmoryPrototype', namespace)

@@ -134,7 +134,19 @@ local function addTriageTooltipDetails(button)
  if not item or not ns.Triage then return end
  getVendorPrice(item)
  if ns.ItemTooltipPresenter then
-  ns.ItemTooltipPresenter:AppendArmory(GameTooltip,item)
+  local refresh=function()
+   if not button.item then return end
+   GameTooltip:Hide()
+   GameTooltip:SetOwner(button,'ANCHOR_RIGHT')
+   if button.item.link and GameTooltip.SetHyperlink then
+    GameTooltip:SetHyperlink(button.item.link)
+   else
+    GameTooltip:SetText(button.item.name or 'Cached item')
+   end
+   ns.ItemTooltipPresenter:AppendArmory(GameTooltip,button.item,refresh)
+   GameTooltip:Show()
+  end
+  ns.ItemTooltipPresenter:AppendArmory(GameTooltip,item,refresh)
  else
   ns.TriageExplanation:Append(GameTooltip,item)
  end
@@ -153,7 +165,7 @@ local function refreshTriageTooltip(itemID)
  else
   GameTooltip:SetText(button.item.name or 'Item')
  end
- if mode=='triage' then
+ if ns.Triage then
   addTriageTooltipDetails(button)
  elseif not (issecretvalue and issecretvalue(button.item.quality)) and button.item.quality==0 then
   addVendorTooltipDetails(button.item,getVendorPrice(button.item))
@@ -227,11 +239,11 @@ local function makeSlot(live,item)
   b:HookScript('OnEnter',function(self)
    if not self.item then return end
    selectedTriageButton=self
-   if mode=='triage' and ns.Triage then
-    selectedTriageItem=self.item
-    addTriageTooltipDetails(self)
-   elseif not (issecretvalue and issecretvalue(self.item.quality)) and self.item.quality==0 then
-    addVendorTooltipDetails(self.item,getVendorPrice(self.item))
+    if ns.Triage then
+     selectedTriageItem=self.item
+     addTriageTooltipDetails(self)
+    elseif not (issecretvalue and issecretvalue(self.item.quality)) and self.item.quality==0 then
+     addVendorTooltipDetails(self.item,getVendorPrice(self.item))
    end
    if self.armoryIndicatorDetails and self.armoryIndicatorDetails~='' then
     GameTooltip:AddLine('Indicators: '..self.armoryIndicatorDetails,.85,.85,.85)

@@ -5,7 +5,8 @@ ns.ItemTooltipPresenter = ns.ItemTooltipPresenter or {}
 local Presenter = ns.ItemTooltipPresenter
 
 Presenter.initialized = Presenter.initialized or false
-Presenter.registeredFrames = Presenter.registeredFrames or {}
+Presenter.registeredFrames = Presenter.registeredFrames or setmetatable({}, {__mode = 'k'})
+Presenter.activeTooltips = Presenter.activeTooltips or setmetatable({}, {__mode = 'k'})
 Presenter.shiftRefreshPending = false
 
 local function secret(value)
@@ -66,13 +67,44 @@ local function sectionSignature(item)
     local link = type(item.link) == 'string' and item.link or ''
     local id = type(item.id) == 'number' and tostring(item.id) or ''
     local shift = (type(IsShiftKeyDown) == 'function' and IsShiftKeyDown()) and '1' or '0'
-    return id .. '\031' .. link .. '\031' .. shift
+    local p = preferences()
+    local enabled = p.enabled ~= false and '1' or '0'
+    local location = type(p.tooltipLocation) == 'string' and p.tooltipLocation or 'both'
+    local detail = p.tooltipDetailedShift ~= false and '1' or '0'
+    local vendor = p.tooltipVendorValue ~= false and '1' or '0'
+    local verbosity = type(p.tooltipVerbosity) == 'string' and p.tooltipVerbosity or 'compact'
+    return table.concat({
+        id, link, shift, enabled, location, detail, vendor, verbosity
+    }, '\031')
 end
 
-function Presenter:AppendArmory(tooltip, item)
+local function resetTooltipState(tooltip)
+    if not tooltip then return end
+    tooltip._armoryTriageSignature = nil
+    tooltip._armoryTriageArmorySignature = nil
+    tooltip._armoryTriageItem = nil
+    tooltip._armoryTriageRefreshCallback = nil
+end
+
+local function registerActiveTooltip(tooltip)
+    if tooltip then Presenter.activeTooltips[tooltip] = true end
+end
+
+function Presenter:ResetTooltip(tooltip)
+    resetTooltipState(tooltip)
+end
+
+function Presenter:AppendArmory(tooltip, item, refreshCallback)
     local p = preferences()
-    if not locationAllows(p.tooltipLocation, true, false) then return false end
+    if p.enabled == false or not locationAllows(p.tooltipLocation, true, false) then
+        resetTooltipState(tooltip)
+        return false
+    end
     if not ns.TriageExplanation then return false end
+    registerActiveTooltip(tooltip)
+    if type(refreshCallback) == 'function' then
+        tooltip._armoryTriageRefreshCallback = refreshCallback
+    end
     local signature = sectionSignature(item)
     if signature and tooltip._armoryTriageArmorySignature == signature then return false end
     if signature and tooltip._armoryTriageSignature == signature then
@@ -87,11 +119,18 @@ function Presenter:AppendArmory(tooltip, item)
     return appended
 end
 
-function Presenter:AppendBlizzard(tooltip, item)
+function Presenter:AppendBlizzard(tooltip, item, refreshCallback)
     local p = preferences()
-    if not locationAllows(p.tooltipLocation, false, true) then return false end
+    if p.enabled == false or not locationAllows(p.tooltipLocation, false, true) then
+        resetTooltipState(tooltip)
+        return false
+    end
     if isComparisonTooltip(tooltip) then return false end
     if not ns.TriageExplanation then return false end
+    registerActiveTooltip(tooltip)
+    if type(refreshCallback) == 'function' then
+        tooltip._armoryTriageRefreshCallback = refreshCallback
+    end
     local signature = sectionSignature(item)
     if signature and tooltip._armoryTriageArmorySignature == signature then return false end
     if signature and tooltip._armoryTriageSignature == signature then return false end
@@ -111,6 +150,13 @@ end
 local function fallbackHook(tooltip)
     if Presenter.registeredFrames[tooltip] then return end
     Presenter.registeredFrames[tooltip] = true
+    local function cleared(self)
+        resetTooltipState(self)
+    end
+    if tooltip.HookScript then
+        tooltip:HookScript('OnTooltipCleared', cleared)
+        tooltip:HookScript('OnHide', cleared)
+    end
     if tooltip.HookScript then
         tooltip:HookScript('OnTooltipSetItem', function(self)
             postCall(self, nil)
@@ -119,17 +165,27 @@ local function fallbackHook(tooltip)
 end
 
 function Presenter:RefreshActive()
-    local tooltip = GameTooltip
-    if not tooltip or not tooltip.IsShown or not tooltip:IsShown() then return end
-    if not tooltip._armoryTriageSignature then return end
-    local item = tooltip._armoryTriageItem
-    if not item or not item.link then
-        tooltip._armoryTriageSignature = nil
-        return
+    local tooltips = {}
+    if GameTooltip then tooltips[#tooltips + 1] = GameTooltip end
+    for tooltip in pairs(Presenter.activeTooltips) do
+        local found = false
+        for _, existing in ipairs(tooltips) do
+            if existing == tooltip then found = true; break end
+        end
+        if not found then tooltips[#tooltips + 1] = tooltip end
     end
-    tooltip._armoryTriageSignature = nil
-    if tooltip.SetHyperlink then
-        tooltip:SetHyperlink(item.link)
+    for _, tooltip in ipairs(tooltips) do
+        if tooltip and tooltip.IsShown and tooltip:IsShown()
+            and (tooltip._armoryTriageSignature or tooltip._armoryTriageArmorySignature) then
+            tooltip._armoryTriageSignature = nil
+            tooltip._armoryTriageArmorySignature = nil
+            local callback = tooltip._armoryTriageRefreshCallback
+            if type(callback) == 'function' then
+                pcall(callback)
+            elseif tooltip.RefreshData and type(tooltip.RefreshData) == 'function' then
+                pcall(tooltip.RefreshData, tooltip)
+            end
+        end
     end
 end
 

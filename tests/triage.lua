@@ -81,6 +81,8 @@ ArmoryPrototypeDB = savedDB
 local triageNS = {}
 local classificationChunk = assert(loadfile('Core/Items/ItemClassification.lua'))
 classificationChunk('ArmoryPrototype', triageNS)
+local persistenceChunk = assert(loadfile('Modules/Bags/Triage/TriagePersistence.lua'))
+persistenceChunk('ArmoryPrototype', triageNS)
 local chunk = assert(loadfile('Modules/Bags/Triage.lua'))
 chunk('ArmoryPrototype', triageNS)
 

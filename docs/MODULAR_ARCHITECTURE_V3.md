@@ -44,8 +44,15 @@ receive-drag transaction paths and retains the original inline guard as a fallba
   registration/control refactor without a demonstrated behavior benefit.
 
 ## Phase 3 status
+The standalone inventory identity, Triage persistence and profile schema modules are registered
+in the TOC and directly consumed by their existing owners:
 
-The standalone inventory identity, Triage persistence and profile schema modules are preserved
-for review, but the environment did not permit completing their TOC registration and direct
-consumer forwarding. Existing runtime files retain fallback behavior and no SavedVariables or
-public API changes.
+- `InventoryData:GetLiveItemIdentity` forwards signatures, GUIDs and fallback identities to
+  `ns.InventoryIdentity`.
+- `Triage.lua` forwards database initialization and item-key construction to
+  `ns.TriagePersistence`; Triage remains the public decision authority.
+- `ProfileManager` forwards deep copy, profile-name validation and profile snapshot sanitization
+  to `ns.ProfileSchema`; migration and profile application remain in `ProfileManager`.
+
+Compatibility fallbacks remain in place for older or standalone-load environments. No
+SavedVariables schema or public namespace API changes are introduced.

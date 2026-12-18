@@ -139,10 +139,26 @@ T:SetPreference('tooltipLocation', 'armory')
 local armoryLines = {}
 local armoryTooltip = {
     AddLine = function(_, text) armoryLines[#armoryLines + 1] = text end,
+    IsShown = function() return true end,
 }
 assert(namespace.ItemTooltipPresenter:AppendArmory(armoryTooltip, {id = 500, quality = 2}))
 assert(armoryLines[2] == 'OBSIDIAN TRIAGE')
 assert(namespace.ItemTooltipPresenter:AppendBlizzard(armoryTooltip, {id = 500, quality = 2}) == false)
+
+local armoryRefreshes = 0
+namespace.ItemTooltipPresenter:AppendArmory(armoryTooltip, {id = 500, quality = 2}, function()
+    armoryRefreshes = armoryRefreshes + 1
+end)
+namespace.ItemTooltipPresenter:RefreshActive()
+assert(armoryRefreshes == 1, 'Shift/preference refresh must use a context callback')
+assert(namespace.ItemTooltipPresenter:AppendArmory(armoryTooltip, {id = 500, quality = 2}) == true,
+    'the same item must append once after its refreshed context lifecycle is reset')
+namespace.ItemTooltipPresenter:ResetTooltip(armoryTooltip)
+assert(namespace.ItemTooltipPresenter:AppendArmory(armoryTooltip, {id = 500, quality = 2}) == true,
+    'ResetTooltip must allow the same item after tooltip clear')
+namespace.ItemTooltipPresenter:ResetTooltip(armoryTooltip)
+assert(namespace.ItemTooltipPresenter:AppendArmory(armoryTooltip, {id = 502, quality = 2}) == true,
+    'a different item on a reused tooltip must receive its explanation')
 
 T:SetPreference('tooltipLocation', 'blizzard')
 GameTooltip.lines = {}
