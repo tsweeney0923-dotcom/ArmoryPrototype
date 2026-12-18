@@ -157,7 +157,7 @@ local function readFullInfo(lookup)
         itemLink = safeString(values[3]),
         quality = safeNumber(values[4]),
         itemLevel = safeNumber(values[5]),
-        itemType = safeString(values[7]),
+        itemType = safeString(values[7]) or safeString(values[8]),
         itemSubType = safeString(values[8]),
         equipSlot = safeString(values[10]),
         classID = safeNumber(values[13]),
@@ -248,7 +248,14 @@ function Classification:GetItemFacts(reference, forceRefresh)
     local key = cacheKey(itemID, itemLink)
     if forceRefresh then self:Invalidate(reference) end
     if key and not forceRefresh and self.cache[key] then
-        return copyFacts(self.cache[key])
+        local cached = copyFacts(self.cache[key])
+        if cached.itemName == nil and type(reference) == 'table' then
+            cached.itemName = safeString(reference.name)
+        end
+        if cached.quality == nil and type(reference) == 'table' then
+            cached.quality = safeNumber(reference.quality)
+        end
+        return cached
     end
 
     local lookup = getLookupKey(itemID, itemLink)
@@ -275,8 +282,8 @@ function Classification:GetItemFacts(reference, forceRefresh)
     local facts = {
         itemID = itemID,
         itemLink = itemLink or full.itemLink,
-        itemName = full.itemName or (type(reference) == 'table' and safeString(reference.name)),
-        quality = full.quality or (type(reference) == 'table' and safeNumber(reference.quality)),
+        itemName = full.itemName,
+        quality = full.quality,
         itemLevel = full.itemLevel,
         classID = classID,
         subclassID = subclassID,
@@ -291,11 +298,20 @@ function Classification:GetItemFacts(reference, forceRefresh)
         metadataComplete = type(full.itemName) == 'string'
             and type(full.quality) == 'number' and type(classID) == 'number',
     }
+    if facts.itemName == nil and type(reference) == 'table' then
+        facts.itemName = safeString(reference.name)
+    end
+    if facts.quality == nil and type(reference) == 'table' then
+        facts.quality = safeNumber(reference.quality)
+    end
 
     if not facts.metadataComplete then requestMetadata(itemID) end
-    if key then
+    if key and (facts.metadataComplete or type(classID) == 'number') then
+        local cachedFacts = copyFacts(facts)
+        cachedFacts.itemName = full.itemName
+        cachedFacts.quality = full.quality
         if self.cacheSize >= MAX_CACHE_ENTRIES then clearCache() end
-        self.cache[key] = facts
+        self.cache[key] = cachedFacts
         self.cacheSize = self.cacheSize + 1
     end
     return copyFacts(facts)

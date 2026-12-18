@@ -238,6 +238,9 @@ local function configureLiveButton(button)
             end
         end
         addItemLocations(self)
+        if ns.ItemTooltipPresenter and self.item then
+            ns.ItemTooltipPresenter:AppendArmory(GameTooltip, self.item)
+        end
         GameTooltip:Show()
     end)
     button:SetScript('OnClick', function(self, mouseButton)
@@ -287,6 +290,9 @@ local function configureCachedButton(button)
         end
         GameTooltip:AddLine('Cached bank item - may be outdated', 1, .7, .3)
         addItemLocations(self)
+        if ns.ItemTooltipPresenter and self.item then
+            ns.ItemTooltipPresenter:AppendArmory(GameTooltip, self.item)
+        end
         GameTooltip:Show()
     end)
     button:SetScript('OnClick', nil)

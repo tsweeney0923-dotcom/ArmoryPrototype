@@ -26,6 +26,8 @@ Modules\Bags\BankData.lua
 Modules\Bags\InventoryCategories.lua
 Modules\Bags\CategoryEngine.lua
 Modules\Bags\Triage.lua
+Modules\Bags\Triage\TriageExplanation.lua
+Core\UI\ItemTooltipPresenter.lua
 Modules\Bags\ItemLocations.lua
 Modules\Bags\InventoryWindow.lua
 Modules\Bags\BankWindow.lua

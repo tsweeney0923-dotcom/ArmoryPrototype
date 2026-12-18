@@ -28,6 +28,7 @@ C_Item = {
   end,
   GetItemInfoInstant = function(id)
     if id == 500 then return id, nil, nil, nil, nil, 4, nil end
+    if id == 999 then return id, nil, nil, nil, nil, 12, nil end
     return id, nil, nil, nil, nil, 15, nil
   end,
   IsItemBindToAccountUntilEquip = function() return false end,
@@ -88,6 +89,9 @@ assert(T and type(T.Evaluate) == 'function')
 assert(T:IsQuestItem({id = 999}), 'shared facts must preserve quest-item identification')
 assert(T:IsPossibleDisenchant({id = 500, quality = 2, enchanting = true}),
   'shared equipment facts must preserve possible-disenchant detection')
+local explanationChunk = assert(loadfile('Modules/Bags/Triage/TriageExplanation.lua'))
+explanationChunk('ArmoryPrototype', triageNS)
+assert(triageNS.TriageExplanation and type(triageNS.TriageExplanation.Append) == 'function')
 
 local originalGetItemInfo = C_Item.GetItemInfo
 C_Item.GetItemInfo = function()
