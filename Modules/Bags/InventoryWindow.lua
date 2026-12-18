@@ -134,17 +134,18 @@ local function addTriageTooltipDetails(button)
  if not item or not ns.Triage then return end
  getVendorPrice(item)
  if ns.ItemTooltipPresenter then
-  local refresh=function()
-   if not button.item then return end
-   GameTooltip:Hide()
-   GameTooltip:SetOwner(button,'ANCHOR_RIGHT')
-   if button.item.link and GameTooltip.SetHyperlink then
-    GameTooltip:SetHyperlink(button.item.link)
-   else
-    GameTooltip:SetText(button.item.name or 'Cached item')
+  local refresh
+  if ns.ItemTooltipPresenter:CanRefresh(GameTooltip) then
+   refresh=function()
+    local result=GameTooltip:RefreshData()
+    if button.item and button.item.offline then
+     GameTooltip:AddLine('Cached inventory - may be outdated',1,.7,.3)
+    end
+    if button.armoryIndicatorDetails and button.armoryIndicatorDetails~='' then
+     GameTooltip:AddLine('Indicators: '..button.armoryIndicatorDetails,.85,.85,.85)
+    end
+    return result
    end
-   ns.ItemTooltipPresenter:AppendArmory(GameTooltip,button.item,refresh)
-   GameTooltip:Show()
   end
   ns.ItemTooltipPresenter:AppendArmory(GameTooltip,item,refresh)
  else

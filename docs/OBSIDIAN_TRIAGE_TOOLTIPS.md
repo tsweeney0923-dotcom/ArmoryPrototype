@@ -39,13 +39,37 @@ preferences remain unchanged and missing new fields receive the defaults above.
 
 The presenter preserves existing Blizzard tooltip content and appends lines. Duplicate tracking
 is reset on `OnTooltipCleared`/`OnHide`, and is also keyed by item, Shift state and active tooltip
-preferences so the same item can be appended after clear/reuse and preference changes cannot leave
-an old signature active.
+preferences.
 
-Shift and preference refreshes use a context-specific refresh callback when the Armory consumer
-provides one. Blizzard tooltips use `RefreshData` where available. The presenter does not use a
-generic hyperlink rebuild for active tooltip refresh.
-It does not replace normal tooltip ownership or alter comparison frames.
+On a visible tooltip, preference changes refresh only when the tooltip exposes both
+`GetPrimaryTooltipInfo()` with current primary data and `RefreshData()`. The Retail UI source
+defines `GameTooltipDataMixin:RefreshData()` as calling `RebuildFromTooltipInfo()`, and
+`TooltipDataHandlerMixin:RebuildFromTooltipInfo()` rebuilds the saved data entries, re-fetching
+getter-backed data and clearing/repopulating the tooltip. Tooltip data post-call handlers run
+again during that rebuild. This retains the original item getter and arguments rather than
+replacing a bag, bank, chat, or loot tooltip with a generic hyperlink. Armory Inventory and Bank
+callbacks use this same data refresh path and then restore their own cached-item/location/
+indicator annotations.
+
+If primary tooltip data is unavailable, the method is missing, or a refresh callback errors or
+returns `false`, the presenter leaves the current tooltip untouched and blocks further Triage
+appends to that frame until `OnTooltipCleared` or `OnHide`. This is the conservative fallback:
+the currently displayed content may remain until the tooltip naturally clears, but the code does
+not erase native/other-addon lines or layer another potentially stale explanation over it.
+Future tooltip displays use the updated preference. Tooltip callback handlers from other addons
+are expected to run again through the normal data refresh path.
+
+The source inspection was against the current `Gethe/wow-ui-source` live branch:
+`Interface/AddOns/Blizzard_GameTooltip/Mainline/GameTooltip.lua`,
+`GameTooltipDataMixin:RefreshData`, and
+`Interface/AddOns/Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua`,
+`TooltipDataHandlerMixin:RebuildFromTooltipInfo`:
+
+- [GameTooltip.lua:959-962](https://github.com/Gethe/wow-ui-source/blob/live/Interface/AddOns/Blizzard_GameTooltip/Mainline/GameTooltip.lua#L959-L962)
+- [TooltipDataHandler.lua:358-389](https://github.com/Gethe/wow-ui-source/blob/live/Interface/AddOns/Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua#L358-L389)
+
+The live branch is newer than the addon's declared Retail target; exact Retail 12.0.1 behavior
+still requires in-game acceptance testing.
 No item facts are persisted. Vendor price display comes from the existing
 Triage evaluation/vendor API and remains informational; it does not imply that
 an item is safe to sell or destroy.

@@ -239,16 +239,13 @@ local function configureLiveButton(button)
         end
         addItemLocations(self)
         if ns.ItemTooltipPresenter and self.item then
-            local refresh = function()
-                if not self.item then return end
-                GameTooltip:Hide()
-                GameTooltip:SetOwner(self, 'ANCHOR_RIGHT')
-                if self.item.link and GameTooltip.SetHyperlink then
-                    GameTooltip:SetHyperlink(self.item.link)
+            local refresh
+            if ns.ItemTooltipPresenter:CanRefresh(GameTooltip) then
+                refresh = function()
+                    local result = GameTooltip:RefreshData()
+                    addItemLocations(self)
+                    return result
                 end
-                addItemLocations(self)
-                ns.ItemTooltipPresenter:AppendArmory(GameTooltip, self.item, refresh)
-                GameTooltip:Show()
             end
             ns.ItemTooltipPresenter:AppendArmory(GameTooltip, self.item, refresh)
         end
@@ -347,19 +344,14 @@ local function configureCachedButton(button)
         GameTooltip:AddLine('Cached bank item - may be outdated', 1, .7, .3)
         addItemLocations(self)
         if ns.ItemTooltipPresenter and self.item then
-            local refresh = function()
-                if not self.item then return end
-                GameTooltip:Hide()
-                GameTooltip:SetOwner(self, 'ANCHOR_RIGHT')
-                if self.item.link and GameTooltip.SetHyperlink then
-                    GameTooltip:SetHyperlink(self.item.link)
-                else
-                    GameTooltip:SetText(self.item.name or 'Cached bank item')
+            local refresh
+            if ns.ItemTooltipPresenter:CanRefresh(GameTooltip) then
+                refresh = function()
+                    local result = GameTooltip:RefreshData()
+                    GameTooltip:AddLine('Cached bank item - may be outdated', 1, .7, .3)
+                    addItemLocations(self)
+                    return result
                 end
-                GameTooltip:AddLine('Cached bank item - may be outdated', 1, .7, .3)
-                addItemLocations(self)
-                ns.ItemTooltipPresenter:AppendArmory(GameTooltip, self.item, refresh)
-                GameTooltip:Show()
             end
             ns.ItemTooltipPresenter:AppendArmory(GameTooltip, self.item, refresh)
         end
