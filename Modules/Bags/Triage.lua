@@ -697,6 +697,14 @@ function T:GetCollectionStatus(item)
 end
 
 function T:GetVendorPrice(item)
+    if ns.TriageValuation and ns.TriageValuation.GetVendorPrice then
+        local value = ns.TriageValuation:GetVendorPrice(item)
+        if value ~= nil then return value end
+    end
+    if ns.ItemValue and ns.ItemValue.GetVendorPrice then
+        local value = ns.ItemValue:GetVendorPrice(item)
+        if value ~= nil then return value end
+    end
     if not item then return nil end
     local itemInfo = item.link or item.id
     if itemInfo == nil or secret(itemInfo) then return nil end

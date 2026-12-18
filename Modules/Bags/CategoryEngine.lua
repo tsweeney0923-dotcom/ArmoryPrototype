@@ -97,6 +97,9 @@ function C:SetViewMode(mode)
 end
 
 function C:PackCategoryBlocks(blocks,viewportWidth,horizontalSpacing,verticalSpacing)
+ if ns.CategoryPacking and ns.CategoryPacking.Pack then
+  return ns.CategoryPacking:Pack(blocks,viewportWidth,horizontalSpacing,verticalSpacing)
+ end
  local placed,totalHeight={},0
  for index,block in ipairs(blocks) do
   local bestX,bestY=0,math.huge

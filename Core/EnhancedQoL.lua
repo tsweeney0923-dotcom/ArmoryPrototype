@@ -157,6 +157,11 @@ end
 local pendingVendorInfo = {}
 local vendorLookupErrors = {}
 local function getJunkPrice(item)
+    if ns.ItemValue and ns.ItemValue.GetVendorPrice then
+        local value = ns.ItemValue:GetVendorPrice(item)
+        if value ~= nil then return value end
+    end
+    -- Compatibility fallback retained if the shared module is unavailable.
     local id = safeNumber(item.itemID)
     local link = item.hyperlink
     if not isSecret(link) and type(link) == 'string' and link ~= ''

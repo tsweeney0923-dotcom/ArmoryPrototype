@@ -87,6 +87,10 @@ local function moneyText(value)
  return ('%dg %ds %dc'):format(math.floor(value/10000),math.floor((value%10000)/100),value%100)
 end
 local function getVendorPrice(item)
+ if ns.ItemValue and ns.ItemValue.GetVendorPrice then
+  local value=ns.ItemValue:GetVendorPrice(item)
+  if value~=nil then return value end
+ end
  if not item then return nil end
  local itemID=item.id
  local itemInfo=item.link or itemID
