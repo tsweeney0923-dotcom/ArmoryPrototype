@@ -16,7 +16,8 @@ function Packing:Pack(blocks, viewportWidth, horizontalSpacing, verticalSpacing)
             candidates[#candidates + 1] = other.x + other.width + horizontalSpacing
         end
         for _, x in ipairs(candidates) do
-            if x + block.width <= viewportWidth then
+            if (block.width <= viewportWidth and x <= viewportWidth)
+                or x + block.width <= viewportWidth then
                 local y = 0
                 for _, other in ipairs(placed) do
                     if x < other.x + other.width + horizontalSpacing
@@ -26,6 +27,29 @@ function Packing:Pack(blocks, viewportWidth, horizontalSpacing, verticalSpacing)
                 end
                 if y < bestY or (y == bestY and x < bestX) then
                     bestX, bestY = x, y
+                end
+            end
+        end
+        if bestY == math.huge then
+            if block.width > viewportWidth then
+                bestX = 0
+                bestY = 0
+                for _, other in ipairs(placed) do
+                    bestY = math.max(bestY, other.y + other.height + verticalSpacing)
+                end
+            else
+                bestX, bestY = 0, math.huge
+                for _, x in ipairs(candidates) do
+                    local y = 0
+                    for _, other in ipairs(placed) do
+                        if x < other.x + other.width + horizontalSpacing
+                            and x + block.width + horizontalSpacing > other.x then
+                            y = math.max(y, other.y + other.height + verticalSpacing)
+                        end
+                    end
+                    if y < bestY or (y == bestY and x < bestX) then
+                        bestX, bestY = x, y
+                    end
                 end
             end
         end
