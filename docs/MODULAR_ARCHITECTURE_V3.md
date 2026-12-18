@@ -31,3 +31,21 @@ small, verifiable boundaries because broad moves would create unnecessary Retail
 module is loaded and retains its existing local implementation as a compatibility fallback.
 `BankWindow` validates live/cached state through `ns.BankSnapshotSafety` for click, drag, and
 receive-drag transaction paths and retains the original inline guard as a fallback.
+
+## Phase 3 extraction boundaries
+
+- `Modules/Bags/Inventory/ItemIdentity.lua` centralizes secret-safe item signatures,
+  fallback identities, GUID lookup and binding metadata without changing cache ownership.
+- `Modules/Bags/Triage/TriagePersistence.lua` centralizes Triage SavedVariables initialization
+  and item-key construction without changing Triage rules or decisions.
+- `Core/Profiles/ProfileSchema.lua` centralizes deep-copy, name validation and snapshot
+  sanitization while profile migration and application remain in `ProfileManager`.
+- `UI/SettingsPanel.lua` remains intact because extraction would require a large shared
+  registration/control refactor without a demonstrated behavior benefit.
+
+## Phase 3 status
+
+The standalone inventory identity, Triage persistence and profile schema modules are preserved
+for review, but the environment did not permit completing their TOC registration and direct
+consumer forwarding. Existing runtime files retain fallback behavior and no SavedVariables or
+public API changes.

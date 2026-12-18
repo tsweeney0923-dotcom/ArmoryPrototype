@@ -50,6 +50,9 @@ local function itemGUID(bag,slot,equipment)
  return guid
 end
 function D:GetLiveItemIdentity(bag,slot,id,link)
+ if ns.InventoryIdentity and ns.InventoryIdentity.GetLive then
+  return ns.InventoryIdentity:GetLive(bag,slot,id,link)
+ end
  local guid=itemGUID(bag,slot,false)
  local itemSignature=signature(id,link)
  if not itemSignature then return nil,guid end
