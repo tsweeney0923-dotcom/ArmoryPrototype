@@ -241,11 +241,26 @@ local function configureLiveButton(button)
         GameTooltip:Show()
     end)
     button:SetScript('OnClick', function(self, mouseButton)
-        if not liveTransactionsEnabled or inCombat()
-            or self.containerID ~= liveTab
-            or not self.containerID or not self.slot or not C_Container
-            or not verifyLiveBankState
-            or not verifyLiveBankState(currentBankType(), liveTab) then
+        local allowed = false
+        if ns.BankSnapshotSafety and ns.BankSnapshotSafety.ValidateLiveTransaction then
+            allowed = ns.BankSnapshotSafety:ValidateLiveTransaction({
+                liveMode = liveMode,
+                liveTransactionsEnabled = liveTransactionsEnabled,
+                containerID = self.containerID,
+                slot = self.slot,
+                liveTab = liveTab,
+                bankFrame = BankFrame,
+                bankType = currentBankType(),
+                verifyLiveBankState = verifyLiveBankState,
+            })
+        else
+            allowed = liveTransactionsEnabled and not inCombat()
+                and self.containerID == liveTab
+                and self.containerID and self.slot and C_Container
+                and verifyLiveBankState
+                and verifyLiveBankState(currentBankType(), liveTab)
+        end
+        if not allowed or not self.containerID or not self.slot or not C_Container then
             return
         end
         if IsModifiedClick and IsModifiedClick() then
@@ -259,16 +274,46 @@ local function configureLiveButton(button)
         end
     end)
     button:SetScript('OnDragStart', function(self)
-        if liveTransactionsEnabled and not inCombat() and self.containerID == liveTab
-            and verifyLiveBankState and verifyLiveBankState(currentBankType(), liveTab)
-            and self.containerID and self.slot and C_Container and C_Container.PickupContainerItem then
+        local allowed = false
+        if ns.BankSnapshotSafety and ns.BankSnapshotSafety.ValidateLiveTransaction then
+            allowed = ns.BankSnapshotSafety:ValidateLiveTransaction({
+                liveMode = liveMode,
+                liveTransactionsEnabled = liveTransactionsEnabled,
+                containerID = self.containerID,
+                slot = self.slot,
+                liveTab = liveTab,
+                bankFrame = BankFrame,
+                bankType = currentBankType(),
+                verifyLiveBankState = verifyLiveBankState,
+            })
+        else
+            allowed = liveTransactionsEnabled and not inCombat() and self.containerID == liveTab
+                and verifyLiveBankState and verifyLiveBankState(currentBankType(), liveTab)
+                and self.containerID and self.slot
+        end
+        if allowed and C_Container and C_Container.PickupContainerItem then
             C_Container.PickupContainerItem(self.containerID, self.slot)
         end
     end)
     button:SetScript('OnReceiveDrag', function(self)
-        if liveTransactionsEnabled and not inCombat() and self.containerID == liveTab
-            and verifyLiveBankState and verifyLiveBankState(currentBankType(), liveTab)
-            and self.containerID and self.slot and C_Container and C_Container.PickupContainerItem then
+        local allowed = false
+        if ns.BankSnapshotSafety and ns.BankSnapshotSafety.ValidateLiveTransaction then
+            allowed = ns.BankSnapshotSafety:ValidateLiveTransaction({
+                liveMode = liveMode,
+                liveTransactionsEnabled = liveTransactionsEnabled,
+                containerID = self.containerID,
+                slot = self.slot,
+                liveTab = liveTab,
+                bankFrame = BankFrame,
+                bankType = currentBankType(),
+                verifyLiveBankState = verifyLiveBankState,
+            })
+        else
+            allowed = liveTransactionsEnabled and not inCombat() and self.containerID == liveTab
+                and verifyLiveBankState and verifyLiveBankState(currentBankType(), liveTab)
+                and self.containerID and self.slot
+        end
+        if allowed and C_Container and C_Container.PickupContainerItem then
             C_Container.PickupContainerItem(self.containerID, self.slot)
         end
     end)
