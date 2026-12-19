@@ -54,8 +54,10 @@ or overwrite user data. A future deployment requires separate authorization.
 ## D. Branch and commits
 
 Branch: `feature/shared-ui-artpack-cleanup`. It retains the three existing local
-main commits and the dedicated preservation commit above. Consolidated integration
-and delivery-documentation commit IDs are reported with the final delivery.
+main commits and the dedicated preservation commit above. Integration commit:
+`19f792b0935da2c80411926a9e38323bc03fe056`. Citation correction:
+`f0de2f302d9db9760eee6cad5edb8222855750b2`. The subsequent delivery-record
+commit is identified in the final response and the branch log.
 No main commit, force push, rebase, merge or branch deletion is authorized here.
 
 ## E. Shared SettingsControls implementation
@@ -309,7 +311,10 @@ was not tested. Broad audits or unrelated fixes were not performed.
 
 ## S. PR link and merge status
 
-The delivery is one consolidated **draft** PR targeting main. The final delivery
-record supplies its URL and exact commit IDs after publication.
+Published one consolidated **draft** PR targeting main:
+[PR #20](https://github.com/tsweeney0923-dotcom/ArmoryPrototype/pull/20).
+The feature branch was pushed successfully; the initial stalled transport was
+stopped and the bounded HTTP/1.1 retry succeeded. The selling blocker remains
+explicit in the PR body; this is not merge-ready.
 No merge, automatic merge, live deployment, SavedVariables change or backup
 deletion is permitted or performed.
