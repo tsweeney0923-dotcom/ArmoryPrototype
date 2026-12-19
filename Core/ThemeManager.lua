@@ -186,6 +186,10 @@ local function CopyTextures(textures)
         end
         local isAddonPath = path:match('^Interface\\AddOns\\[%w_%-]+\\')
             or path:match('^Interface/AddOns/[%w_%-]+/')
+        local normalizedPath = path:gsub('\\', '/')
+        if normalizedPath:find('/%./') or normalizedPath:find('/%.%./') then
+            return nil, ('texture role "%s" cannot contain traversal segments.'):format(role)
+        end
         local extension = path:lower()
         local supportedFormat = extension:match('%.blp$') or extension:match('%.png$')
             or extension:match('%.tga$') or extension:match('%.jpg$')

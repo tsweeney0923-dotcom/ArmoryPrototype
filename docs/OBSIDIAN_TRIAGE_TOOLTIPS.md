@@ -1,4 +1,11 @@
-# Obsidian Triage tooltip explanations
+# Obsidian Triage tooltip explanations (historical)
+
+**RETIRED on the shared-UI feature branch.** This document preserves earlier
+design and Retail-hook investigation evidence. The presenter, explanation
+adapter, Triage Settings and their tests are no longer active. Historical
+preferences, decisions, protection records and notes remain untouched.
+Shared controls and responsive Settings now live in the architecture described
+by `SHARED_UI_INTEGRATION_REPORT.md`; native Inventory/Bank tooltips remain.
 
 ## Architecture
 

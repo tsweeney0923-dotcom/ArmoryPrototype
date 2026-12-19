@@ -13,6 +13,13 @@ local noop={'SetFrameStrata','SetMovable','SetClampedToScreen','EnableMouse',
  'SetColorTexture','SetJustifyH','SetWordWrap'}
 for _,name in ipairs(noop) do methods[name]=function() end end
 function methods:SetScript(name,callback) self.scripts[name]=callback end
+function methods:HookScript(name,callback)
+ local previous=self.scripts[name]
+ self.scripts[name]=function(...)
+  if previous then previous(...) end
+  callback(...)
+ end
+end
 function methods:RegisterEvent(name) self.events=self.events or {};self.events[name]=true end
 function methods:SetID(value) self.id=value end
 function methods:GetParent() return self.parent end
@@ -152,11 +159,29 @@ local count=0
 for _,frame in ipairs(frames) do
  if frame.item and frame.shown then
   count=count+1
-  assert(frame._armoryTriageTooltipOwner, 'inventory item buttons must identify their tooltip context')
   assert(frame.width==36 and frame.height==36, 'packing must not stretch icons')
  end
 end
 assert(count==3, 'every item must render once')
+local cachedButton
+for _,frame in ipairs(frames) do
+ if frame.item and frame.shown then cachedButton=frame;break end
+end
+local tooltipLines={}
+GameTooltip={
+ SetOwner=function() end,
+ SetHyperlink=function(_,link) tooltipLines[#tooltipLines+1]=link end,
+ AddLine=function(_,line) tooltipLines[#tooltipLines+1]=line end,
+ Show=function() end,
+ IsShown=function() return true end,
+}
+cachedButton.item.link='item:123'
+cachedButton.armoryIndicatorDetails='Quest'
+cachedButton.scripts.OnEnter(cachedButton)
+assert(tooltipLines[1]=='item:123' and tooltipLines[2]=='Cached inventory - may be outdated'
+ and tooltipLines[3]=='Indicators: Quest',
+ 'cached tooltips must retain native item data, safety warning and indicators')
+cachedButton.item.link=nil
 local handle
 for _,frame in ipairs(frames) do
  if frame.parent and frame.parent.name=='ArmoryInventoryWindow'
@@ -290,10 +315,20 @@ assert(ns.InventoryCategories:GetViewMode()=='unified', 'editable profile view c
 activeProfile='Default'
 local savedDefault=ArmoryPrototypeDB.inventoryUI.profileLayouts.Default
 assert(not ns.InventoryCategories:SetViewMode('triage'))
-assert(ns.InventoryCategories:GetViewMode()=='triage'
+assert(ns.InventoryCategories:GetViewMode()=='category'
+ and ArmoryPrototypeDB.inventoryUI.profileLayouts.Default==savedDefault,
+ 'retired views must be rejected without writing the protected profile')
+assert(not ns.InventoryCategories:SetViewMode('unified'))
+assert(ns.InventoryCategories:GetViewMode()=='unified'
  and ArmoryPrototypeDB.inventoryUI.profileLayouts.Default==savedDefault,
  'Default may change view for the session without writing its protected profile')
 activeProfile='Tester'
+local savedMode=ArmoryPrototypeDB.inventoryUI.profileLayouts.Tester.viewMode
+ArmoryPrototypeDB.inventoryUI.profileLayouts.Tester.viewMode='triage'
+assert(ns.InventoryCategories:GetViewMode()=='category'
+ and ArmoryPrototypeDB.inventoryUI.profileLayouts.Tester.viewMode=='triage',
+ 'retired saved views must fall back without altering historical settings')
+ArmoryPrototypeDB.inventoryUI.profileLayouts.Tester.viewMode=savedMode
 local reloaded={ProfileManager={GetActiveProfileName=function() return 'Tester' end}}
 assert(loadfile('Modules/Bags/InventoryCategories.lua'))('ArmoryPrototype',reloaded)
 assert(loadfile('Modules/Bags/CategoryEngine.lua'))('ArmoryPrototype',reloaded)

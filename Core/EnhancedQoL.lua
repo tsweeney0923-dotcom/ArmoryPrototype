@@ -20,56 +20,6 @@ local function safeNumber(v)
     if isSecret(v) then return nil end
     if type(v) == 'number' and v == v and v ~= math.huge and v ~= -math.huge then return v end
 end
-local function sellGrey()
-    if not prefs().sellGrey or not atMerchant or (InCombatLockdown and InCombatLockdown()) then return end
-    if type(C_Container) ~= 'table' or type(C_Container.GetContainerNumSlots) ~= 'function'
-        or type(C_Container.GetContainerItemInfo) ~= 'function'
-        or type(C_Container.UseContainerItem) ~= 'function' then return end
-    local sold = 0
-    for bag = 0, 5 do
-        local ok, count = pcall(C_Container.GetContainerNumSlots, bag)
-        if ok and type(count) == 'number' and not isSecret(count) and count >= 0 and count <= 100 then
-            for slot = count, 1, -1 do
-                local good, item = pcall(C_Container.GetContainerItemInfo, bag, slot)
-                if good and item and not isSecret(item) then
-                    local quality = item.quality
-                    local locked = item.isLocked
-                    local noValue = item.hasNoValue
-                    if not isSecret(quality) and quality == 0
-                        and not isSecret(locked) and locked ~= true
-                        and not isSecret(noValue) and noValue ~= true then
-                        local link
-                        if type(C_Container.GetContainerItemLink) == 'function' then
-                            local linkOK, value = pcall(C_Container.GetContainerItemLink, bag, slot)
-                            if linkOK and not isSecret(value) and type(value) == 'string' then link = value end
-                        end
-                        local triageItem = {
-                            id = item.itemID,
-                            link = link,
-                            quality = quality,
-                            count = item.stackCount,
-                            isLocked = locked,
-                            hasNoValue = noValue,
-                            bag = bag,
-                            slot = slot,
-                        }
-                        if ns.Triage and type(ns.Triage.CanAutoVendor) == 'function' then
-                            local safe, reason = ns.Triage:CanAutoVendor(triageItem)
-                            if not safe then
-                                if reason == 'combat-lockdown' then return end
-                            else
-                                local success = pcall(C_Container.UseContainerItem, bag, slot)
-                                if success then sold = sold + 1 end
-                            end
-                        elseif isSecret(item.itemID) or type(item.itemID) ~= 'number' then
-                        end
-                    end
-                end
-            end
-        end
-    end
-    if sold > 0 then print(('Armory QoL: attempted to sell %d grey item stacks.'):format(sold)) end
-end
 local function autoRepair()
     local mode = prefs().repairMode
     if mode == 'off' or not atMerchant or (InCombatLockdown and InCombatLockdown()) then return end
@@ -342,7 +292,7 @@ events:SetScript('OnEvent', function(_, event, itemID)
         end
         return
     end
-    if event == 'MERCHANT_SHOW' then atMerchant = true; autoRepair(); sellGrey()
+    if event == 'MERCHANT_SHOW' then atMerchant = true; autoRepair()
     elseif event == 'MERCHANT_CLOSED' then atMerchant = false end
     if not panel then build() end
     Q:Refresh()

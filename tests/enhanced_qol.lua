@@ -157,7 +157,6 @@ frames = {}
 CreateFrame = makeFrame
 ArmoryPrototypeDB = {}
 assert(loadfile('Modules/Bags/InventoryData.lua'))('ArmoryPrototype', ns)
-assert(loadfile('Modules/Bags/Triage.lua'))('ArmoryPrototype', ns)
 ns.InventoryData.GetKey = function() return 'Current-Realm' end
 ns.InventoryData.GetItems = function() return {} end
 
@@ -194,10 +193,14 @@ C_Container = {
   GetContainerItemInfo = function(bag, slot) return bag == 0 and slots[slot] or nil end,
 }
 InCombatLockdown = function() return false end
-local protectedIdentity = ns.InventoryData:GetLiveItemIdentity(0, 2, 124, 'item:124')
-ns.Triage:SetProtected({identity = protectedIdentity}, true)
-ns.Triage.CanAutoVendor = function() error('HUD must not query auto-vendor eligibility') end
 local qol, qolFrames = loadModule('Core/EnhancedQoL.lua', ns, ArmoryPrototypeDB)
+local sold = 0
+C_Container.UseContainerItem = function() sold = sold + 1 end
+qol.EnhancedQoL:SetSellGrey(true)
+qolFrames[1].OnEvent(qolFrames[1], 'MERCHANT_SHOW')
+assert(sold == 0 and ArmoryPrototypeDB.enhancedQoL.sellGrey == true,
+  'retired selling must fail closed without erasing the saved preference')
+qolFrames[1].OnEvent(qolFrames[1], 'MERCHANT_CLOSED')
 local scheduled = {}
 C_Timer = {After = function(_, callback) scheduled[#scheduled + 1] = callback end}
 qolFrames[1].OnEvent(qolFrames[1], 'PLAYER_LOGIN')
@@ -249,10 +252,6 @@ assert(status.value:find('Junk: unknown | Vendor value: unknown (incomplete)', 1
   'an item with missing quality must not be silently treated as non-junk')
 slots[4].quality = 0
 
-local cached = {id = 126, count = 1, quality = 0, bag = 0, slot = 4,
-  link = 'item:126', identity = 'g:slot-0-4', offline = true}
-local cachedValue, cachedIncomplete = ns.Triage:GetSellableJunkValue({cached})
-assert(cachedValue == 0 and cachedIncomplete, 'cached items must not enter the live sellable estimate')
 ns.InventoryData.GetItems = function() error('HUD must not read cached inventory') end
 prices[126] = 125
 qol.EnhancedQoL:Refresh()
@@ -272,10 +271,6 @@ assert(status.value:find('Junk: 1 | Vendor value: unknown (incomplete)', 1, true
 slots[4].hyperlink = 'item:126'
 qolFrames[1].OnEvent(qolFrames[1], 'BAG_UPDATE_DELAYED')
 
-ns.Triage:SetProtected({identity = 'g:slot-0-4'}, true)
-assert(status.value:find('Junk: 1 | Vendor value: 0g 1s 25c', 1, true),
-  'protecting an item must not remove its monetary value')
-ns.Triage:SetProtected({identity = 'g:slot-0-4'}, false)
 C_Item.GetItemGUID = function() return nil end
 qol.EnhancedQoL:Refresh()
 assert(status.value:find('Junk: 1 | Vendor value: 0g 1s 25c', 1, true),
@@ -286,12 +281,11 @@ qol.EnhancedQoL:Refresh()
 assert(status.value:find('Junk: 1 | Vendor value: 0g 1s 25c', 1, true),
   'combat must not suppress a read-only vendor value')
 
-ns.Triage = nil
 C_CurrencyInfo.GetCoinText = nil
 C_CurrencyInfo.GetCoinTextureString = function(amount) return 'coin-texture:' .. amount end
 qol.EnhancedQoL:Refresh()
 assert(status.value:find('Junk: 1 | Vendor value: coin-texture:125', 1, true),
-  'the HUD must work without Triage and support the Retail texture formatter')
+  'the HUD must support the Retail texture formatter')
 C_CurrencyInfo = nil
 GetCoinText = function(amount) return 'legacy:' .. amount end
 qol.EnhancedQoL:Refresh()

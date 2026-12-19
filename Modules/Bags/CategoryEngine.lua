@@ -96,11 +96,11 @@ local sessionViewModes={}
 function C:GetViewMode()
  local mode=sessionViewModes[profileName()] or self:GetLayoutSettings().viewMode
  if mode=='legacy' then mode=inventoryDB().mode end
- if mode=='unified' or mode=='triage' then return mode end
+ if mode=='unified' then return mode end
  return 'category'
 end
 function C:SetViewMode(mode)
- if mode~='category' and mode~='unified' and mode~='triage' then return false,'Invalid inventory view.' end
+ if mode~='category' and mode~='unified' then return false,'Invalid inventory view.' end
  local ok,message=self:SetLayoutOption('viewMode',mode)
  local name=profileName()
  if ok then sessionViewModes[name]=nil else sessionViewModes[name]=mode end

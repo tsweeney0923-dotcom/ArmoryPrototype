@@ -37,23 +37,22 @@ interpret missing fields as negative classifications.
 | Category identity | `Modules/Bags/InventoryCategories.lua`, `InventoryCategories:Classify`, previously read instant class/subclass IDs and applied the built-in recipe/material/collection mapping. | The order, mapping tables, legacy aliases, and manual category assignment remain there. |
 | Search metadata | `Modules/Bags/CategoryEngine.lua`, local `itemFields` previously read full `GetItemInfo` tuples and cached search fields for type, subtype, slot, quality, level, binding, crafting, class IDs, and expansion. | Query parsing, predicates, manual assignments, custom categories, and category grouping remain in CategoryEngine. Search facts now come from this service. |
 | Expansion grouping | `InventoryCategories:GroupKey` previously read expansion ID from `GetItemInfo` and converted it to the localized or fallback expansion label. | Label selection and grouping remain presentation behavior in InventoryCategories. |
-| Triage identity | `Modules/Bags/Triage.lua`, local `isQuestItem` and `isEquipment`, read item type/class IDs to identify quest and equippable items. | Protection, equipment-set, quest, collection, and crafting-reservation precedence remain in `Triage:Evaluate`. |
-| Manual decisions | `Triage:SetManual`, `Triage:GetManual`, and `Triage:Evaluate` retain manual `KEEP`, `AUCTION CANDIDATES`, `VENDOR CANDIDATES`, `POSSIBLE DISENCHANT`, and `REVIEW` behavior. Protected items still take precedence. | No shared facts authorize an action or override a manual decision. |
-| Valuation | Triage and InventoryWindow currently retrieve vendor data independently. `Triage:GetVendorPrice`, `InventoryWindow.getVendorPrice`, and Auctionator integration are not classification. | Pricing remains outside this module; no value cache or transaction behavior was moved. |
-| Profession use | `InventoryData` captures known recipes and `Triage:GetKnownProfessions` matches those cached reagents. | Character-specific profession knowledge and Triage's reservation policy remain consumer/account data, not intrinsic item facts. |
+| Former Triage consumers | Triage identity, manual decisions, protection and reservation evaluation are retired on the shared-UI branch. | Historical saved records remain; shared facts must not be mistaken for replacement sale authorization. |
+| Valuation | InventoryWindow and EnhancedQoL use the preserved ItemValue service. | Pricing remains outside classification; classification does not authorize transactions. |
+| Profession use | `InventoryData` preserves historical known-recipe records without the former Triage-only recipe scan. | Primary profession capture remains; obsolete reservation evaluation is no longer active. |
 | Inventory and bank snapshots | `InventoryData` reads live bag records; `BankData` validates and captures bank records, including name/link/quality/icon and a quest-class check. | Snapshot safety, locations, counts, and persistence remain unchanged. BankData is a future metadata consumer, not modified here. |
 
 No Inventory, Bank, category preference, Triage, profile, or layout SavedVariables
-schema changed. Existing public namespaces and methods remain intact, including
-`ns.InventoryCategories`, `ns.Triage`, and
+schema changed. Shared public namespaces and methods remain intact, including
+`ns.InventoryCategories` and
 `InventoryCategories:InvalidateSearchMetadata`. `ns.CategoryEngine` is NOT
-FOUND on `origin/main`; `Modules/Bags/CategoryEngine.lua` extends
+FOUND on the inspected baseline; `Modules/Bags/CategoryEngine.lua` extends
 `ns.InventoryCategories` directly and that actual namespace is preserved.
 
 ## Retail API evidence
 
 The addon's current TOC declares `Interface: 120001` (Retail 12.0.1). Blizzard's
-public `live` UI source confirms the API contracts used here:
+version-pinned `12.0.1` UI source documents the API contracts used here:
 
 - `Interface/AddOns/Blizzard_APIDocumentationGenerated/ItemDocumentation.lua`,
   `Item.GetItemInfo`: item-info input; the tuple includes name, link, quality,
@@ -69,15 +68,17 @@ public `live` UI source confirms the API contracts used here:
   `GET_ITEM_INFO_RECEIVED` and `ITEM_DATA_LOAD_RESULT`.
 
 Source:
-https://github.com/Gethe/wow-ui-source/blob/live/Interface/AddOns/Blizzard_APIDocumentationGenerated/ItemDocumentation.lua
+https://github.com/Gethe/wow-ui-source/blob/12.0.1/Interface/AddOns/Blizzard_APIDocumentationGenerated/ItemDocumentation.lua
 
-This verifies the current Retail source contract, but the upstream mirror does
-not expose a separate 12.0.1 branch. Exact behavior on a 12.0.1 client remains
+Version-pinned source is available. Exact behavior on a 12.0.1 client remains
 UNVERIFIED pending in-game testing. Synthetic tests in this repository are not
 Retail evidence. No protected APIs, combat-time mutations, or item transactions
 are used.
 
-## PR #17 compatibility matrix
+## Historical PR #17 compatibility matrix
+
+This matrix records the earlier integration review. Its Triage-only modules
+are now retired, not recommended for restoration.
 
 Reference only: `refactor/modular-architecture-v3` at
 `e57940bf2d0d25a740915e667a6e10dbe7ecd1f2` (PR #17). Its files were inspected
@@ -86,17 +87,17 @@ without modifying, merging, or cherry-picking that branch.
 | PR #17 module | Relationship | Integration consideration |
 |---|---|---|
 | `Core/Compatibility/ItemAPI.lua` | Direct metadata-adapter overlap. The new service delegates to `ItemAPI:GetItemInfo` and `GetItemInfoInstant` when available, with direct API fallback. | The inspected adapter omits `isCraftingReagent` from `GetItemInfo`; this service supplements that field through Blizzard's full-info API. Consider adding the field to ItemAPI and then removing the supplement. |
-| `Core/Values/ItemValue.lua` | Separate responsibility: vendor price and stack valuation. | Keep pricing there; do not move value fields into classification. TriageValuation and InventoryWindow vendor displays are future forwarding candidates. |
+| `Core/Values/ItemValue.lua` | Separate responsibility: vendor price and stack valuation. | Keep pricing there; InventoryWindow and EnhancedQoL retain it. |
 | `Modules/Bags/Categories/CategoryPacking.lua` | No overlap; pure geometry. | Keep packing independent of item facts. |
-| `Modules/Bags/Triage/TriageValuation.lua` | No classification overlap; it forwards vendor price and Auctionator estimates. | Keep valuation and Auctionator-provider behavior there. Triage rule integration remains in `Triage.lua`. |
+| `Modules/Bags/Triage/TriageValuation.lua` | Former vendor/Auctionator adapter, unrelated to classification. | Retired on the current branch. |
 | `Modules/Bags/Inventory/ItemIdentity.lua` | Adjacent but distinct: live identity, GUIDs, and binding metadata. | Do not merge identity or persistence keys into classification; preserve its item-instance semantics. |
-| `Modules/Bags/Triage/TriagePersistence.lua` | No overlap; initializes persisted Triage state and item keys. | No schema or persistence changes are needed. |
+| `Modules/Bags/Triage/TriagePersistence.lua` | Former persistence owner. | Retired; historical saved fields remain without migration. |
 | `Core/Profiles/ProfileSchema.lua` | No overlap; profile copy/sanitization boundary. | Item facts remain transient and are not profile data. |
 
-PR #17 changes `ArmoryPrototype.toc`, `Modules/Bags/CategoryEngine.lua`, and
+At the time of that review, PR #17 changed `ArmoryPrototype.toc`, `Modules/Bags/CategoryEngine.lua`, and
 `Modules/Bags/Triage.lua`, which are also changed by this branch. Its current
 `ItemAPI.lua` and `ItemValue.lua` additions should be preserved and used as
 described above during integration; reconcile the shared call sites rather than
 overwriting either branch's versions. PR #17 also extracts InventoryData and
 Triage functionality without registering/forwarding all modules in its current
-TOC, so this branch leaves those extractions untouched.
+TOC. Those Triage-only extractions are now retired; shared item services remain.

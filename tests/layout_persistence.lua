@@ -70,9 +70,15 @@ function methods:CreateTexture() return widget(self) end
 function methods:CreateFontString() return widget(self) end
 function methods:GetFrameLevel() return 1 end
 function methods:SetText(text) self.text = text end
+function methods:GetStringHeight() return 14 end
 function methods:SetAllPoints() end
 function methods:SetColorTexture() end
 function methods:SetTextColor() end
+function methods:SetParent(parent) self.parent = parent end
+function methods:GetParent() return self.parent end
+function methods:SetJustifyH() end
+function methods:Enable() self.enabled = true end
+function methods:Disable() self.enabled = false end
 function methods:SetFont() end
 function methods:SetFrameStrata() end
 function methods:SetFrameLevel() end
@@ -85,6 +91,7 @@ function methods:RegisterForClicks() end
 UIParent = widget()
 UIParent.root = true
 UIParent.scale = .8
+UIParent:SetSize(1200, 800)
 CreateFrame = function(_, _, parent) return widget(parent) end
 
 local function load(path)
@@ -111,6 +118,10 @@ end
 
 load('Core/LayoutManager.lua')
 load('Core/ProfileManager.lua')
+namespace.GetSetting = function(key) if key == 'theme' then return 'modernarmory' end end
+namespace.ApplyBorder = function() end
+load('Core/ThemeManager.lua')
+load('Core/UI/SettingsControls.lua')
 load('UI/LayoutEditor.lua')
 local manager, profiles, editor = namespace.LayoutManager, namespace.ProfileManager, namespace.LayoutEditor
 
@@ -133,6 +144,21 @@ assert(profiles:CreateProfile('Layout B'))
 assert(profiles:SelectAndApplyCharacterProfile('Layout A'))
 assert(manager:ApplySavedPositions(ArmoryPrototypeDB.layouts))
 editor:Open()
+local normalWidth = UIParent:GetWidth()
+UIParent:SetWidth(480)
+editor:Refresh()
+assert(editor.controlBar:GetWidth() == 464 and editor.controlBar:GetHeight() > 74
+    and editor.controlBar.gridBtn.points[1][1] == 'BOTTOMLEFT'
+    and editor.controlBar.snapBtn.points[1][1] == 'LEFT',
+    'narrow Layout Editor toolbars must wrap controls without shrinking switches')
+local gridBefore = manager:GetGridSettings().show
+editor.controlBar.gridBtn.scripts.OnClick()
+assert(manager:GetGridSettings().show ~= gridBefore
+    and editor.controlBar.gridBtn.checked == manager:GetGridSettings().show)
+editor.controlBar.gridBtn.scripts.OnClick()
+UIParent:SetWidth(normalWidth)
+editor:Refresh()
+assert(editor.controlBar:GetHeight() == 74)
 assert(editor.active)
 
 local overlay = editor.overlays.ActionBar1

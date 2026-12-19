@@ -22,6 +22,7 @@ end
 
 function ns.ApplyTheme()
   local r,g,b = ns.GetAccentColor()
+  if ns.SettingsControls then ns.SettingsControls.RefreshTheme() end
 
     -- Update existing Settings artwork only when the applied theme changes.
     if ns.settingsWindow and ns.settingsWindow.themeBackground and ns.ThemeManager then

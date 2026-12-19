@@ -1,142 +1,11 @@
-local methods = {}
-local widgets = {}
-local function newWidget(parent, kind)
-    local widget = setmetatable({scripts = {}, parent = parent, kind = kind, shown = true}, {
-        __index = function(_, key)
-            if methods[key] then return methods[key] end
-            if key:match('^Set') or key:match('^Clear') or key:match('^Enable')
-                or key:match('^Disable') or key:match('^Register') or key:match('^Update') then
-                return function() end
-            end
-        end,
-    })
-    widgets[#widgets + 1] = widget
-    return widget
-end
-function methods:CreateTexture() return newWidget(self, 'region') end
-function methods:CreateFontString() return newWidget(self, 'region') end
-function methods:SetColorTexture(...) self.color = {...} end
-function methods:SetTextColor(...) self.textColor = {...} end
-function methods:SetTexture(path) self.texture = path end
-function methods:SetText(text) self.text = text end
-function methods:SetScript(event, handler) self.scripts[event] = handler end
-function methods:HookScript(event, callback)
-    self.hooks = self.hooks or {}
-    self.hooks[event] = self.hooks[event] or {}
-    table.insert(self.hooks[event], callback)
-end
-local function fire(widget, event, ...)
-    if widget.scripts[event] then widget.scripts[event](widget, ...) end
-    for _, callback in ipairs(widget.hooks and widget.hooks[event] or {}) do
-        callback(widget, ...)
-    end
-end
-function methods:SetSize(width, height)
-    self.width, self.height = width, height
-    fire(self, 'OnSizeChanged', width, height)
-end
-function methods:SetWidth(width) self.width = width end
-function methods:SetHeight(height) self.height = height end
-function methods:SetPoint(point, relative, relativePoint, x, y)
-    if type(relative) == 'number' then
-        x, y, relative, relativePoint = relative, relativePoint, self.parent, point
-    end
-    self.points = self.points or {}
-    self.points[point] = {point, relative or self.parent, relativePoint or point, x or 0, y or 0}
-end
-function methods:ClearAllPoints() self.points = {} end
-function methods:GetNumPoints()
-    local count = 0
-    for _ in pairs(self.points or {}) do count = count + 1 end
-    return count
-end
-function methods:GetPoint(index)
-    local count = 0
-    for _, point in pairs(self.points or {}) do
-        count = count + 1
-        if count == (index or 1) then return unpack(point) end
-    end
-end
-function methods:GetWidth()
-    if self.points and self.points.TOPLEFT and self.points.BOTTOMRIGHT then
-        return self.parent:GetWidth() + self.points.BOTTOMRIGHT[4] - self.points.TOPLEFT[4]
-    end
-    return self.width or 100
-end
-function methods:GetHeight()
-    if self.points and self.points.TOPLEFT and self.points.BOTTOMRIGHT then
-        return self.parent:GetHeight() + self.points.TOPLEFT[5] - self.points.BOTTOMRIGHT[5]
-    end
-    return self.height or (self.kind == 'region' and 14 or 100)
-end
-function methods:GetTop() return 0 end
-function methods:GetLeft() return 0 end
-function methods:GetBottom()
-    local point = self.points and self.points.TOPLEFT
-    return (point and point[5] or 0) - self:GetHeight()
-end
-function methods:GetRight()
-    local point = self.points and self.points.TOPLEFT
-    return (point and point[4] or 0) + self:GetWidth()
-end
-function methods:GetParent() return self.parent end
-function methods:SetParent(parent) self.parent = parent end
-function methods:GetChildren()
-    local result = {}
+local ui = assert(loadfile('tests/helpers/ui_mock.lua'))()()
+local methods, widgets = ui.methods, ui.widgets
+local function buttonStartingWith(prefix)
     for _, widget in ipairs(widgets) do
-        if widget.parent == self and widget.kind ~= 'region' then result[#result + 1] = widget end
-    end
-    return unpack(result)
-end
-function methods:GetRegions()
-    local result = {}
-    for _, widget in ipairs(widgets) do
-        if widget.parent == self and widget.kind == 'region' then result[#result + 1] = widget end
-    end
-    return unpack(result)
-end
-function methods:GetScale() return self.scale or 1 end
-function methods:SetScale(scale) self.scale = scale end
-function methods:StartSizing(corner) self.sizing = corner end
-function methods:StopMovingOrSizing() self.sizing = nil end
-function methods:SetMinMaxValues(minimum, maximum) self.minimum, self.maximum = minimum, maximum end
-function methods:GetMinMaxValues() return self.minimum or 0, self.maximum or 0 end
-function methods:SetValue(value) self.value = value; fire(self, 'OnValueChanged', value) end
-function methods:SetScrollChild(child) self.scrollChild = child end
-function methods:SetVerticalScroll(value) self.verticalScroll = value end
-function methods:GetVerticalScroll() return self.verticalScroll or 0 end
-function methods:SetHorizontalScroll(value) self.horizontalScroll = value end
-function methods:GetHorizontalScroll() return self.horizontalScroll or 0 end
-function methods:GetFrameLevel() return 1 end
-function methods:IsShown() return self.shown == true and (not self.parent or self.parent:IsShown()) end
-function methods:Hide() self.shown = false; fire(self, 'OnHide') end
-function methods:Show() self.shown = true; fire(self, 'OnShow') end
-function methods:SetShown(shown) self.shown = shown end
-function CreateFrame(kind, _, parent, template)
-    local widget = newWidget(parent, kind)
-    if template == 'UIPanelScrollFrameTemplate' then widget.ScrollBar = newWidget(widget) end
-    return widget
-end
-function hooksecurefunc(widget, method, callback)
-    local original = widget[method]
-    widget[method] = function(...)
-        original(...)
-        callback(...)
+        if widget:IsShown() and widget.label and type(widget.label.text) == 'string'
+            and widget.label.text:sub(1, #prefix) == prefix then return widget end
     end
 end
-function wipe(t) for key in pairs(t) do t[key] = nil end end
-
-StaticPopupDialogs, SlashCmdList, UISpecialFrames = {}, {}, {}
-UIParent = newWidget()
-UIParent:SetSize(1920, 1080)
-STANDARD_TEXT_FONT = 'font'
-UnitFactionGroup = function() return 'Alliance' end
-UnitRace = function() return 'Human', 'Human' end
-UnitClass = function() return 'Warrior', 'WARRIOR' end
-C_AddOns = {IsAddOnLoaded = function(name)
-    return name == 'TestTheme' or name == 'TestThemeLate'
-end}
-
 local saved = {
     theme = 'modernarmory',
     settingsPage = 'Appearance',
@@ -164,6 +33,8 @@ local initialProfileManager = {
 ns.ProfileManager = initialProfileManager
 assert(loadfile('Core/ThemeManager.lua'))('ArmoryPrototype', ns)
 assert(loadfile('Core/UI/WindowResize.lua'))('ArmoryPrototype', ns)
+assert(loadfile('Core/UI/SettingsControls.lua'))('ArmoryPrototype', ns)
+assert(loadfile('Core/UI/Pagination.lua'))('ArmoryPrototype', ns)
 assert(loadfile('UI/SettingsPanel.lua'))('ArmoryPrototype', ns)
 assert(ArmoryThemeAPI:RegisterTheme('TestTheme', {
     apiVersion = 1,
@@ -260,109 +131,9 @@ assert(next(ArmoryPrototypeDB.statBars) == nil)
 assert(ArmoryPrototypeDB.priorityMode == 'recommended' and not ArmoryPrototypeDB.showTrueStats)
 assert(saved.factionEmblem and saved.showMinimap and saved.showGameMenu)
 
-assert(loadfile('Modules/Bags/Triage/TriagePersistence.lua'))('ArmoryPrototype', ns)
-assert(loadfile('Modules/Bags/Triage.lua'))('ArmoryPrototype', ns)
-assert(loadfile('Modules/Bags/Triage/TriageExplanation.lua'))('ArmoryPrototype', ns)
-ns.Triage.Evaluate = function()
-    return {state = 'KEEP', reasons = {{code = 'keep', text = 'Keep this item'}}, vendorPrice = 100}
-end
-local tooltip = {lines = {}}
-function tooltip:AddLine(text) self.lines[#self.lines + 1] = text end
-local refreshCount = 0
-ns.ItemTooltipPresenter = {RefreshActive = function()
-    refreshCount = refreshCount + 1
-    tooltip.lines = {}
-    ns.TriageExplanation:Append(tooltip, {id = 500})
-end}
-assert(ns.OpenSettingsPage('Bags', 'Triage'))
-local function buttonStartingWith(text)
-    for _, widget in ipairs(widgets) do
-        if widget:IsShown() and widget.label and widget.label.text:sub(1, #text) == text
-            and (widget.scripts.OnClick or widget.controlKind) then
-            return widget
-        end
-    end
-end
-local detail = assert(buttonStartingWith('Tooltip Detail'))
-assert(detail.controlKind == 'segments' and detail.value == 'compact')
-assert(detail.options[1]._selected and not detail.options[2]._selected)
-assert(window.width == 1120 and window.height == 820,
-    'Settings must have a larger default window without shrinking controls')
-local controls = {}
-for _, widget in ipairs(widgets) do
-    if widget.parent == window.contentCanvas and widget.controlKind and widget:IsShown() then
-        controls[#controls + 1] = widget
-        assert(widget.width == 330 and widget.height == 27)
-    end
-end
-assert(#controls == 15)
-for index, a in ipairs(controls) do
-    local ap = assert(a.points.TOPLEFT)
-    for other = index + 1, #controls do
-        local b = controls[other]
-        local bp = assert(b.points.TOPLEFT)
-        assert(ap[4] + a.width <= bp[4] or bp[4] + b.width <= ap[4]
-            or ap[5] - a.height >= bp[5] or bp[5] - b.height >= ap[5],
-            'Triage settings controls must not overlap: ' .. a.label.text .. ' / ' .. b.label.text)
-    end
-end
-ns.ItemTooltipPresenter:RefreshActive()
-local compactTooltip = table.concat(tooltip.lines, '\n')
-local beforeApply = refreshCount
-detail.options[2].scripts.OnClick(detail.options[2])
-assert(buttonStartingWith('Tooltip Detail') == detail,
-    'segmented controls must be reused during preference refresh')
-assert(ns.Triage:GetPreferences().tooltipVerbosity == 'expanded')
-assert(refreshCount == beforeApply + 1)
-assert(table.concat(tooltip.lines, '\n') ~= compactTooltip,
-    'Settings detail selection must change rendered content')
-local expandedTooltip = table.concat(tooltip.lines, '\n')
+assert(ns.OpenSettingsPage('Appearance', 'Themes'))
 local apply = assert(buttonStartingWith('Apply'))
-apply.scripts.OnClick(apply)
-assert(ns.Triage:GetPreferences().tooltipVerbosity == 'expanded'
-    and table.concat(tooltip.lines, '\n') == expandedTooltip,
-    'Apply must preserve the selected live tooltip detail and saved preference')
-detail = assert(buttonStartingWith('Tooltip Detail'))
-assert(detail.value == 'expanded' and detail.options[2]._selected)
-detail.options[1].scripts.OnClick(detail.options[1])
-apply.scripts.OnClick(apply)
-assert(table.concat(tooltip.lines, '\n') == compactTooltip)
-
-local notes = assert(buttonStartingWith('Personal Notes'))
-assert(notes.controlKind == 'toggle' and notes.checked)
-notes.scripts.OnClick(notes)
-assert(not ns.Triage:GetPreferences().personalNotes)
-assert(not buttonStartingWith('Personal Notes').checked,
-    'toggle display must follow the stored value after rerendering')
-assert(buttonStartingWith('Personal Notes') == notes,
-    'toggle refresh must reuse its frame rather than accumulate controls')
-local location = assert(buttonStartingWith('Tooltip Location'))
-assert(location.controlKind == 'dropdown' and location.value == 'both')
-location.scripts.OnClick(location)
-assert(#menuChoices == 4 and menuChoices[2] == 'Blizzard')
-menuCallbacks[2]()
-assert(ns.Triage:GetPreferences().tooltipLocation == 'blizzard')
-assert(buttonStartingWith('Tooltip Location').value == 'blizzard')
-menuCallbacks[1]()
-assert(ns.Triage:GetPreferences().tooltipLocation == 'blizzard',
-    'stale dropdown callbacks must not overwrite newer rendered preferences')
-local retained = ns.Triage:GetPreferences()
-retained.legacyPreference = 'preserved'
-ArmoryPrototypeDB.triage.notes['id:500'] = 'Preserve this note'
-local reloadNamespace = {}
-assert(loadfile('Modules/Bags/Triage/TriagePersistence.lua'))('ArmoryPrototype', reloadNamespace)
-assert(loadfile('Modules/Bags/Triage.lua'))('ArmoryPrototype', reloadNamespace)
-assert(reloadNamespace.Triage:GetPreferences() == retained)
-assert(not reloadNamespace.Triage:GetPreferences().personalNotes
-    and reloadNamespace.Triage:GetPreferences().tooltipLocation == 'blizzard')
-local resetTriage = assert(buttonStartingWith('Reset Page'))
-resetTriage.scripts.OnClick(resetTriage)
-assert(retained.personalNotes and retained.tooltipLocation == 'both'
-    and retained.tooltipVerbosity == 'compact' and retained.tooltipDetailedShift
-    and retained.tooltipVendorValue)
-assert(retained.legacyPreference == 'preserved'
-    and ArmoryPrototypeDB.triage.notes['id:500'] == 'Preserve this note',
-    'Reset Page must restore known defaults without deleting unrelated preferences or notes')
+local resetPage = assert(buttonStartingWith('Reset Page'))
 
 local positionX, positionY = saved.settingsX, saved.settingsY
 UIParent:SetSize(800, 600)
@@ -416,7 +187,7 @@ window.resizeHandle.scripts.OnDragStart(window.resizeHandle)
 assert(not window.sizing, 'Settings resizing must not start in combat')
 InCombatLockdown = function() return false end
 window:Hide()
-assert(ns.OpenSettingsPage('Bags', 'Triage'))
+assert(ns.OpenSettingsPage('Appearance', 'Themes'))
 assert(window.width == 900 and window.height == 700,
     'manual Settings size must survive reopening without changing SavedVariables')
 
@@ -459,18 +230,21 @@ assert(ns.OpenSettingsPage('Action Bars', 'Bar 1'))
 assert(buttonStartingWith('Buttons')._disabled and bars['Layout A'].buttons == 'invalid',
     'invalid numeric settings must be reported and retained, not silently coerced')
 bars['Layout A'].buttons = 12
-assert(ns.Triage:GetPreferences() == retained and retained.legacyPreference == 'preserved',
-    'profile application must not replace account-wide Triage preferences')
 ns.ActionBars = nil
 local pendingModule, runtimeModule = false, false
 local module = {name = 'Bags', description = 'Bags module', implemented = true}
+local availableModules = {Bags = module}
+for index = 2, 7 do
+    availableModules['Module' .. index] = {name = 'Module ' .. index,
+        description = 'Pagination fixture', implemented = true}
+end
 ns.ModuleManager = {
     Initialize = function() end,
-    GetModules = function() return {Bags = module} end,
-    GetModule = function() return module end,
-    IsEnabled = function() return runtimeModule end,
-    GetPendingEnabled = function() return pendingModule end,
-    SetPendingEnabled = function(_, _, value) pendingModule = value end,
+    GetModules = function() return availableModules end,
+    GetModule = function(_, id) return availableModules[id] end,
+    IsEnabled = function(_, id) return id == 'Bags' and runtimeModule end,
+    GetPendingEnabled = function(_, id) return id == 'Bags' and pendingModule end,
+    SetPendingEnabled = function(_, id, value) assert(id == 'Bags'); pendingModule = value end,
     HasPendingChanges = function() return pendingModule ~= runtimeModule end,
     ApplyPending = function() runtimeModule = pendingModule; return true end,
     NeedsReload = function() return false end,
@@ -483,9 +257,42 @@ assert(moduleToggle.controlKind == 'toggle' and not moduleToggle.checked)
 moduleToggle.scripts.OnClick(moduleToggle)
 assert(pendingModule and not runtimeModule,
     'module toggle conversion must preserve staged changes until Apply')
+local function hasVisibleText(text)
+    for _, widget in ipairs(widgets) do
+        if widget:IsShown() and widget.text == text then return true end
+    end
+end
+local scroll = window.contentScroll
+local wheelHandler = scroll.scripts.OnMouseWheel
+local originalTime, now = GetTime, 1
+GetTime = function() return now end
+window:SetSize(900, 600)
+scroll:SetVerticalScroll(0)
+wheelHandler(scroll, -1)
+assert(window.modulePage == 1 and scroll:GetVerticalScroll() > 0,
+    'Settings must scroll overflowing content before changing pages')
+scroll:SetVerticalScroll(scroll.scrollChild.height - scroll:GetHeight())
+wheelHandler(scroll, -1)
+assert(window.modulePage == 2 and hasVisibleText('Page 2 of 2')
+    and buttonStartingWith('Next')._disabled and pendingModule and not runtimeModule,
+    'wheel pagination must update the indicator and retain staged module preferences')
+wheelHandler(scroll, -1)
+assert(window.modulePage == 2, 'the last page must clamp wheel navigation')
+buttonStartingWith('Previous').scripts.OnClick(buttonStartingWith('Previous'))
+assert(window.modulePage == 1 and hasVisibleText('Page 1 of 2') and pendingModule)
+buttonStartingWith('Next').scripts.OnClick(buttonStartingWith('Next'))
+now = 1.2
+scroll:SetVerticalScroll(0)
+wheelHandler(scroll, 1)
+assert(window.modulePage == 1 and pendingModule and scroll.scripts.OnMouseWheel == wheelHandler,
+    'wheel up and button navigation must share page state without duplicate handlers')
+wheelHandler(scroll, 1)
+assert(window.modulePage == 1, 'the first page must clamp wheel navigation')
+GetTime = originalTime
+window:SetSize(900, 700)
 apply.scripts.OnClick(apply)
 assert(runtimeModule)
-resetTriage.scripts.OnClick(resetTriage)
+resetPage.scripts.OnClick(resetPage)
 assert(not pendingModule and runtimeModule,
     'Reset Page must stage module defaults without bypassing Apply')
 apply.scripts.OnClick(apply)
@@ -565,7 +372,7 @@ local view = assert(buttonStartingWith('View:'))
 view.scripts.OnClick(view)
 menuCallbacks[2]()
 assert(categoryState.view == 'hierarchical')
-resetTriage.scripts.OnClick(resetTriage)
+resetPage.scripts.OnClick(resetPage)
 assert(categoryState.priority == 0 and categoryState.sort == 'default'
     and not categoryState.pinned and not categoryState.hidden
     and not categoryState.collapsed and categoryState.view == 'flat')
@@ -585,7 +392,7 @@ assert(buttonStartingWith('Pinned')._disabled and buttonStartingWith('Visible').
     'converted category preferences must preserve shared/read-only safeguards')
 assert(not buttonStartingWith('Collapsed')._disabled,
     'session-only category collapse must remain available')
-resetTriage.scripts.OnClick(resetTriage)
+resetPage.scripts.OnClick(resetPage)
 assert(categoryState.pinned, 'Reset Page must not change read-only category preferences')
 local confirmCategory = assert(buttonStartingWith('Confirm Shared Profile Editing'))
 confirmCategory.scripts.OnClick(confirmCategory)

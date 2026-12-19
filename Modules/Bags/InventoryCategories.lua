@@ -173,7 +173,7 @@ local function config()
 end
 local function normalizeLayoutValue(key,value)
  if key=='viewMode' then
-  if value=='legacy' or value=='category' or value=='unified' or value=='triage' then return value end
+  if value=='legacy' or value=='category' or value=='unified' then return value end
   return nil
  end
  if key=='allItemsGrouping' then

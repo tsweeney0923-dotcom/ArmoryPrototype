@@ -265,6 +265,21 @@ assert(not api:RegisterLegacyArtwork('ArmoryPrototype_ArtPack', {
     apiVersion = 1, id = 'stormwind',
     textures = {['settings.background'] = 'Interface\\AddOns\\Other\\SettingsPanel.png'},
 }))
+assert(not api:RegisterLegacyArtwork('ArmoryPrototype_ArtPack', {
+    apiVersion = 1, id = 'darkobsidian',
+    textures = {['settings.background'] = 'Interface\\AddOns\\ArmoryPrototype_ArtPack\\..\\Other\\SettingsPanel.png'},
+}))
+assert(not api:RegisterLegacyArtwork('ArmoryPrototype_ArtPack', {
+    apiVersion = 1, id = 'darkobsidian',
+    textures = {['settings.background'] = 'Interface/AddOns/ArmoryPrototype_ArtPack/./SettingsPanel.png'},
+}))
+local darkPath = 'Interface\\AddOns\\ArmoryPrototype_ArtPack\\Textures\\Themes\\DarkObsidian\\SettingsPanel.png'
+assert(api:RegisterLegacyArtwork('ArmoryPrototype_ArtPack', {
+    apiVersion = 1, id = 'darkobsidian', textures = {['settings.background'] = darkPath},
+}))
+assert(manager:GetTextureFor('Settings', 'darkobsidian') == darkPath)
+assert(manager:GetTextureFor('Minimap', 'darkobsidian') == nil)
+assert(manager:GetTextureForRole('inventory.slot.normal', 'darkobsidian') == nil)
 assert(api:RegisterLegacyArtwork('ArmoryPrototype_ArtPack', legacyDescriptor))
 assert(not api:RegisterLegacyArtwork('ArmoryPrototype_ArtPack', legacyDescriptor))
 assert(manager.themes.stormwind == originalCity and originalCity.name == 'Stormwind')

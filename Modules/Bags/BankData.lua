@@ -666,48 +666,6 @@ function BankData:GetSnapshot(bankType, characterKey)
     return nil
 end
 
-function BankData:GetTriageCandidates()
-    local candidates = {}
-    local cache = getCache()
-    local snapshots = {}
-    if type(cache.characters) == 'table' then
-        for characterKey, character in pairs(cache.characters) do
-            if type(character) == 'table' and type(character.bank) == 'table' then
-                snapshots[#snapshots + 1] = {
-                    character = characterKey,
-                    snapshot = character.bank
-                }
-            end
-        end
-    end
-    if type(cache.warbandBank) == 'table' then
-        snapshots[#snapshots + 1] = {
-            character = 'Warband',
-            snapshot = cache.warbandBank
-        }
-    end
-    for _, source in ipairs(snapshots) do
-        for containerID, tab in pairs(source.snapshot.tabs or {}) do
-            for slot, item in pairs(tab.slots or {}) do
-                if type(item.quality) == 'number' and item.quality == 0 then
-                    candidates[#candidates + 1] = {
-                        character = source.character,
-                        tabName = tab.name,
-                        tabID = containerID,
-                        slot = slot,
-                        item = item,
-                        reason = 'Poor-quality cached item'
-                    }
-                end
-            end
-        end
-    end
-    table.sort(candidates, function(a, b)
-        return tostring(a.character) .. tostring(a.tabName) .. tostring(a.slot)
-            < tostring(b.character) .. tostring(b.tabName) .. tostring(b.slot)
-    end)
-    return candidates
-end
 
 function BankData:SearchAll(term, checkpoint)
     term = string.lower(term or '')

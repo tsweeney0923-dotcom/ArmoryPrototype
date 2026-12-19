@@ -72,7 +72,7 @@ function ns.BuildPerfMonitor()
     ns.ScaleManager:RegisterFrame('DeveloperTools', ns.perfPanel)
   end
   table.insert(UISpecialFrames, 'ArmoryPrototypePerfWindow')
-  ns.perfPanel:SetSize(315, 235)
+  ns.perfPanel:SetSize(480, 320)
   ns.perfPanel:SetClampedToScreen(true)
   ns.perfPanel:SetMovable(true)
   ns.perfPanel:EnableMouse(true)
@@ -96,23 +96,37 @@ function ns.BuildPerfMonitor()
   end)
 
   ns.EnableWindowFocus(ns.perfPanel)
-  ns.Backdrop(ns.perfPanel)
+  local widgets = ns.SettingsControls.CreateFactory(ns.perfPanel)
+  local tokens = ns.SettingsControls.ThemeTokens()
+  local background = ns.perfPanel:CreateTexture(nil, 'BACKGROUND')
+  background:SetAllPoints()
+  background._themeRole = 'background'
+  ns.ThemeSurfaces[background] = true
+  ns.SettingsControls.SetColor(background, tokens.background)
+  ns.ApplyBorder(ns.perfPanel, unpack(tokens.windowBorder))
+  ns.ThemeBorders[ns.perfPanel] = {role='windowBorder', alpha=tokens.windowBorder[4]}
   ns.perfPanel:Hide()
 
-  local title = ns.Text(ns.perfPanel, 15, {.94, .78, .47})
+  local title = ns.SettingsControls.Label(ns.perfPanel, 'ADDON RESOURCE MONITOR', 15)
   title:SetPoint('TOPLEFT', 14, -12)
   title:SetText('ADDON RESOURCE MONITOR')
 
-  local close = ns.Button(ns.perfPanel, 'X', 24, 22)
+  local close = ns.SettingsControls.CreateAction(ns.perfPanel, 'X', 24, 22, false)
   close:SetPoint('TOPRIGHT', -8, -8)
   close:SetScript('OnClick', function() ns.perfPanel:Hide() end)
 
-  local body = ns.Text(ns.perfPanel, 11)
-  body:SetPoint('TOPLEFT', 14, -42)
-  body:SetWidth(287)
+  local scroll = CreateFrame('ScrollFrame', nil, ns.perfPanel, 'UIPanelScrollFrameTemplate')
+  scroll:SetPoint('TOPLEFT', 14, -42)
+  scroll:SetPoint('BOTTOMRIGHT', -18, 87)
+  scroll:EnableMouseWheel(true)
+  local content = CreateFrame('Frame', nil, scroll)
+  content:SetSize(440, 160)
+  scroll:SetScrollChild(content)
+  local body = ns.SettingsControls.Label(content, '', 11)
+  body:SetPoint('TOPLEFT', 0, 0)
   body:SetJustifyH('LEFT')
 
-  local cpuBtn = ns.Button(ns.perfPanel, 'Toggle CPU Profiling', 165, 24)
+  local cpuBtn = ns.SettingsControls.CreateAction(ns.perfPanel, 'Toggle CPU Profiling', 220, 24, false)
   cpuBtn:SetPoint('BOTTOMLEFT', 14, 12)
   cpuBtn:SetScript('OnClick', function()
     local enabled = GetCVarBool('scriptProfile')
@@ -120,21 +134,56 @@ function ns.BuildPerfMonitor()
     ReloadUI()
   end)
 
-  local gcBtn = ns.Button(ns.perfPanel, 'Run GC', 95, 24)
+  local gcBtn = ns.SettingsControls.CreateAction(ns.perfPanel, 'Run GC', 95, 24, false)
   gcBtn:SetPoint('BOTTOMRIGHT', -14, 12)
   gcBtn:SetScript('OnClick', function()
     collectgarbage('collect')
     lastAutoGCText = date('%H:%M:%S') .. ' (Manual)'
   end)
 
-  local autoGCBtn = ns.Button(ns.perfPanel, 'Auto GC: OFF', 125, 24)
-  autoGCBtn:SetPoint('BOTTOMLEFT', ns.perfPanel, 'BOTTOMLEFT', 14, 43)
-  autoGCBtn:SetScript('OnClick', function()
+  local autoGCBtn
+  autoGCBtn = widgets.CreateToggle('Auto GC', AutoGCEnabled(), 14, 0, 230, function()
     local enabled = not AutoGCEnabled()
     ArmoryPrototypeDB.settings.autoGCEnabled = enabled
-    autoGCBtn:SetText(enabled and 'Auto GC: ON' or 'Auto GC: OFF')
+    autoGCBtn:SetSelected(enabled)
   end)
-  autoGCBtn:SetText(AutoGCEnabled() and 'Auto GC: ON' or 'Auto GC: OFF')
+  local function layout()
+    local width = ns.perfPanel:GetWidth()
+    local stacked = width < 365
+    gcBtn:ClearAllPoints()
+    gcBtn:SetPoint('BOTTOMRIGHT', -14, stacked and 44 or 12)
+    autoGCBtn:ClearAllPoints()
+    autoGCBtn:SetPoint('BOTTOMLEFT', 14, stacked and 78 or 43)
+    autoGCBtn:SetWidth(math.min(230, width - 28))
+    title:SetWidth(width - 54)
+    ns.PanelTemplate:LayoutScrollArea(scroll, content, stacked and 120 or 87, 18, 38,
+      function(available)
+        content:SetWidth(available)
+        body:SetWidth(available)
+        return math.max(14, body:GetStringHeight() + 8)
+      end)
+  end
+  scroll:SetScript('OnMouseWheel', function(self, delta)
+    local maximum = math.max(0, content:GetHeight() - self:GetHeight())
+    self:SetVerticalScroll(math.max(0, math.min(maximum, self:GetVerticalScroll() - delta * 30)))
+  end)
+  local function fit()
+    local scale = ns.perfPanel:GetScale()
+    ns.perfPanel:SetSize(math.min(480, UIParent:GetWidth() / scale - 16),
+      math.min(320, UIParent:GetHeight() / scale - 16))
+    layout()
+  end
+  ns.perfPanel:RegisterEvent('DISPLAY_SIZE_CHANGED')
+  ns.perfPanel:RegisterEvent('UI_SCALE_CHANGED')
+  ns.perfPanel:SetScript('OnEvent', fit)
+  ns.perfPanel:HookScript('OnShow', function()
+    ns.SettingsControls.RefreshControl(autoGCBtn, AutoGCEnabled())
+    fit()
+  end)
+  hooksecurefunc(ns.perfPanel, 'SetScale', fit)
+  ns.perfPanel.autoGCToggle, ns.perfPanel.cpuButton, ns.perfPanel.gcButton = autoGCBtn, cpuBtn, gcBtn
+  ns.perfPanel.resourceText = body
+  fit()
 
   local elapsedTotal = 0
   ns.perfPanel:SetScript('OnUpdate', function(_, elapsed)
@@ -144,30 +193,30 @@ function ns.BuildPerfMonitor()
     elapsedTotal = 0
 
     UpdateAddOnMemoryUsage()
-    local memKB = GetAddOnMemoryUsage(addonName) or 0
+    local memKB = GetAddOnMemoryUsage(addonName)
     CheckAutoGC(memKB)
 
-    autoGCBtn:SetText(AutoGCEnabled() and 'Auto GC: ON' or 'Auto GC: OFF')
+    autoGCBtn:SetSelected(AutoGCEnabled())
     local memText = memKB >= 1024
       and ('%.2f MB'):format(memKB / 1024)
       or ('%.1f KB'):format(memKB)
 
     local cpuEnabled = GetCVarBool('scriptProfile')
-    local cpuText = '|cff888888Disabled (click Toggle below)|r'
+    local cpuText = '|cff888888Disabled (enable below; reload required)|r'
     if cpuEnabled then
       UpdateAddOnCPUUsage()
-      local cpuMs = GetAddOnCPUUsage(addonName) or 0
+      local cpuMs = GetAddOnCPUUsage(addonName)
       cpuText = ('|cff1eff00%.2f ms total|r'):format(cpuMs)
     end
 
     local fps = GetFramerate() or 0
     body:SetText(
       ('Addon:   |cffffd100%s|r\n' ..
-       'Memory:  |cff66ccff%s|r\n' ..
-       'CPU:     %s\n' ..
-       'Refresh: |cff1eff00%.3f ms|r (%.0f us)  [Max: %.3f]\n' ..
-       'Runs:    %d   |   Client: %.0f FPS\n' ..
-       'Auto GC: %s'):format(
+       'Addon memory: |cff66ccff%s|r\n' ..
+       'Cumulative CPU time: %s\n' ..
+       'Refresh/update: |cff1eff00%.3f ms|r (%.0f us)  [Max: %.3f]\n' ..
+       'Refresh sampling count: %d   |   Client: %.0f FPS\n' ..
+       'Automatic GC / cooldown: %s'):format(
          addonName,
          memText,
          cpuText,
@@ -180,6 +229,7 @@ function ns.BuildPerfMonitor()
        )
     )
 
-    cpuBtn:SetText(cpuEnabled and 'Disable CPU (Reload)' or 'Enable CPU (Reload)')
+    cpuBtn.label:SetText(cpuEnabled and 'Disable CPU (Reload)' or 'Enable CPU (Reload)')
+    layout()
   end)
 end

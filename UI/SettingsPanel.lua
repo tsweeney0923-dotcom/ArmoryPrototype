@@ -10,7 +10,7 @@ local nav = {
   {'Cast Bars',{'Player','Target','Focus'}},
   {'Unit Frames',{'Player Frame','Target Frame','Party Frames','Raid Frames'}},
   {'Enhanced QoL',{'General','Dungeon','Inventory','Layout','Mythic+'}},
-  {'Bags',{'Inventory','Recent Items','Item Locations','Item Indicators','Character Bank','Warband Bank','Bank','Sorting','Categories','Triage'}},
+  {'Bags',{'Inventory','Recent Items','Item Locations','Item Indicators','Character Bank','Warband Bank','Bank','Sorting','Categories'}},
   {'Quest Tracker',{'General','Objectives','Tracking'}},
   {'World Map',{'General','Map Pins'}},
   {'Tooltips',{'General','Appearance','Content'}},
@@ -20,87 +20,9 @@ local nav = {
   {'Developer Tools',{'Performance','Module Profiler','Bug Catcher','Debug Log','Garbage Collection'}},
 }
 
-ns.ThemeStyledButtons = ns.ThemeStyledButtons or setmetatable({}, {__mode='k'})
-ns.ThemeSurfaces = ns.ThemeSurfaces or setmetatable({}, {__mode='k'})
-ns.ThemeBorders = ns.ThemeBorders or setmetatable({}, {__mode='k'})
-ns.ThemeLabels = ns.ThemeLabels or setmetatable({}, {__mode='k'})
-
-local function ThemeTokens()
-  return ns.ThemeManager and ns.ThemeManager:GetThemeTokens()
-    or {text={0.88,0.86,0.80},muted={0.78,0.77,0.73}}
-end
-
-local function SetColor(texture, color)
-  if texture and color then texture:SetColorTexture(unpack(color)) end
-end
-
-local function Label(parent, text, size, r, g, b)
-  local f = parent:CreateFontString(nil, 'OVERLAY', 'GameFontNormal')
-  f:SetFont(STANDARD_TEXT_FONT, size or 12, 'OUTLINE')
-  f:SetText(text or '')
-  local tokens = ThemeTokens()
-  local color = tokens.labelText or tokens.text
-  f:SetTextColor(r or color[1], g or color[2], b or color[3])
-  if r == nil and g == nil and b == nil then ns.ThemeLabels[f] = true end
-  return f
-end
-
-local function StyledButton(parent, text, width, height, isPrimary, callback)
-  local b = CreateFrame('Button', nil, parent)
-  b:SetSize(width or 120, height or 28)
-
-  b.bg = b:CreateTexture(nil, 'BACKGROUND')
-  b.bg:SetAllPoints()
-
-  b.hl = b:CreateTexture(nil, 'HIGHLIGHT')
-  b.hl:SetAllPoints()
-
-  b.label = Label(b, text, 12)
-  b.label:SetPoint('CENTER', 0, 0)
-
-  function b:SetSelected(selected)
-    self._selected = selected
-    self:RefreshTheme()
-  end
-
-  function b:RefreshTheme()
-    local tokens = ThemeTokens()
-    SetColor(self.hl, tokens.hover)
-    if self._disabled then
-      SetColor(self.bg, tokens.disabled)
-      self.label:SetTextColor(unpack(tokens.disabledText))
-      ns.ApplyBorder(self, unpack(tokens.borderDisabled))
-    elseif self._selected then
-      SetColor(self.bg, tokens.selected)
-      self.label:SetTextColor(unpack(tokens.accentText))
-      ns.ApplyBorder(self, unpack(tokens.borderAccent))
-    elseif self._isPrimary then
-      SetColor(self.bg, tokens.primary)
-      self.label:SetTextColor(unpack(tokens.accentText))
-      ns.ApplyBorder(self, unpack(tokens.borderAccent))
-    else
-      SetColor(self.bg, tokens.button)
-      self.label:SetTextColor(unpack(tokens.text))
-      ns.ApplyBorder(self, unpack(tokens.border))
-    end
-  end
-
-  function b:SetDisabledState(disabled)
-    self._disabled = disabled == true
-    if disabled then
-      self:Disable()
-    else
-      self:Enable()
-    end
-    self:RefreshTheme()
-  end
-
-  b._isPrimary = isPrimary
-  ns.ThemeStyledButtons[b] = true
-  b:SetSelected(false)
-  if callback then b:SetScript('OnClick', callback) end
-  return b
-end
+local Controls = ns.SettingsControls
+local ThemeTokens, SetColor = Controls.ThemeTokens, Controls.SetColor
+local Label, StyledButton = Controls.Label, Controls.CreateAction
 
 local function Block(parent, x, y, w, h, r, g, b, a, themeRole)
   local t = parent:CreateTexture(nil, 'BACKGROUND')
@@ -536,10 +458,6 @@ local function Build()
 
   -- Reuse top-level page buttons instead of allocating a new frame on each Render.
   local dynamicWidgets = {}
-  local buttonPool = {}
-  local buttonCount = 0
-  local controlPools = {toggle = {}, segments = {}, number = {}}
-  local controlCounts = {toggle = 0, segments = 0, number = 0}
   local function RegisterWidget(w)
     if w:GetParent() == frame then
       w:SetParent(content)
@@ -551,232 +469,13 @@ local function Build()
     dynamicWidgets[#dynamicWidgets + 1] = w
     return w
   end
-  local function AcquireControl(kind, parent)
-    controlCounts[kind] = controlCounts[kind] + 1
-    local pool, index = controlPools[kind], controlCounts[kind]
-    local control = pool[index]
-    if not control then
-      control = CreateFrame(kind == 'toggle' and 'Button' or 'Frame', nil, parent)
-      control.controlKind = kind
-      pool[index] = control
-    end
-    control:SetParent(parent)
-    control.onCommit = nil
-    control:ClearAllPoints()
-    control:Show()
-    return RegisterWidget(control)
-  end
-
+  local controls = ns.SettingsControls.CreateFactory(content, RegisterWidget)
+  local AddButton, AddToggle = controls.CreateAction, controls.CreateToggle
+  local AddMenu, AddChoice, AddNumber = controls.CreateMenu, controls.CreateChoice, controls.CreateSlider
   local function ClearControls()
-    for _, w in ipairs(dynamicWidgets) do
-      w:Hide()
-      w:SetParent(nil)
-    end
+    for _, widget in ipairs(dynamicWidgets) do widget:Hide(); widget:SetParent(nil) end
     wipe(dynamicWidgets)
-    for _, button in ipairs(buttonPool) do
-      button:Hide()
-      button:SetScript('OnClick', nil)
-    end
-    buttonCount = 0
-    for kind in pairs(controlCounts) do controlCounts[kind] = 0 end
-  end
-
-  local function AddButton(text, x, y, width, callback, isPrimary)
-    buttonCount = buttonCount + 1
-    local b = buttonPool[buttonCount]
-    if not b then
-      b = StyledButton(content, text, width, 27, isPrimary, callback)
-      buttonPool[buttonCount] = b
-    end
-    b._isPrimary = isPrimary == true
-    b._selected = false
-    b:SetSize(width or 120, 27)
-    b:ClearAllPoints()
-    b:SetPoint('TOPLEFT', x, y)
-    b.label:SetText(text or '')
-    b.label:ClearAllPoints()
-    b.label:SetPoint('CENTER', 0, 0)
-    b.label:SetJustifyH('CENTER')
-    b.label:SetWidth((width or 120) - 16)
-    if b.menuArrow then b.menuArrow:Hide() end
-    b.controlKind, b.value, b.choices, b.onCommit = 'action', nil, nil, nil
-    b:SetScript('OnClick', callback)
-    b:SetSelected(false)
-    b:SetDisabledState(false)
-    b:Show()
-    return b
-  end
-
-  local function AddToggle(text, value, x, y, width, callback, parent)
-    parent = parent or content
-    local control = AcquireControl('toggle', parent)
-    control:SetSize(width, 27)
-    control:SetPoint('TOPLEFT', x, y)
-    if not control.label then
-      control.label = Label(control, '', 12)
-      control.label:SetPoint('LEFT', 0, 0)
-      control.label:SetJustifyH('LEFT')
-      local track = CreateFrame('Frame', nil, control)
-      track:SetSize(44, 22)
-      track:SetPoint('RIGHT', -2, 0)
-      local surface = track:CreateTexture(nil, 'BACKGROUND')
-      surface:SetAllPoints()
-      local knob = track:CreateTexture(nil, 'ARTWORK')
-      knob:SetSize(16, 16)
-      function control:RefreshTheme()
-        local tokens = ThemeTokens()
-        SetColor(surface, self._disabled and tokens.disabled or tokens.button)
-        SetColor(knob, self._disabled and tokens.disabledText
-          or self.checked and tokens.accentText or tokens.muted)
-        self.label:SetTextColor(unpack(self._disabled and tokens.disabledText or tokens.text))
-        ns.ApplyBorder(track, unpack(tokens.border))
-      end
-      function control:SetSelected(checked)
-        self.checked = checked == true
-        knob:ClearAllPoints()
-        knob:SetPoint('LEFT', track, 'LEFT', self.checked and 25 or 3, 0)
-        self:RefreshTheme()
-      end
-      function control:SetDisabledState(disabled)
-        self._disabled = disabled == true
-        if self._disabled then self:Disable() else self:Enable() end
-        self:RefreshTheme()
-      end
-      ns.ThemeStyledButtons[control] = true
-    end
-    control.label:SetText(text)
-    control.label:SetWidth(width - 58)
-    control:SetSelected(value)
-    control:SetDisabledState(false)
-    control:SetScript('OnClick', callback)
-    return control
-  end
-
-  local function AddMenu(text, x, y, width, callback)
-    local control = AddButton(text, x, y, width, callback)
-    control.controlKind = 'dropdown'
-    control.label:SetText(text:gsub('%s+v$', ''))
-    control.label:ClearAllPoints()
-    control.label:SetPoint('LEFT', 10, 0)
-    control.label:SetWidth(width - 34)
-    control.label:SetJustifyH('LEFT')
-    local arrow = control.menuArrow
-    if not arrow then
-      arrow = Label(control, 'v', 12)
-      control.menuArrow = arrow
-    end
-    arrow:SetPoint('RIGHT', -10, 0)
-    arrow:Show()
-    return control
-  end
-
-  local function AddChoice(text, value, choices, x, y, width, callback, segmented)
-    local selected = tostring(value)
-    for _, choice in ipairs(choices) do
-      if choice[1] == value then selected = choice[2] end
-    end
-    local control
-    if segmented then
-      control = AcquireControl('segments', content)
-      control:SetSize(width, 27)
-      control:SetPoint('TOPLEFT', x, y)
-      if not control.label then
-        control.label = Label(control, '', 12)
-        control.label:SetPoint('LEFT', 0, 0)
-        control.label:SetWidth(100)
-        control.label:SetJustifyH('LEFT')
-        control.options = {}
-      end
-      control.label:SetText(text)
-      for index, choice in ipairs(choices) do
-        local option = control.options[index]
-        if not option then
-          option = StyledButton(control, '', (width - 108) / #choices, 24, false)
-          control.options[index] = option
-        end
-        option:SetSize((width - 108) / #choices, 24)
-        option.label:SetText(choice[2])
-        option:SetScript('OnClick', function()
-          if control:IsShown() and control.onCommit == callback then callback(choice[1]) end
-        end)
-        option:ClearAllPoints()
-        option:SetPoint('LEFT', 108 + (index - 1) * (width - 108) / #choices, 0)
-        option:SetSelected(choice[1] == value)
-        option:SetDisabledState(false)
-        option:Show()
-      end
-      for index = #choices + 1, #control.options do control.options[index]:Hide() end
-      function control:SetDisabledState(disabled)
-        self._disabled = disabled == true
-        for _, option in ipairs(self.options) do option:SetDisabledState(disabled) end
-      end
-      control._disabled = false
-    else
-      control = AddMenu(text .. ': ' .. selected, x, y, width, function(owner)
-        if not MenuUtil or not MenuUtil.CreateContextMenu then
-          print('Armory: Retail dropdown menus are unavailable.')
-          return
-        end
-        MenuUtil.CreateContextMenu(owner, function(_, menu)
-          for _, choice in ipairs(choices) do
-            menu:CreateButton((choice[1] == value and '* ' or '') .. choice[2], function()
-              if control:IsShown() and control.onCommit == callback then callback(choice[1]) end
-            end)
-          end
-        end)
-      end)
-    end
-    control.value, control.choices = value, choices
-    control.onCommit = callback
-    return control
-  end
-
-  local function AddNumber(text, value, minimum, maximum, step, x, y, width, callback)
-    local control = AcquireControl('number', content)
-    control:SetSize(width, 40)
-    control:SetPoint('TOPLEFT', x, y)
-    if not control.label then
-      control.label = Label(control, '', 12)
-      control.label:SetPoint('TOPLEFT', 0, 0)
-      control.label:SetJustifyH('LEFT')
-      control.display = Label(control, '', 12)
-      control.display:SetPoint('TOPRIGHT', 0, 0)
-      control.slider = CreateFrame('Slider', nil, control, 'OptionsSliderTemplate')
-      control.slider:SetPoint('BOTTOMLEFT', 8, 2)
-    end
-    control.label:SetText(text)
-    control.label:SetWidth(width - 50)
-    local display, slider = control.display, control.slider
-    display:SetText(tostring(value))
-    slider:SetScript('OnValueChanged', nil)
-    slider:SetScript('OnMouseUp', nil)
-    slider:SetSize(width - 16, 16)
-    slider:SetMinMaxValues(minimum, maximum)
-    slider:SetValueStep(step)
-    slider:SetObeyStepOnDrag(true)
-    local valid = type(value)=='number' and value==value and value>=minimum and value<=maximum
-    function control:SetDisabledState(disabled)
-      self._disabled = disabled == true or not valid
-      if self._disabled then slider:Disable() else slider:Enable() end
-      self:SetAlpha(self._disabled and .5 or 1)
-    end
-    control:SetDisabledState(false)
-    if not valid then
-      print('Armory: Invalid stored numeric preference for '..text..'; reset this setting before editing.')
-      control:SetDisabledState(true)
-      return control
-    end
-    slider:SetValue(value)
-    local selected = value
-    control.onCommit = callback
-    slider:SetScript('OnValueChanged', function(_, current)
-      selected = math.max(minimum, math.min(maximum, minimum + math.floor((current - minimum) / step + .5) * step))
-      display:SetText(('%g'):format(selected))
-    end)
-    slider:SetScript('OnMouseUp', function()
-      if control:IsShown() and control.onCommit==callback and selected~=value then callback(selected) end
-    end)
-    return control
+    controls.Reset()
   end
 
   -- ============================================================
@@ -966,6 +665,7 @@ local function Build()
   local castPreview
 
   local function Render(category, subpage)
+    ns.Pagination.Detach(contentScroll)
     local pageChanged = category ~= activeCategory or subpage ~= activeSubpage
     activeCategory = category
     activeSubpage = subpage
@@ -1058,16 +758,12 @@ local function Build()
           local q = ns.EnhancedQoL
           if q and q.GetMerchantPreferences then
             local p = q:GetMerchantPreferences()
-            AddToggle('Sell Grey Items',p.sellGrey==true,585,-185,320,function()
-              q:SetSellGrey(not q:GetMerchantPreferences().sellGrey)
-              Render('Enhanced QoL','Inventory')
-            end)
-            AddChoice('Auto Repair',p.repairMode or 'off',{{'off','Off'},{'personal','Personal'},{'guild','Guild'}},585,-238,320,function(value)
+            AddChoice('Auto Repair',p.repairMode or 'off',{{'off','Off'},{'personal','Personal'},{'guild','Guild'}},585,-185,320,function(value)
               q:SetRepairMode(value)
               Render('Enhanced QoL','Inventory')
             end)
-            local help=RegisterWidget(Label(frame,'Guild mode will not spend personal gold. Both options default OFF.',11,.84,.76,.59))
-            help:SetPoint('TOPLEFT',585,-292)
+            local help=RegisterWidget(Label(frame,'Grey selling is paused pending verified replacement safety checks. Auto Repair is unaffected; guild mode never spends personal gold.',11,.84,.76,.59))
+            help:SetPoint('TOPLEFT',585,-238)
             help:SetWidth(310)
           end
         end
@@ -1606,63 +1302,10 @@ local function Build()
         end)
         local debug=RegisterWidget(Label(frame,'Cross-character cache: use /armorybankdebug for snapshot status.',12,.78,.77,.70))
         debug:SetPoint('TOPLEFT',248,-285)
-        local searchInfo=RegisterWidget(Label(frame,'Triage safety: cached recommendations are informational only. Armory does not sell, destroy, or move items automatically.',12,.78,.77,.70))
+        local searchInfo=RegisterWidget(Label(frame,'Cached storage views are read-only. Item transactions remain available only through live Inventory and Bank views.',12,.78,.77,.70))
         searchInfo:SetPoint('TOPLEFT',248,-310)
         searchInfo:SetWidth(650)
         searchInfo:SetWordWrap(true)
-       elseif category == 'Bags' and subpage == 'Triage' then
-         frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
-         if not ns.Triage or not ns.Triage.GetPreferences then
-           info:SetText('Obsidian Triage is unavailable. Check the TOC load order.')
-         else
-           local triage=ns.Triage
-           local p=triage:GetPreferences()
-           info:SetText('Obsidian Triage recommendations, explanations and optional economy intelligence. Recommendation-only controls do not sell or move items.')
-           local toggleKeys={
-             {'Enable Triage','enabled'}, {'Quest Intelligence','quest'},
-             {'Profession Intelligence','profession'}, {'Collection Intelligence','collection'},
-             {'Account-wide Counts','accountCounts'}, {'Auctionator Integration','auctionator'},
-             {'Vendor Comparison','vendorCompare'}, {'Cached-data Warnings','cachedDataWarnings'},
-             {'Vendor Safety Safeguards','autoVendorSafeguards'}, {'Decision History','decisionHistory'},
-             {'Personal Notes','personalNotes'}
-           }
-           for index,entry in ipairs(toggleKeys) do
-             local key=entry[2]
-             local row=math.floor((index-1)/2)
-             local column=(index-1)%2
-             local x=248+column*360
-             local y=-175-row*53
-             local button=AddToggle(entry[1],p[key]==true,x,y,330,function()
-               triage:SetPreference(key,not triage:GetPreferences()[key])
-               Render('Bags','Triage')
-             end)
-             if key=='enabled' then button:SetSelected(p[key]) end
-           end
-           local tooltipY=-175-math.ceil(#toggleKeys/2)*53
-           AddChoice('Tooltip Detail',p.tooltipVerbosity,{{'compact','Compact'},{'expanded','Expanded'}},248,tooltipY,330,function(value)
-             triage:SetPreference('tooltipVerbosity',value)
-             Render('Bags','Triage')
-           end,true)
-           local location=p.tooltipLocation or 'both'
-           AddChoice('Tooltip Location',location,{{'armory','Armory'},{'blizzard','Blizzard'},{'both','Both'},{'off','Off'}},608,tooltipY,330,function(value)
-              triage:SetPreference('tooltipLocation',value)
-              Render('Bags','Triage')
-           end)
-           local shiftButton=AddToggle('Shift for Details',p.tooltipDetailedShift~=false,248,tooltipY-53,330,function()
-              triage:SetPreference('tooltipDetailedShift',triage:GetPreferences().tooltipDetailedShift==false)
-              Render('Bags','Triage')
-           end)
-           shiftButton:SetSelected(p.tooltipDetailedShift~=false)
-           local vendorButton=AddToggle('Tooltip Vendor Value',p.tooltipVendorValue~=false,608,tooltipY-53,330,function()
-              triage:SetPreference('tooltipVendorValue',triage:GetPreferences().tooltipVendorValue==false)
-              Render('Bags','Triage')
-           end)
-           vendorButton:SetSelected(p.tooltipVendorValue~=false)
-           local history=RegisterWidget(Label(frame,'Automatic grey selling remains optional and defaults OFF. Triage safeguards default ON and block protected, quest, reservation, set, collectible and unknown unsafe states.',11,.78,.77,.70))
-           history:SetPoint('TOPLEFT',248,tooltipY-100)
-           history:SetWidth(650)
-           history:SetWordWrap(true)
-         end
        elseif category == 'Bags' and subpage == 'Categories' then
         frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
         if ns.BuildCategorySettings then
@@ -1927,7 +1570,7 @@ elseif category == 'Whispers' then
           end)
           enBtn:SetSelected(enabled)
 
-          AddChoice('Window Layout',s.displayMode,{{'separate','Separate Popups'},{'tabbed','Tabbed Window'}},248,-225,280,function(value)
+          AddChoice('Window Layout',s.displayMode,{{'separate','Separate Popups'},{'tabbed','Tabbed Window'}},248,-225,420,function(value)
             s.displayMode = value
             if ns.WhisperWindow and #wm:GetConversations() > 0 then
               ns.WhisperWindow:RefreshAll()
@@ -2198,8 +1841,12 @@ elseif category == 'Whispers' then
         local pending = sm:GetPending()
         info:SetText('Adjust scales, then Apply. Live frames resize when registered.')
         local moduleIDs = sm:GetModuleIDs()
-        local totalPages = math.ceil(#moduleIDs / 5)
+        local totalPages = math.max(1, math.ceil(#moduleIDs / 5))
         frame.scalePage = math.max(1, math.min(frame.scalePage or 1, totalPages))
+        local function changePage(value)
+          frame.scalePage = value
+          Render('General', 'Scaling')
+        end
 
         local moduleRows = {}
         local function ScaleRow(label, y, moduleID)
@@ -2256,13 +1903,11 @@ elseif category == 'Whispers' then
           ScaleRow(moduleID, -240 - (i - start) * 66, moduleID)
         end
         local prev = AddButton('Previous', 248, -577, 120, function()
-          frame.scalePage = math.max(1, frame.scalePage - 1)
-          Render('General', 'Scaling')
+          changePage(math.max(1, frame.scalePage - 1))
         end)
         prev:SetDisabledState(frame.scalePage == 1)
         local nextBtn = AddButton('Next', 382, -577, 120, function()
-          frame.scalePage = math.min(totalPages, frame.scalePage + 1)
-          Render('General', 'Scaling')
+          changePage(math.min(totalPages, frame.scalePage + 1))
         end)
         nextBtn:SetDisabledState(frame.scalePage == totalPages)
         local pageLabel = RegisterWidget(Label(frame,
@@ -2272,6 +1917,11 @@ elseif category == 'Whispers' then
           sm:HasPendingChanges() and 'Unsaved scale changes' or 'No pending scale changes',
           11, 0.96, 0.74, 0.47))
         frame.scaleNotice:SetPoint('TOPLEFT', 690, -585)
+        ns.Pagination.Attach(contentScroll, {
+          getPage=function() return frame.scalePage end,
+          getCount=function() return totalPages end,
+          onChange=changePage,
+        })
       end
 
     elseif category == 'General' and subpage == 'Profiles' then
@@ -2663,8 +2313,12 @@ table.sort(moduleOrder, function(a, b)
 
 end)
 local pageSize = 5
-local totalPages = math.ceil(#moduleOrder / pageSize)
+local totalPages = math.max(1, math.ceil(#moduleOrder / pageSize))
 frame.modulePage = math.max(1, math.min(frame.modulePage or 1, totalPages))
+local function changePage(value)
+ frame.modulePage=value
+ Render('General','Modules')
+end
 local startIndex = (frame.modulePage - 1) * pageSize + 1
 for index = startIndex, math.min(startIndex + pageSize - 1, #moduleOrder) do
 local moduleID = moduleOrder[index]
@@ -2697,18 +2351,21 @@ end
 end
 end
 local prev = AddButton('Previous', 248, -558, 120, function()
-frame.modulePage = math.max(1, frame.modulePage - 1)
-Render('General', 'Modules')
+changePage(math.max(1, frame.modulePage - 1))
 end)
 prev:SetDisabledState(frame.modulePage == 1)
 local nextBtn = AddButton('Next', 382, -558, 120, function()
-frame.modulePage = math.min(totalPages, frame.modulePage + 1)
-Render('General', 'Modules')
+changePage(math.min(totalPages, frame.modulePage + 1))
 end)
 nextBtn:SetDisabledState(frame.modulePage == totalPages)
 local pageLabel = RegisterWidget(Label(frame,
 ('Page %d of %d'):format(frame.modulePage, totalPages), 11, 0.80, 0.77, 0.69))
 pageLabel:SetPoint('TOPLEFT', 520, -565)
+ns.Pagination.Attach(contentScroll,{
+ getPage=function() return frame.modulePage end,
+ getCount=function() return totalPages end,
+ onChange=changePage,
+})
 AddButton('Reset Module Defaults', 695, -540, 235, function()
   manager:ResetPendingDefaults()
   Render('General', 'Modules')
@@ -3185,19 +2842,6 @@ Render('Bags','Item Locations')
 elseif activeCategory == 'Bags' and activeSubpage == 'Categories' then
 if frame.ResetCategoryPreferences then frame:ResetCategoryPreferences()
 else info:SetText('Category settings are unavailable.') end
-elseif activeCategory == 'Bags' and activeSubpage == 'Triage' and ns.Triage then
-for key,value in pairs({
- enabled=true,quest=true,profession=true,collection=true,accountCounts=true,
- auctionator=true,vendorCompare=true,cachedDataWarnings=true,autoVendorSafeguards=true,
- decisionHistory=true,personalNotes=true,tooltipVerbosity='compact',tooltipLocation='both',
- tooltipDetailedShift=true,tooltipVendorValue=true,
-}) do
- if not ns.Triage:SetPreference(key,value) then
-  print('Armory: Unable to reset Triage preference '..key..'.')
-  return
- end
-end
-Render('Bags','Triage')
 elseif activeCategory == 'Bags' and (activeSubpage == 'Recent Items' or activeSubpage == 'Item Indicators')
  and ns.InventoryCategories then
 local defaults
@@ -3243,12 +2887,12 @@ local disclaimer=Label(moduleDialog,
 'Checking this hides future reminders; reload manually when needed.',11,1,.7,.45)
 disclaimer:SetPoint('TOPLEFT',18,-106)
 local suppress=false
-local checkbox=CreateFrame('CheckButton',nil,moduleDialog,'UICheckButtonTemplate')
-checkbox:SetPoint('TOPLEFT',18,-75)
-checkbox:SetSize(24,24)
-checkbox:SetScript('OnClick',function(self) suppress=self:GetChecked()==true end)
-local checkboxLabel=Label(moduleDialog,"Don't show again",12,.94,.92,.88)
-checkboxLabel:SetPoint('LEFT',checkbox,'RIGHT',4,0)
+local dialogControls = ns.SettingsControls.CreateFactory(moduleDialog)
+local suppressToggle
+suppressToggle = dialogControls.CreateToggle("Don't show again",false,18,-75,420,function()
+ suppress=not suppress
+ suppressToggle:SetSelected(suppress)
+end)
 -- Secure macro reload button avoids ADDON_ACTION_BLOCKED warnings on /reload
   local reloadNow = CreateFrame('Button', 'ArmoryPrototypeReloadNowButton', moduleDialog, 'SecureActionButtonTemplate')
   reloadNow:SetSize(135, 28)
@@ -3283,7 +2927,7 @@ reloadLater:SetPoint('LEFT',reloadNow,'RIGHT',12,0)
 moduleDialog:Hide()
 frame.ShowModuleReloadPrompt=function()
 suppress=false
-checkbox:SetChecked(false)
+suppressToggle:SetSelected(false)
 moduleDialog:Show()
 end
 frame:HookScript('OnHide', function()
@@ -3337,27 +2981,7 @@ function frame:RefreshThemeChoices()
   end
 end
 function frame:ApplyThemePalette(tokens)
-  tokens = tokens or ThemeTokens()
-  for texture in pairs(ns.ThemeSurfaces) do
-    local role = texture._themeRole
-    local color = tokens[role]
-    if role == 'card' and tokens.id == 'modernarmory' then
-      color = texture._themeBaseColor
-    end
-    SetColor(texture, color or texture._themeBaseColor)
-  end
-  for themedFrame, border in pairs(ns.ThemeBorders) do
-    local color = tokens[border.role] or tokens.border
-    if color then
-      ns.ApplyBorder(themedFrame, color[1], color[2], color[3], color[4] or border.alpha)
-    end
-  end
-  for label in pairs(ns.ThemeLabels) do
-    label:SetTextColor(unpack(tokens.labelText or tokens.text))
-  end
-  for button in pairs(ns.ThemeStyledButtons) do
-    if button.RefreshTheme then button:RefreshTheme() end
-  end
+  Controls.RefreshTheme(tokens)
   RebuildNav()
 end
 local resizeHandle = CreateFrame('Button', nil, frame)

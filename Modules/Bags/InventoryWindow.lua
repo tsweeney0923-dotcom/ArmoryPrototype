@@ -5,9 +5,8 @@ ns.InventoryWindow=ns.InventoryWindow or {}
 local W=ns.InventoryWindow
 local win,scroll,content,search,characterButton,modeButton,cleanupButton,gearButton,subtitle,currencyText,titleText
 local liveSlots,cachedSlots,headers={},{},{}
-local selectedTriageItem, selectedTriageButton
+local hoveredItemButton
 local vendorInfoPending = {}
-local triageManagerButton
 local liveBagParents={}
 local browser, browserRows=nil,{}
 local bagPanel, bagButtons=nil,{}
@@ -129,31 +128,8 @@ local function addVendorTooltipDetails(item,price)
   GameTooltip:AddLine('Vendor value per stack: '..moneyText(price*count),.75,.75,.75)
  end
 end
-local function addTriageTooltipDetails(button)
- local item=button.item
- if not item or not ns.Triage then return end
- getVendorPrice(item)
- if ns.ItemTooltipPresenter then
-  local refresh
-  if ns.ItemTooltipPresenter:CanRefresh(GameTooltip) then
-   refresh=function()
-    local result=GameTooltip:RefreshData()
-    if button.item and button.item.offline then
-     GameTooltip:AddLine('Cached inventory - may be outdated',1,.7,.3)
-    end
-    if button.armoryIndicatorDetails and button.armoryIndicatorDetails~='' then
-     GameTooltip:AddLine('Indicators: '..button.armoryIndicatorDetails,.85,.85,.85)
-    end
-    return result
-   end
-  end
-  ns.ItemTooltipPresenter:AppendArmory(GameTooltip,item,refresh)
- else
-  ns.TriageExplanation:Append(GameTooltip,item)
- end
-end
-local function refreshTriageTooltip(itemID)
- local button=selectedTriageButton
+local function refreshVendorTooltip(itemID)
+ local button=hoveredItemButton
  if not button or not button:IsShown() or not button:IsMouseOver()
   or not button.item or button.item.id~=itemID
   or not GameTooltip or not GameTooltip:IsShown() then
@@ -166,11 +142,14 @@ local function refreshTriageTooltip(itemID)
  else
   GameTooltip:SetText(button.item.name or 'Item')
  end
- if ns.Triage then
-  addTriageTooltipDetails(button)
- elseif not (issecretvalue and issecretvalue(button.item.quality)) and button.item.quality==0 then
+ if not button.armoryLiveSnapshot then GameTooltip:AddLine('Cached inventory - may be outdated',1,.7,.3) end
+ if not (issecretvalue and issecretvalue(button.item.quality)) and button.item.quality==0 then
   addVendorTooltipDetails(button.item,getVendorPrice(button.item))
  end
+ if button.armoryIndicatorDetails and button.armoryIndicatorDetails~='' then
+  GameTooltip:AddLine('Indicators: '..button.armoryIndicatorDetails,.85,.85,.85)
+ end
+ if ns.ItemLocations then ns.ItemLocations:Append(button.item,button.armoryLiveSnapshot and not (D.IsCapturePending and D:IsCapturePending())) end
  GameTooltip:Show()
 end
 local function resetNewItemVisuals(button)
@@ -199,7 +178,6 @@ local function makeSlot(live,item)
  else
   b=CreateFrame('Button',nil,content)
  end
- b._armoryTriageTooltipOwner=true
  b:SetSize(SIZE,SIZE)
  local bg=b:CreateTexture(nil,'BACKGROUND');bg:SetAllPoints();bg:SetColorTexture(.08,.09,.11,.96)
  local icon=b.icon
@@ -236,16 +214,12 @@ local function makeSlot(live,item)
   end)
   b:SetScript('OnLeave',function()GameTooltip:Hide()end)
  end
- if b.HookScript and not b._armoryTriageEnterHook then
-  b._armoryTriageEnterHook=true
+ if b.HookScript then
   b:HookScript('OnEnter',function(self)
    if not self.item then return end
-   selectedTriageButton=self
-    if ns.Triage then
-     selectedTriageItem=self.item
-     addTriageTooltipDetails(self)
-    elseif not (issecretvalue and issecretvalue(self.item.quality)) and self.item.quality==0 then
-     addVendorTooltipDetails(self.item,getVendorPrice(self.item))
+   hoveredItemButton=self
+   if not (issecretvalue and issecretvalue(self.item.quality)) and self.item.quality==0 then
+    addVendorTooltipDetails(self.item,getVendorPrice(self.item))
    end
    if self.armoryIndicatorDetails and self.armoryIndicatorDetails~='' then
     GameTooltip:AddLine('Indicators: '..self.armoryIndicatorDetails,.85,.85,.85)
@@ -409,9 +383,6 @@ function W:Refresh(reflowOnly, captureCurrent)
  if mode=='category' then
   groups=C:Group(found)
   order=C:GetOrder()
- elseif mode=='triage' then
-  groups=ns.Triage and ns.Triage:Group(found) or {REVIEW=found}
-  order=ns.Triage and ns.Triage.categories or {'REVIEW'}
  else
   groups={Unified=found}
   order={'Unified'}
@@ -555,13 +526,6 @@ function W:Refresh(reflowOnly, captureCurrent)
       end
      end
      blocks[#blocks+1]=block
-    end
-   end
-  elseif mode=='triage' then
-   for _,name in ipairs(order) do
-    local list=groups[name]
-    if list and #list>0 then
-     blocks[#blocks+1]={label=countLabel(name,#list),sections={{items=list}}}
     end
    end
   elseif #found>0 then
@@ -828,22 +792,17 @@ function W:Refresh(reflowOnly, captureCurrent)
   subtitle:SetText(freshness..captureFailure..' | '..displayCount..' items | '..
    (record and date('%Y-%m-%d %H:%M',record.updated or time()) or 'Not recorded'))
  end
- if liveSnapshot and ns.Triage and ns.Triage.GetSellableJunkValue then
-  local total,incomplete=ns.Triage:GetSellableJunkValue(items,getVendorPrice)
+ if liveSnapshot then
   local qos=ns.EnhancedQoL
   local summary=qos and qos.GetBagSummary and qos:GetBagSummary()
   local function format(value)
    return qos and qos.FormatCoinValue and qos:FormatCoinValue(value) or moneyText(value)
   end
-  local valueText=format(total)
-  if incomplete then
-   valueText=total>0 and ('at least '..valueText..' (incomplete)') or 'Unknown (incomplete)'
-  end
   local junkText=summary and format(summary.junkValue) or 'Unknown (incomplete)'
   if summary and summary.unknown then
    junkText=summary.junkValue>0 and ('at least '..junkText..' (incomplete)') or 'Unknown (incomplete)'
   end
-  subtitle:SetText('LIVE | '..displayCount..' items | Junk Value: '..junkText..' | Safe to Sell: '..valueText)
+  subtitle:SetText('LIVE | '..displayCount..' items | Junk Value: '..junkText)
  end
 end
 local chooseCharacter
@@ -1155,8 +1114,7 @@ function W:Build()
  local modeButtons={}
  local modeData={
   {key='category',text='Categories',icon='Interface\\Icons\\INV_Misc_Bag_09'},
-  {key='unified',text='All Items',icon='Interface\\Icons\\INV_Misc_Bag_10'},
-  {key='triage',text='Obsidian Triage',icon='Interface\\Icons\\INV_Misc_Coin_01'}
+  {key='unified',text='All Items',icon='Interface\\Icons\\INV_Misc_Bag_10'}
  }
  local function updateModeButtons()
   for _,entry in ipairs(modeButtons) do
@@ -1171,7 +1129,6 @@ function W:Build()
  function W:SyncViewMode()
   mode=C:GetViewMode()
   updateModeButtons()
-  if triageManagerButton then triageManagerButton:SetShown(mode=='triage') end
   if cleanupButton then cleanupButton:SetShown(mode=='unified') end
  end
  for index,entry in ipairs(modeData) do
@@ -1190,7 +1147,6 @@ function W:Build()
    local saved,message=C:SetViewMode(entry.key)
    if not saved and message then print('Armory: View choice is for this session only. '..message) end
    mode=entry.key
-   if triageManagerButton then triageManagerButton:SetShown(mode=='triage') end
    if cleanupButton then
     if mode=='unified' then cleanupButton:Show() else cleanupButton:Hide() end
    end
@@ -1199,7 +1155,7 @@ function W:Build()
   modeButtons[index]=button
  end
  characterButton=CreateFrame('Button',nil,win,'UIPanelButtonTemplate');characterButton:SetSize(120,24)
- characterButton:SetPoint('LEFT',modeButtons[3],'RIGHT',8,0);characterButton:SetText('View Account')
+ characterButton:SetPoint('LEFT',modeButtons[2],'RIGHT',8,0);characterButton:SetText('View Account')
  characterButton:SetScript('OnClick',chooseCharacter)
  search=CreateFrame('EditBox',nil,win,'InputBoxTemplate');search:SetSize(88,24)
  search:SetPoint('LEFT',characterButton,'RIGHT',13,0);search:SetAutoFocus(false)
@@ -1257,70 +1213,8 @@ function W:Build()
    print('Armory: Could not open Inventory Settings.')
   end
  end)
- local triageManager=CreateFrame('Button',nil,win)
- triageManagerButton=triageManager
- triageManager:SetSize(20,20);triageManager:SetPoint('LEFT',gearButton,'RIGHT',7,0)
- local triageIcon=triageManager:CreateTexture(nil,'ARTWORK');triageIcon:SetAllPoints()
- triageIcon:SetTexture('Interface\\Icons\\INV_Misc_Coin_01')
- triageManager:SetScript('OnEnter',function()
-  GameTooltip:SetOwner(triageManager,'ANCHOR_RIGHT')
-  GameTooltip:SetText('Triage Item Controls')
-  GameTooltip:AddLine(selectedTriageItem and 'Manage hovered item' or 'Hover an item, then choose this control',.75,.75,.75)
-  GameTooltip:Show()
- end)
- triageManager:SetScript('OnLeave',function()GameTooltip:Hide()end)
- triageManager:SetScript('OnClick',function()
-  if not selectedTriageItem or not ns.Triage then
-   print('Armory: Hover an item in Triage mode before opening item controls.')
-   return
-  end
-  if not MenuUtil or not MenuUtil.CreateContextMenu then return end
-  MenuUtil.CreateContextMenu(triageManager,function(_,root)
-   root:CreateTitle('Obsidian Triage')
-   for _,category in ipairs(ns.Triage.categories) do
-    root:CreateButton(category,function()
-     if ns.Triage:SetManual(selectedTriageItem,category)==false then
-      print('Armory: That manual classification is not eligible for this item.')
-     end
-     W:Refresh()
-    end)
-   end
-   root:CreateDivider()
-   local protected=ns.Triage:IsProtected(selectedTriageItem)
-   root:CreateButton(protected and 'Remove Protection' or 'Protect Item',function()
-    ns.Triage:SetProtected(selectedTriageItem,not protected)
-    W:Refresh()
-   end)
-   root:CreateButton('Reset to Automatic',function()
-    ns.Triage:SetManual(selectedTriageItem,nil)
-    W:Refresh()
-   end)
-   root:CreateDivider()
-   local note=ns.Triage:GetNote(selectedTriageItem)
-   root:CreateButton(note and 'Edit Personal Note' or 'Add Personal Note',function()
-    ns.Triage:EditNote(selectedTriageItem)
-   end)
-   if note then
-    root:CreateButton('Remove Personal Note',function()
-     ns.Triage:SetNote(selectedTriageItem,nil)
-     W:Refresh()
-    end)
-   end
-   local reservation=ns.Triage:GetCraftingReservation(selectedTriageItem)
-   root:CreateDivider()
-   root:CreateButton(reservation and ('Clear Crafting Reservation ('..reservation..')') or 'Reserve 1 for Crafting',function()
-    if reservation then ns.Triage:SetCraftingReservation(selectedTriageItem,nil)
-    else ns.Triage:SetCraftingReservation(selectedTriageItem,1) end
-    W:Refresh()
-   end)
-  end)
- end)
- triageManager:Hide()
- local function updateTriageToolbar()
-  triageManager:SetShown(mode=='triage')
- end
  cleanupButton=CreateFrame('Button',nil,win)
- cleanupButton:SetSize(22,22);cleanupButton:SetPoint('LEFT',triageManagerButton,'RIGHT',7,0)
+ cleanupButton:SetSize(22,22);cleanupButton:SetPoint('LEFT',gearButton,'RIGHT',7,0)
  local cleanupIcon=cleanupButton:CreateTexture(nil,'ARTWORK');cleanupIcon:SetAllPoints()
  cleanupIcon:SetTexture('Interface\\Buttons\\UI-RefreshButton')
  cleanupButton:SetScript('OnClick',function()
@@ -1447,7 +1341,7 @@ local function refreshVendorData()
  if win and win:IsShown() then W:Refresh(false,true) end
  for id in pairs(pendingVendorRefresh) do
   pendingVendorRefresh[id]=nil
-  refreshTriageTooltip(id)
+  refreshVendorTooltip(id)
  end
 end
 local events=CreateFrame('Frame');events:RegisterEvent('PLAYER_ENTERING_WORLD');events:RegisterEvent('BAG_UPDATE_DELAYED');events:RegisterEvent('PLAYER_EQUIPMENT_CHANGED');events:RegisterEvent('PLAYER_REGEN_ENABLED');events:RegisterEvent('ITEM_PUSH');events:RegisterEvent('BANKFRAME_OPENED');events:RegisterEvent('BANKFRAME_CLOSED');events:RegisterEvent('GET_ITEM_INFO_RECEIVED');events:RegisterEvent('ITEM_DATA_LOAD_RESULT')

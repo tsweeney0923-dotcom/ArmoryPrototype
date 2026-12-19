@@ -93,25 +93,16 @@ for _,item in ipairs(frames) do
  if item.item and item.shown then
   bankItems=bankItems+1
   cachedButton=item
-  assert(item._armoryTriageTooltipOwner, 'bank item buttons must identify their tooltip context')
  end
 end
 assert(bankItems>0)
-local tooltipLines, presented = {}, nil
+local tooltipLines = {}
 GameTooltip={}
 function GameTooltip:SetOwner(owner) self.owner=owner end
 function GameTooltip:SetText(value) tooltipLines[#tooltipLines+1]=value end
 function GameTooltip:AddLine(value) tooltipLines[#tooltipLines+1]=value end
 function GameTooltip:Show() end
-function GameTooltip:RefreshData() tooltipLines={} end
-ns.ItemTooltipPresenter={
- CanRefresh=function() return true end,
- AppendArmory=function(_,tooltip,item,refresh) presented={item=item,refresh=refresh} end,
-}
 cachedButton.scripts.OnEnter(cachedButton)
-assert(presented and presented.item==cachedButton.item)
-assert(tooltipLines[#tooltipLines]=='Cached bank item - may be outdated')
-presented.refresh()
 assert(tooltipLines[#tooltipLines]=='Cached bank item - may be outdated')
 search:SetText('no match')
 search.scripts.OnTextChanged(search)
@@ -142,10 +133,7 @@ for _,item in ipairs(frames) do
  if item.item and item.item.id==42 and item.shown then otherTabButton=item end
 end
 assert(otherTabButton, 'non-selected cached bank tab must be displayed')
-tooltipLines,presented={},nil
+tooltipLines={}
 otherTabButton.scripts.OnEnter(otherTabButton)
-assert(presented and presented.item==otherTabButton.item, 'non-selected tab must use Armory tooltip context')
-assert(tooltipLines[#tooltipLines]=='Select this tab to use this item')
-presented.refresh()
 assert(tooltipLines[#tooltipLines]=='Select this tab to use this item')
 print('Bank scroll layout tests passed.')

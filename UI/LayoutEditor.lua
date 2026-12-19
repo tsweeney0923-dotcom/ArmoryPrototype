@@ -63,7 +63,7 @@ local function EnsureControlBar(self)
   if self.controlBar then return self.controlBar end
 
   local bar = CreateFrame('Frame', 'ArmoryPrototypeLayoutBar', UIParent)
-  bar:SetSize(460, 74)
+  bar:SetSize(560, 74)
   bar:SetPoint('TOP', UIParent, 'TOP', 0, -48)
   bar:SetFrameStrata('FULLSCREEN_DIALOG')
   bar:SetFrameLevel(250)
@@ -77,6 +77,9 @@ local function EnsureControlBar(self)
   local bg = bar:CreateTexture(nil, 'BACKGROUND')
   bg:SetAllPoints()
   bg:SetColorTexture(0.055, 0.062, 0.072, 0.97)
+  bg._themeRole = 'background'
+  ns.ThemeSurfaces[bg] = true
+  ns.ThemeBorders[bar] = {role='windowBorder', alpha=.95}
   if ns.ApplyBorder then
     ns.ApplyBorder(bar, 0.86, 0.67, 0.32, 0.95)
   end
@@ -94,52 +97,35 @@ local function EnsureControlBar(self)
   hint:SetText('Drag highlighted frames (hold Shift to bypass grid snap)')
 
   local function MakeBarBtn(text, width, isPrimary, onClick)
-    local b = CreateFrame('Button', nil, bar)
-    b:SetSize(width, 24)
+    local b = ns.SettingsControls.CreateAction(bar, text, width, 24, isPrimary, onClick)
     b:SetFrameLevel(bar:GetFrameLevel() + 5)
     b:RegisterForClicks('LeftButtonUp')
-    local bBg = b:CreateTexture(nil, 'BACKGROUND')
-    bBg:SetAllPoints()
-    if isPrimary then
-      bBg:SetColorTexture(0.28, 0.22, 0.11, 0.96)
-      if ns.ApplyBorder then ns.ApplyBorder(b, 0.86, 0.67, 0.32, 0.95) end
-    else
-      bBg:SetColorTexture(0.11, 0.12, 0.14, 0.95)
-      if ns.ApplyBorder then ns.ApplyBorder(b, 0.35, 0.32, 0.25, 0.90) end
-    end
-    local hl = b:CreateTexture(nil, 'HIGHLIGHT')
-    hl:SetAllPoints()
-    hl:SetColorTexture(1, 0.85, 0.45, 0.14)
-    local lbl = b:CreateFontString(nil, 'OVERLAY', 'GameFontNormal')
-    lbl:SetFont(STANDARD_TEXT_FONT, 11, 'OUTLINE')
-    lbl:SetPoint('CENTER', 0, 0)
-    lbl:SetTextColor(isPrimary and 1 or 0.90, isPrimary and 0.92 or 0.88, isPrimary and 0.65 or 0.82)
-    lbl:SetText(text)
-    b.label = lbl
-    b:SetScript('OnClick', onClick)
     return b
   end
+  local controls = ns.SettingsControls.CreateFactory(bar)
 
   local applyBtn = MakeBarBtn('Apply Moves', 120, true, function()
     E:Close(true)
   end)
   applyBtn:SetPoint('BOTTOMLEFT', bar, 'BOTTOMLEFT', 18, 10)
 
-  local gridBtn = MakeBarBtn('Grid: OFF', 110, false, function()
+  local gridBtn = controls.CreateToggle('Grid', false, 0, 0, 120, function()
     if ns.LayoutManager then
       local g = ns.LayoutManager:GetGridSettings()
       ns.LayoutManager:SetGridOption('show', not g.show)
     end
   end)
+  gridBtn:ClearAllPoints()
   gridBtn:SetPoint('LEFT', applyBtn, 'RIGHT', 10, 0)
   bar.gridBtn = gridBtn
 
-  local snapBtn = MakeBarBtn('Snap: OFF', 100, false, function()
+  local snapBtn = controls.CreateToggle('Snap', false, 0, 0, 120, function()
     if ns.LayoutManager then
       local g = ns.LayoutManager:GetGridSettings()
       ns.LayoutManager:SetGridOption('snap', not g.snap)
     end
   end)
+  snapBtn:ClearAllPoints()
   snapBtn:SetPoint('LEFT', gridBtn, 'RIGHT', 10, 0)
   bar.snapBtn = snapBtn
 
@@ -147,6 +133,23 @@ local function EnsureControlBar(self)
     E:Close(false)
   end)
   cancelBtn:SetPoint('LEFT', snapBtn, 'RIGHT', 10, 0)
+
+  function bar:LayoutControls()
+    self:SetWidth(math.min(560, UIParent:GetWidth() - 16))
+    title:SetWidth(self:GetWidth() - 36)
+    hint:SetWidth(self:GetWidth() - 36)
+    local compact = self:GetWidth() < 510
+    self:SetHeight(compact and 108 + hint:GetStringHeight() or 74)
+    gridBtn:ClearAllPoints()
+    cancelBtn:ClearAllPoints()
+    if compact then
+      gridBtn:SetPoint('BOTTOMLEFT', self, 'BOTTOMLEFT', 18, 44)
+      cancelBtn:SetPoint('BOTTOMRIGHT', self, 'BOTTOMRIGHT', -18, 10)
+    else
+      gridBtn:SetPoint('LEFT', applyBtn, 'RIGHT', 10, 0)
+      cancelBtn:SetPoint('LEFT', snapBtn, 'RIGHT', 10, 0)
+    end
+  end
 
   bar:Hide()
   self.controlBar = bar
@@ -158,10 +161,11 @@ function E:Refresh()
   DrawGrid(self)
 
   local bar = EnsureControlBar(self)
+  bar:LayoutControls()
   if ns.LayoutManager then
     local g = ns.LayoutManager:GetGridSettings()
-    bar.gridBtn.label:SetText('Grid: ' .. (g.show and 'ON' or 'OFF'))
-    bar.snapBtn.label:SetText('Snap: ' .. (g.snap and 'ON' or 'OFF'))
+    bar.gridBtn:SetSelected(g.show)
+    bar.snapBtn:SetSelected(g.snap)
   end
   bar:Show()
 

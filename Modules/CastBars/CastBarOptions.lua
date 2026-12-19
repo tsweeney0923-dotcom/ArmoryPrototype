@@ -98,7 +98,13 @@ end)
    end)
    controls[key]={button=b,format=formatter}
   end
-  option(-90,'enabled',function(v)return 'Enabled: '..(v and 'ON' or 'OFF') end,function(v)return not v end)
+  local widgets=ns.SettingsControls.CreateFactory(panel)
+  local enabled=widgets.CreateToggle('Enabled',M:GetSettings(selected).enabled==true,40,-90,340,function()
+   if not editable() then return end
+   local value=not M:GetSettings(selected).enabled
+   if M:SetOption(selected,'enabled',value) then save();refresh() end
+  end)
+  controls.enabled={button=enabled}
   option(-128,'width',function(v)return 'Width: '..math.floor(v) end,function(v)return v>=500 and 100 or v+20 end)
   option(-166,'height',function(v)return 'Height: '..math.floor(v) end,function(v)return v>=50 and 8 or v+2 end)
   option(-204,'scale',function(v)return ('Scale: %d%%'):format(math.floor(v*100+.5)) end,
@@ -117,8 +123,9 @@ end)
    -- Refresh configuration controls only.
 -- The unit selector is a button, not a configuration entry.
 for key, c in pairs(controls) do
-
-    if type(c) == 'table'
+    if key=='enabled' then
+        c.button:SetSelected(s.enabled)
+    elseif type(c) == 'table'
         and c.button
         and c.format then
 

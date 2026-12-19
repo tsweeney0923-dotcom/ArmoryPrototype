@@ -1,29 +1,42 @@
 # Modular Architecture 3.0
 
-This branch introduces narrow reusable boundaries without changing existing SavedVariables
-schemas or public module namespaces.
+The consolidated shared-UI branch retains narrow reusable boundaries and existing
+SavedVariables schemas. Triage-only namespaces and `BankData:GetTriageCandidates`
+are intentionally retired; the remaining public API contract is validated.
 
 ## Shared modules
 
 - `Core/Compatibility/ItemAPI.lua` normalizes repeated item metadata and link lookups.
 - `Core/Values/ItemValue.lua` provides vendor unit price and stack valuation; it does not make
-  selling or Triage decisions.
+  selling decisions.
 - `Core/UI/WindowBounds.lua` provides screen-aware clamping.
 - `Core/UI/WindowDrag.lua` provides combat-aware drag lifecycle.
 - `Core/UI/WindowResize.lua` provides shared resize handling.
 - `Modules/Bags/Categories/CategoryPacking.lua` contains pure category block geometry.
 - `Modules/Bags/Bank/BankSnapshotSafety.lua` provides an explicit live/cached transaction guard.
+- `Core/UI/SettingsControls.lua` owns pooled toggles, segmented selectors, dropdowns,
+  sliders, action styling and shared theme refresh. It owns no preferences.
+- `Core/UI/Pagination.lua` wraps existing wheel handlers and page callbacks, giving
+  normal and nested scrolling priority without adding persisted page state.
 
 ## Compatibility
 
-Existing `ns.Triage`, `ns.InventoryWindow`, `ns.EnhancedQoL`, and `ns.CategoryEngine` public
-interfaces remain in place. Forwarding consumers should be added incrementally while retaining
-existing fallbacks.
+`ns.InventoryWindow`, `ns.EnhancedQoL`, `ns.InventoryCategories`, ItemAPI,
+ItemClassification, ItemValue, InventoryIdentity and BankSnapshotSafety remain.
+CategoryEngine extends `ns.InventoryCategories`; it is not a separate namespace.
+Historical Triage saved records are neither migrated nor deleted.
+
+Automatic grey selling is **blocked** after removing its former Triage safety
+authority. It fails closed, the misleading toggle is removed, and Settings
+explains the pause. Auto Repair remains. This branch is not merge/deployment-ready:
+restoring safe selling or authorizing its retirement requires a separate decision.
 
 ## Deferred extraction
 
-The Settings, Profile, Triage, Inventory, and Bank presentation extractions remain limited to
-small, verifiable boundaries because broad moves would create unnecessary Retail regression risk.
+SettingsPanel owns navigation, page composition and Apply; SettingsControls owns
+widgets; modules and ProfileManager retain preference and profile ownership.
+Inventory and Bank presentation remain in their existing owners. See
+`SHARED_UI_INTEGRATION_REPORT.md` for contracts, evidence and Retail acceptance.
 
 ## PR 17 integration validation
 
@@ -32,7 +45,9 @@ module is loaded and retains its existing local implementation as a compatibilit
 `BankWindow` validates live/cached state through `ns.BankSnapshotSafety` for click, drag, and
 receive-drag transaction paths and retains the original inline guard as a fallback.
 
-## Phase 3 extraction boundaries
+## Historical Phase 3 extraction boundaries
+
+The following records the earlier extraction, not the current active Triage feature.
 
 - `Modules/Bags/Inventory/ItemIdentity.lua` centralizes secret-safe item signatures,
   fallback identities, GUID lookup and binding metadata without changing cache ownership.
@@ -40,10 +55,10 @@ receive-drag transaction paths and retains the original inline guard as a fallba
   and item-key construction without changing Triage rules or decisions.
 - `Core/Profiles/ProfileSchema.lua` centralizes deep-copy, name validation and snapshot
   sanitization while profile migration and application remain in `ProfileManager`.
-- `UI/SettingsPanel.lua` remains intact because extraction would require a large shared
-  registration/control refactor without a demonstrated behavior benefit.
+- Settings extraction was deferred at that time; the shared control extraction above
+  now replaces its duplicated widget implementation.
 
-## Phase 3 status
+## Historical Phase 3 status
 The standalone inventory identity, Triage persistence and profile schema modules are registered
 in the TOC and directly consumed by their existing owners:
 
@@ -55,4 +70,5 @@ in the TOC and directly consumed by their existing owners:
   to `ns.ProfileSchema`; migration and profile application remain in `ProfileManager`.
 
 Compatibility fallbacks remain in place for older or standalone-load environments. No
-SavedVariables schema or public namespace API changes are introduced.
+SavedVariables schema changes were introduced in that phase. Current intentional
+Triage API retirement is described above; the original saved data remains.
