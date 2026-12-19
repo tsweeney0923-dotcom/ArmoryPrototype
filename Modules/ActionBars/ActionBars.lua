@@ -90,14 +90,8 @@ function A:HasUsableReplacement()
 end
 function A:ShouldHideBlizzardBars()
  if not moduleEnabled() then return false end
- local root=self:GetRootConfig()
  if not self:HasUsableReplacement() then return false end
- if root.hideBlizzardBars==true then return true end
- if not root.userDisabledBlizzHide then
-  root.hideBlizzardBars=true
-  return true
- end
- return false
+ return true
 end
 function A:ApplyBlizzardBarVisibility()
  if combat() then pendingBlizzUpdate=true return false end
@@ -107,38 +101,42 @@ function A:ApplyBlizzardBarVisibility()
   if bar then
    if hide then
     if bar:IsShown() then hiddenByUs[name]=true;bar:Hide() end
-    if not bar._armoryHooked then
-     bar._armoryHooked=true
+    if not bar._armoryVisibilityHooked then
+     bar._armoryVisibilityHooked=true
      local capturedName=name
-     hooksecurefunc(bar,'Show',function(f)
-      if not combat() and A:ShouldHideBlizzardBars() then
-       hiddenByUs[capturedName]=true;f:Hide()
+     local function Reapply()
+      if combat() then
+       pendingBlizzUpdate=true
+       return
       end
-     end)
+      if A:ShouldHideBlizzardBars() then
+       hiddenByUs[capturedName]=true
+       if bar.HideBase then bar:HideBase() elseif bar:IsShown() then bar:Hide() end
+      end
+     end
+     if type(hooksecurefunc)=='function' then
+      hooksecurefunc(bar,'Show',Reapply)
+      if type(bar.SetShown)=='function' then hooksecurefunc(bar,'SetShown',Reapply) end
+      if type(bar.UpdateVisibility)=='function' then hooksecurefunc(bar,'UpdateVisibility',Reapply) end
+     end
     end
    elseif hiddenByUs[name] then
     hiddenByUs[name]=nil
-    bar:Show()
+    if bar.ShowBase then bar:ShowBase() else bar:Show() end
    end
   end
  end
  return true
 end
 function A:SetHideBlizzardBars(hide)
- local root=self:GetRootConfig()
  if not hide then
-  root.hideBlizzardBars=false
-  root.userDisabledBlizzHide=true
   return self:ApplyBlizzardBarVisibility()
  end
  if combat() then return false,'Cannot change Blizzard bar visibility in combat.' end
  if not self:HasUsableReplacement() then
-  root.hideBlizzardBars=false
   self:ApplyBlizzardBarVisibility()
   return false,'Enable a functional Armory action bar before hiding Blizzard bars.'
  end
- root.userDisabledBlizzHide=false
- root.hideBlizzardBars=true
  return self:ApplyBlizzardBarVisibility()
 end
 local function FormatHotkey(key)
@@ -171,6 +169,7 @@ local function DragActionSlot(button)
  end
  return slot
 end
+ local UpdateButtonVisual
 local function StartActionDrag(button)
  if combat() then return end
  if not Settings or type(Settings.GetValue)~='function' then
@@ -197,6 +196,14 @@ local function StartActionDrag(button)
  end
  local copy=type(IsAnyIconSelectorPopupFrameShown)=='function' and IsAnyIconSelectorPopupFrameShown() or false
  PickupAction(slot,copy)
+ UpdateButtonVisual(button)
+ if C_Timer and C_Timer.After then
+  C_Timer.After(0,function()
+   if A and A.UpdateAllButtons then A:UpdateAllButtons() end
+  end)
+ elseif A and A.UpdateAllButtons then
+  A:UpdateAllButtons()
+ end
 end
 local function ReceiveActionDrag(button)
  if combat() then return end
@@ -227,8 +234,16 @@ local function ReceiveActionDrag(button)
   if not allowed then return end
  end
  PlaceAction(slot)
+ UpdateButtonVisual(button)
+ if C_Timer and C_Timer.After then
+  C_Timer.After(0,function()
+   if A and A.UpdateAllButtons then A:UpdateAllButtons() end
+  end)
+ elseif A and A.UpdateAllButtons then
+  A:UpdateAllButtons()
+ end
 end
-local function UpdateButtonVisual(b)
+UpdateButtonVisual=function(b)
  if not b then return end
  local slot=ActiveSlot(b)
  UpdateButtonHotkey(b)
@@ -597,9 +612,6 @@ function A:RefreshBar(index)
  end
  f:SetShown(s.enabled==true)
  self:RefreshKeybindingBridge()
- if not self:HasUsableReplacement() then
-  self:GetRootConfig().hideBlizzardBars=false
- end
  self:ApplyBlizzardBarVisibility()
  if ns.LayoutEditor and ns.LayoutEditor.active then ns.LayoutEditor:Refresh() end
  return true
@@ -633,9 +645,6 @@ function A:SetOption(index,key,value)
  local s=self:GetBarConfig(index)
  if key=='enabled' then
   s.enabled=value==true
-  if s.enabled then
-   self:GetRootConfig().userDisabledBlizzHide=false
-  end
  elseif key=='buttons' or key=='perRow' or key=='spacing' or key=='scale' then
   if type(value)~='number' then return false end
   s[key]=value
@@ -657,7 +666,8 @@ for _,name in ipairs({'PLAYER_LOGIN','PLAYER_ENTERING_WORLD','PLAYER_REGEN_ENABL
  'ACTIONBAR_UPDATE_COOLDOWN','ACTIONBAR_UPDATE_USABLE','ACTIONBAR_PAGE_CHANGED',
  'UPDATE_BONUS_ACTIONBAR','UPDATE_SHAPESHIFT_FORM','UPDATE_SHAPESHIFT_FORMS',
  'UPDATE_SHAPESHIFT_USABLE','UPDATE_SHAPESHIFT_COOLDOWN',
- 'UPDATE_OVERRIDE_ACTIONBAR','UPDATE_VEHICLE_ACTIONBAR'}) do events:RegisterEvent(name) end
+ 'UPDATE_OVERRIDE_ACTIONBAR','UPDATE_VEHICLE_ACTIONBAR',
+ 'EDIT_MODE_LAYOUTS_UPDATED'}) do events:RegisterEvent(name) end
 events:SetScript('OnEvent',function(_,event)
  if event=='PLAYER_LOGIN' or event=='PLAYER_ENTERING_WORLD' then
   A:Initialize();A:UpdateAllButtons()
@@ -676,5 +686,8 @@ events:SetScript('OnEvent',function(_,event)
  elseif event=='UPDATE_SHAPESHIFT_FORM' or event=='UPDATE_SHAPESHIFT_USABLE'
   or event=='UPDATE_SHAPESHIFT_COOLDOWN' then
   A:UpdateStanceButtons();A:UpdateAllButtons()
+ elseif event=='EDIT_MODE_LAYOUTS_UPDATED' then
+  A:ApplyBlizzardBarVisibility()
+  A:UpdateAllButtons()
  else A:UpdateAllButtons() end
 end)

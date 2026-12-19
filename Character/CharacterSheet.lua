@@ -1,6 +1,49 @@
 -- Extracted from original working source.
 local addonName, ns = ...
 
+local equipmentNativeNames = {
+  [1]='CharacterHeadSlot',[2]='CharacterNeckSlot',[3]='CharacterShoulderSlot',
+  [4]='CharacterShirtSlot',[5]='CharacterChestSlot',[6]='CharacterWaistSlot',
+  [7]='CharacterLegsSlot',[8]='CharacterFeetSlot',[9]='CharacterWristSlot',
+  [10]='CharacterHandsSlot',[11]='CharacterFinger0Slot',[12]='CharacterFinger1Slot',
+  [13]='CharacterTrinket0Slot',[14]='CharacterTrinket1Slot',[15]='CharacterBackSlot',
+  [16]='CharacterMainHandSlot',[17]='CharacterSecondaryHandSlot',[19]='CharacterTabardSlot',
+}
+
+local equipmentPendingTargets=setmetatable({}, {__mode='k'})
+
+local function ConfigureEquipmentTarget(hit, slot)
+ if not hit or type(CreateFrame)~='function' then return end
+ local name=equipmentNativeNames[slot]
+ local native=name and _G[name] or nil
+ local combat=InCombatLockdown and InCombatLockdown() or false
+ if combat then
+  equipmentPendingTargets[hit]=slot
+  return false
+ end
+ if hit.RegisterForClicks then hit:RegisterForClicks('LeftButtonUp','LeftButtonDown') end
+ if hit.SetAttribute then hit:SetAttribute('type','click') end
+ if native and hit.SetAttribute then
+  hit:SetAttribute('clickbutton',native)
+  equipmentPendingTargets[hit]=nil
+  return true
+ end
+ equipmentPendingTargets[hit]=slot
+ return false
+end
+
+local equipmentTargetConfigFrame=CreateFrame('Frame')
+equipmentTargetConfigFrame:RegisterEvent('PLAYER_LOGIN')
+equipmentTargetConfigFrame:RegisterEvent('PLAYER_ENTERING_WORLD')
+equipmentTargetConfigFrame:RegisterEvent('PLAYER_EQUIPMENT_CHANGED')
+equipmentTargetConfigFrame:RegisterEvent('PLAYER_REGEN_ENABLED')
+equipmentTargetConfigFrame:SetScript('OnEvent',function()
+ if InCombatLockdown and InCombatLockdown() then return end
+ for pendingHit,pendingSlot in pairs(equipmentPendingTargets) do
+  ConfigureEquipmentTarget(pendingHit,pendingSlot)
+ end
+end)
+
 -- Builds the main ArmoryPrototype window, model viewer, gear slots, and stat columns
 function ns.Build()
   if ns.ModuleManager and not ns.ModuleManager:IsEnabled('CharacterSheet') then return end
@@ -109,8 +152,10 @@ function ns.Build()
     label:SetJustifyH('LEFT')
     label:SetPoint('LEFT', icon, 'RIGHT', 6, 0)
 
-    local hit = CreateFrame('Button', nil, ns.panel)
-    hit:SetAllPoints(icon)
+    local hit = CreateFrame('Button', nil, ns.panel, 'SecureActionButtonTemplate')
+    hit:SetSize(35, 35)
+    hit:SetPoint('TOPLEFT', ns.panel, 'TOPLEFT', x, y)
+    ConfigureEquipmentTarget(hit, slot)
     hit:SetScript('OnEnter', function(self)
       GameTooltip:SetOwner(self, 'ANCHOR_RIGHT')
       GameTooltip:SetInventoryItem('player', slot)
@@ -134,8 +179,10 @@ function ns.Build()
     label:SetPoint('LEFT', icon, 'RIGHT', 6, 0)
 
     local slot = item[2]
-    local hit = CreateFrame('Button', nil, ns.panel)
-    hit:SetAllPoints(icon)
+    local hit = CreateFrame('Button', nil, ns.panel, 'SecureActionButtonTemplate')
+    hit:SetSize(30, 30)
+    hit:SetPoint('BOTTOMLEFT', ns.panel, 'BOTTOMLEFT', x, 28)
+    ConfigureEquipmentTarget(hit, slot)
     hit:SetScript('OnEnter', function(self)
       GameTooltip:SetOwner(self, 'ANCHOR_RIGHT')
       GameTooltip:SetInventoryItem('player', slot)

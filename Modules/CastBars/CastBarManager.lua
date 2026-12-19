@@ -3,6 +3,7 @@ local _,ns=...
 ns.CastBars=ns.CastBars or {}
 local M=ns.CastBars
 M.units={'player','target','focus'}
+local pendingOwnership=false
 local function DefaultVisual()
  return {width=240,height=22,scale=1,texture='smooth',colorMode='theme',shape='rectangle'}
 end
@@ -75,8 +76,11 @@ local function blizzardBar(unit)
 end
 local originalAlpha={}
 function M:RestoreBlizzard(unit)
- if combat() then return false end
+ if combat() then pendingOwnership=true return false end
  local bar=blizzardBar(unit)
+ if unit=='player' and self.BlizzardBridge and self.BlizzardBridge.Release then
+  self.BlizzardBridge:Release()
+ end
   if (unit=='target' or unit=='focus') and self.BlizzardBridge and self.BlizzardBridge.SyncSecondary then
    self.BlizzardBridge:SyncSecondary(unit,false)
   end
@@ -84,12 +88,15 @@ function M:RestoreBlizzard(unit)
  return true
 end
 function M:UpdateBlizzard(unit,reason)
- if combat() then return false end
+ if combat() then pendingOwnership=true return false end
  local bar=blizzardBar(unit);if not bar then return false end
  local s=self:GetSettings(unit)
  if not enabled() or not s or not s.enabled or reason=='restricted' or reason=='disabled' then
   return self:RestoreBlizzard(unit)
  end
+  if unit=='player' and self.BlizzardBridge and self.BlizzardBridge.Acquire then
+   return self.BlizzardBridge:Acquire()
+  end
   if (unit=='target' or unit=='focus') and self.BlizzardBridge and self.BlizzardBridge.SyncSecondary then
    return self.BlizzardBridge:SyncSecondary(unit,true)
   end
@@ -151,24 +158,54 @@ function M:EndCast(unit)
  self:UpdateBlizzard(unit,'idle')
 end
 function M:Initialize()
- if self.initialized then return end
  cfg()
- if not enabled() then return end
+ if not enabled() then
+  if combat() then pendingOwnership=true return false end
+  if self.SyncBlizzardOwnership then self:SyncBlizzardOwnership() end
+  return true
+ end
  self.initialized=true
  if self.BuildFrames then self:BuildFrames() end
+ if self.SyncBlizzardOwnership then self:SyncBlizzardOwnership() end
+ if self.RefreshAll then self:RefreshAll() end
+ return true
+end
+function M:SyncBlizzardOwnership()
+ if combat() then pendingOwnership=true return false end
+ pendingOwnership=false
+ if not enabled() then
+  if self.BlizzardBridge and self.BlizzardBridge.Release then self.BlizzardBridge:Release() end
+  if self.BlizzardBridge and self.BlizzardBridge.ReleaseSecondary then self.BlizzardBridge:ReleaseSecondary() end
+  for _,unit in ipairs(self.units) do
+   local bar=blizzardBar(unit)
+   if bar and originalAlpha[unit]~=nil then bar:SetAlpha(originalAlpha[unit]);originalAlpha[unit]=nil end
+   local frame=self.frames and self.frames[unit]
+   if frame then frame.cast=nil;frame.interrupted=nil;frame.lastCast=nil;frame:Hide() end
+  end
+  return true
+ end
+ if self.BlizzardBridge and self.BlizzardBridge.Acquire then self.BlizzardBridge:Acquire() end
+ if self.RefreshAll then self:RefreshAll() end
+ return true
 end
 local events=CreateFrame('Frame')
 for _,event in ipairs({'PLAYER_LOGIN','PLAYER_ENTERING_WORLD','PLAYER_REGEN_ENABLED',
  'PLAYER_TARGET_CHANGED','PLAYER_FOCUS_CHANGED','UNIT_SPELLCAST_START',
  'UNIT_SPELLCAST_STOP','UNIT_SPELLCAST_DELAYED','UNIT_SPELLCAST_FAILED',
  'UNIT_SPELLCAST_INTERRUPTED','UNIT_SPELLCAST_CHANNEL_START',
- 'UNIT_SPELLCAST_CHANNEL_STOP','UNIT_SPELLCAST_CHANNEL_UPDATE'}) do
+ 'UNIT_SPELLCAST_CHANNEL_STOP','UNIT_SPELLCAST_CHANNEL_UPDATE',
+ 'UNIT_SPELLCAST_EMPOWER_START','UNIT_SPELLCAST_EMPOWER_STOP',
+ 'UNIT_SPELLCAST_EMPOWER_UPDATE','UNIT_SPELLCAST_INTERRUPTIBLE',
+ 'UNIT_SPELLCAST_NOT_INTERRUPTIBLE'}) do
  events:RegisterEvent(event)
 end
 events:SetScript('OnEvent',function(_,event,unit)
  if event=='PLAYER_LOGIN' or event=='PLAYER_ENTERING_WORLD' then M:Initialize() end
- if event=='PLAYER_REGEN_ENABLED' and not enabled() then
-  for _,u in ipairs(M.units) do M:RestoreBlizzard(u) end
+ if event=='PLAYER_REGEN_ENABLED' then
+  if pendingOwnership then M:SyncBlizzardOwnership() end
+  if not enabled() then
+   for _,u in ipairs(M.units) do M:RestoreBlizzard(u) end
+  end
  end
  if enabled() and M.RefreshAll then
   if event=='UNIT_SPELLCAST_STOP' or event=='UNIT_SPELLCAST_FAILED' or event=='UNIT_SPELLCAST_INTERRUPTED' or event=='UNIT_SPELLCAST_CHANNEL_STOP' then

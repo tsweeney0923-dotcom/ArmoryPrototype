@@ -77,6 +77,7 @@ watcher:SetScript('OnEvent',function()
  else
   bridge:Release()
  end
+ if M.SyncBlizzardOwnership then M:SyncBlizzardOwnership() end
 end)
 
 -- Target/focus are display-only overrides. Never unregister events from unit frames.
@@ -90,13 +91,16 @@ function bridge:SyncSecondary(unit,shouldHide)
  local state=self.secondary[unit]
  if shouldHide then
   if not state then
-   state={frame=f,alpha=f:GetAlpha()}
+   state={frame=f,alpha=f:GetAlpha(),shown=f:IsShown()}
    self.secondary[unit]=state
   end
   if f:GetAlpha()~=0 then f:SetAlpha(0) end
+  if f.Hide then f:Hide() end
  else
   if state then
    if state.frame and state.frame.SetAlpha then state.frame:SetAlpha(state.alpha or 1) end
+   if state.frame and state.frame.Show and state.shown then state.frame:Show()
+   elseif state.frame and state.frame.Hide then state.frame:Hide() end
    self.secondary[unit]=nil
   end
  end

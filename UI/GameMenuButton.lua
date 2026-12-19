@@ -9,87 +9,15 @@ local addonName, ns = ...
 local BUTTON_NAME = 'ArmoryPrototypeGameMenuButton'
 local ICON_PATH = 'Interface\\AddOns\\ArmoryPrototype\\Icon'
 local ICON_SIZE = 48
-local BODY_OFFSET_Y = 26
-local EXIT_OFFSET_Y = 26
-local HEIGHT_PADDING = 14
 
-local exitLabels = {}
 local menuButton, hookedGameMenu, queuedGeneration
 local positionGeneration = 0
 local pendingGameMenu = nil
-local menuLayout = {}
-local buttonOffsets = setmetatable({}, { __mode = 'k' })
-
-local function RefreshExitLabels()
-  for _, text in ipairs({ LOGOUT, LOG_OUT, EXIT_GAME, RETURN_TO_GAME }) do
-    if type(text) == 'string' and text ~= '' then
-      exitLabels[text] = true
-    end
-  end
-end
-
-local function IsExitButtonText(text)
-  RefreshExitLabels()
-  return type(text) == 'string' and exitLabels[text] == true
-end
 
 local function IsEnabled()
   return not ns.GetSetting or ns.GetSetting('showGameMenu') ~= false
 end
 
-local function GetPointSnapshot(button)
-  local point, relativeTo, relativePoint, offsetX, offsetY = button:GetPoint(1)
-  if not point then return nil end
-  return {
-    point = point,
-    relativeTo = relativeTo,
-    relativePoint = relativePoint,
-    offsetX = offsetX or 0,
-    offsetY = offsetY or 0,
-  }
-end
-
-local function IsSamePointWithOffset(current, original, offsetY)
-  if not current or not original then return false end
-  if current.point ~= original.point or current.relativeTo ~= original.relativeTo or current.relativePoint ~= original.relativePoint then
-    return false
-  end
-  if math.abs((current.offsetX or 0) - (original.offsetX or 0)) > 0.01 then return false end
-  return math.abs((current.offsetY or 0) - ((original.offsetY or 0) + offsetY)) <= 0.01
-end
-
-local function ApplyButtonOffset(button, offsetY)
-  local current = GetPointSnapshot(button)
-  if not current then return false end
-
-  local state = buttonOffsets[button]
-  local original = state and state.point
-  local lastOffset = state and state.offsetY or 0
-  if not IsSamePointWithOffset(current, original, lastOffset) then
-    original = current
-    state = { point = original }
-    buttonOffsets[button] = state
-  end
-
-  state.offsetY = offsetY
-  button:ClearAllPoints()
-  button:SetPoint(original.point, original.relativeTo, original.relativePoint, original.offsetX, original.offsetY + offsetY)
-  return true
-end
-
-local function RestoreButtonOffset(button)
-  local state = button and buttonOffsets[button]
-  local original = state and state.point
-  if not original then return end
-
-  local current = GetPointSnapshot(button)
-  local lastOffset = state.offsetY or 0
-  if current and IsSamePointWithOffset(current, original, lastOffset) then
-    button:ClearAllPoints()
-    button:SetPoint(original.point, original.relativeTo, original.relativePoint, original.offsetX, original.offsetY)
-  end
-  buttonOffsets[button] = nil
-end
 
 local function ForEachGameMenuButton(callback)
   local gameMenu = GameMenuFrame
@@ -102,14 +30,6 @@ local function ForEachGameMenuButton(callback)
       end
     end
   end
-end
-
-local function GetBaseGameMenuHeight(gameMenu)
-  local height = gameMenu:GetHeight() or 0
-  if menuLayout.adjustedHeight and math.abs(height - menuLayout.adjustedHeight) <= 0.01 then
-    return height - (menuLayout.addedHeight or 0)
-  end
-  return height
 end
 
 local function EnsureButton()
@@ -165,15 +85,7 @@ end
 local function RestoreGameMenuLayout()
   local gameMenu = GameMenuFrame
   if not gameMenu or InCombatLockdown() then return end
-
-  local baseHeight = GetBaseGameMenuHeight(gameMenu)
-  ForEachGameMenuButton(RestoreButtonOffset)
   if menuButton then menuButton:Hide() end
-  if menuLayout.adjustedHeight then
-    gameMenu:SetHeight(baseHeight)
-    menuLayout.adjustedHeight = nil
-    menuLayout.addedHeight = nil
-  end
 end
 
 local function PositionGameMenuButton()
@@ -193,19 +105,10 @@ local function PositionGameMenuButton()
   local button = EnsureButton()
   if not button then return end
 
-  local baseHeight = GetBaseGameMenuHeight(gameMenu)
   local lowestButton = nil
   local lowestY = math.huge
 
   ForEachGameMenuButton(function(btn)
-    local text = btn:GetText()
-    if type(text) ~= 'string' or text == '' then return end
-    if IsExitButtonText(text) then
-      ApplyButtonOffset(btn, EXIT_OFFSET_Y)
-    else
-      ApplyButtonOffset(btn, BODY_OFFSET_Y)
-    end
-
     local bottom = btn:GetBottom()
     if bottom and bottom < lowestY then
       lowestY = bottom
@@ -222,12 +125,6 @@ local function PositionGameMenuButton()
   button:ClearAllPoints()
   button:SetPoint('TOP', lowestButton, 'BOTTOM', 0, -6)
   button:Show()
-
-  local addedHeight = ICON_SIZE + HEIGHT_PADDING
-  local adjustedHeight = baseHeight + addedHeight
-  menuLayout.addedHeight = addedHeight
-  menuLayout.adjustedHeight = adjustedHeight
-  gameMenu:SetHeight(adjustedHeight)
 end
 
 local function QueuePositionGameMenuButton()

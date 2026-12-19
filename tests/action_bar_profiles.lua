@@ -113,6 +113,14 @@ local pm, bars, layout = ns.ProfileManager, ns.ActionBars, ns.LayoutManager
 bars:Initialize()
 assert(bars.frames[1] and bars.frames[1]:IsShown())
 assert(not bars.frames[2] and bars.frames[3]:IsShown())
+assert(MainActionBar._armoryVisibilityHooked)
+MainActionBar:Show()
+assert(not MainActionBar:IsShown())
+combat = true
+assert(not bars:ApplyBlizzardBarVisibility())
+combat = false
+assert(bars:ApplyBlizzardBarVisibility())
+assert(not MainActionBar:IsShown())
 
 do
     local button, other = bars.frames[1].buttons[1], bars.frames[3].buttons[1]

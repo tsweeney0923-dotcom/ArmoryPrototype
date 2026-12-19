@@ -18,8 +18,9 @@ local function UpdateButton(button)
     if type(issecretvalue) == 'function' and issecretvalue(slot) then return end
     if type(slot) ~= 'number' then return end
 
-    -- Native DurationObject handles restricted cooldown timestamps internally.
-    local ok, duration = pcall(C_ActionBar.GetActionCooldownDuration, slot, true)
+    -- Include the GCD while retaining Blizzard duration-object handling.
+    -- DurationObjects may carry restricted timing state; pass the object directly.
+    local ok, duration = pcall(C_ActionBar.GetActionCooldownDuration, slot, false)
     if not ok or not duration then return end
     pcall(cd.SetCooldownFromDurationObject, cd, duration, true)
 end
