@@ -289,6 +289,52 @@ displayItem(GameTooltip, 500)
 assert(countLine(GameTooltip, 'OBSIDIAN TRIAGE') == 1)
 assert(countLine(GameTooltip, 'Native item content') == 1)
 
+T:SetPreference('tooltipVerbosity', 'compact')
+IsShiftKeyDown = function() return false end
+displayItem(GameTooltip, 500)
+local compactContent = table.concat(GameTooltip.lines, '\n')
+local detailRefreshes = GameTooltip.refreshCount
+T:SetPreference('tooltipVerbosity', 'expanded')
+assert(GameTooltip.refreshCount == detailRefreshes + 1,
+    'detail preference changes must refresh the visible tooltip')
+assert(table.concat(GameTooltip.lines, '\n') ~= compactContent,
+    'Expanded must visibly differ even for an item with few reasons')
+assert(countLine(GameTooltip, 'Decision source: Automatic') == 1)
+assert(countLine(GameTooltip, 'OBSIDIAN TRIAGE') == 1)
+local expandedContent = table.concat(GameTooltip.lines, '\n')
+T:SetPreference('tooltipVerbosity', 'compact')
+assert(table.concat(GameTooltip.lines, '\n') == compactContent,
+    'Compact must restore the selected normal-hover content')
+
+local detailModifierFrame
+for _, frame in ipairs(frames) do
+    if frame.events and frame.events.MODIFIER_STATE_CHANGED then
+        detailModifierFrame = frame
+        break
+    end
+end
+assert(detailModifierFrame)
+T:SetPreference('tooltipDetailedShift', true)
+IsShiftKeyDown = function() return true end
+detailModifierFrame:OnEvent('MODIFIER_STATE_CHANGED')
+assert(table.concat(GameTooltip.lines, '\n') == expandedContent,
+    'pressing Shift must temporarily expand Compact content')
+IsShiftKeyDown = function() return false end
+detailModifierFrame:OnEvent('MODIFIER_STATE_CHANGED')
+assert(table.concat(GameTooltip.lines, '\n') == compactContent,
+    'releasing Shift must restore Compact content')
+T:SetPreference('tooltipDetailedShift', false)
+IsShiftKeyDown = function() return true end
+detailModifierFrame:OnEvent('MODIFIER_STATE_CHANGED')
+assert(table.concat(GameTooltip.lines, '\n') == compactContent,
+    'disabled Shift details must retain Compact content')
+T:SetPreference('tooltipVerbosity', 'expanded')
+IsShiftKeyDown = function() return false end
+detailModifierFrame:OnEvent('MODIFIER_STATE_CHANGED')
+assert(table.concat(GameTooltip.lines, '\n') == expandedContent,
+    'Expanded must remain expanded without Shift')
+T:SetPreference('tooltipVerbosity', 'compact')
+
 T:SetPreference('tooltipLocation', 'off')
 assert(countLine(GameTooltip, 'OBSIDIAN TRIAGE') == 0,
     'Off must remove displayed Triage text after successful RefreshData')

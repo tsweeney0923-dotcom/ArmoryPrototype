@@ -5,8 +5,11 @@
 `Modules/Bags/Triage/TriageExplanation.lua` is a read-only adapter over
 `ns.Triage:Evaluate`, `ns.Triage:GetManual`, and `ns.Triage:IsProtected`. It
 does not change Triage state or make a transaction decision. It returns compact
-explanation text and at most three default reasons. Shift can expand this to
-eight reasons when `tooltipDetailedShift` is enabled.
+explanation text and at most three Compact reasons. Expanded includes the
+decision source, binding and account-copy metadata, and up to eight reasons.
+Recommendation, protection, cached-item warnings and the optional vendor value
+remain visible in Compact. This makes the modes visibly distinct even when an
+item has fewer than four reasons.
 
 `Core/UI/ItemTooltipPresenter.lua` owns tooltip integration only. It uses
 `TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, callback)`
@@ -38,6 +41,63 @@ The Triage Settings page stores these fields in the existing
 `enabled == false` suppresses Triage tooltip sections. There is no secondary
 Triage replacement flag. No SavedVariables migration is introduced; legacy
 preferences remain unchanged and missing new fields receive the defaults above.
+
+Normal hover uses `tooltipVerbosity`. When `tooltipDetailedShift` is enabled,
+holding Shift temporarily expands Compact; releasing Shift restores Compact.
+Expanded remains expanded without Shift. Triage buttons retain their existing
+immediate-save behavior: they call `Triage:SetPreference`, which writes the
+existing preference table and refreshes active tooltips. Clicking the Settings
+Apply footer preserves these saved choices; Triage is not an appearance preview.
+Reloading reuses the same preferences without a migration or profile copy.
+
+### Settings window layout
+
+The default window is now 1040 by 760 UI units. Its size is capped to UIParent's
+available dimensions at the selected Settings scale, with a screen margin.
+Native screen clamping and existing position/layout registration are retained;
+screen fitting does not rewrite saved positions or scale preferences.
+
+Page content uses a shared scroll viewport, while navigation, title chrome and
+footer actions stay outside it. Vertical scrolling handles long pages and short
+screens. A horizontal scrollbar handles narrow screens without reducing fonts
+or button sizes; Shift plus mouse wheel also scrolls horizontally. Changing pages
+resets scroll offsets, while refreshing the same page retains valid offsets.
+Category dialogs retain their existing non-scrolling window parent.
+
+The Triage controls retain two 330-unit columns with a 30-unit horizontal gap
+and 53-unit row pitch. Tooltip controls now start after all toggle rows instead
+of overlapping Personal Notes. Reset Page, Apply and Close occupy the lower
+footer row; Reset to Defaults and existing metadata occupy the upper row.
+No settings pages, configuration controls or slash commands were added.
+
+Retail 12.0.1 API sources for the layout:
+
+- [SimpleFrameAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/12.0.1/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleFrameAPIDocumentation.lua):
+  `GetScale`, `GetChildren`, and `GetRegions`.
+- [SimpleScrollFrameAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/12.0.1/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleScrollFrameAPIDocumentation.lua):
+  `SetScrollChild`, scroll offsets and `UpdateScrollChildRect`.
+- [SimpleSliderAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/12.0.1/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleSliderAPIDocumentation.lua):
+  horizontal orientation, thumb texture, values and ranges.
+- [VideoDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/12.0.1/Interface/AddOns/Blizzard_APIDocumentationGenerated/VideoDocumentation.lua):
+  `DISPLAY_SIZE_CHANGED`.
+- [UIParent.lua](https://github.com/Gethe/wow-ui-source/blob/12.0.1/Interface/AddOns/Blizzard_UIParent/Mainline/UIParent.lua):
+  `UIParentMixin:OnLoad` and `UIParentMixin:OnEvent` handle `UI_SCALE_CHANGED`.
+- [hooksecurefunc](https://warcraft.wiki.gg/wiki/API_hooksecurefunc):
+  secure post-hook of the window's existing `SetScale` method.
+
+Regression coverage checks rendered Compact/Expanded content with few reasons,
+Shift press/release and disabled Shift, refresh/duplicate guards, real Settings
+button callbacks and Apply, preference reload with unknown fields and notes
+preserved, Triage control rectangles, small-screen scaling, both scroll axes and
+fixed footer parenting. A mocked navigation smoke test visits all 67 existing
+routes; unavailable modules are not claimed as live-tested.
+
+Retail acceptance remains **UNVERIFIED**. After a manual reload, retest detail
+selection and Apply, Shift press/release, all tooltip locations, vendor value,
+Inventory/Bank/chat tooltips and duplicate prevention. Reopen after another reload
+to check persistence. At your normal and smaller resolutions/UI scales, check
+Triage spacing, long Settings pages, both scrollbars, saved positioning and footer
+accessibility. No live SavedVariables files were modified.
 
 ## Context and safety
 

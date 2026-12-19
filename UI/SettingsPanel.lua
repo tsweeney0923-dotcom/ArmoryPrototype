@@ -242,11 +242,12 @@ local function Build()
   local frame = CreateFrame('Frame', 'ArmoryPrototypeSettingsWindow', UIParent)
   table.insert(UISpecialFrames, 'ArmoryPrototypeSettingsWindow')
   ns.settingsWindow = frame
+  local footer
   -- Register Settings with the Universal Scale Manager.
   if ns.ScaleManager then
     ns.ScaleManager:RegisterFrame('Settings', frame)
   end
-  frame:SetSize(960, 660)
+  frame:SetSize(1040, 760)
   frame:SetPoint('CENTER', UIParent, 'CENTER', ns.GetSetting('settingsX'), ns.GetSetting('settingsY'))
   if ns.LayoutManager then ns.LayoutManager:Register('Settings',frame) end
   frame:SetMovable(true)
@@ -267,21 +268,121 @@ local function Build()
   ns.EnableWindowFocus(frame)
 
   -- Outer obsidian frame + 1px gold rim
-  Block(frame, 0, 0, 960, 660, 0.055, 0.062, 0.072, 0.97, 'background')
+  local background = Block(frame, 0, 0, 1040, 760, 0.055, 0.062, 0.072, 0.97, 'background')
   ApplyThemeBorder(frame, 'windowBorder')
 
   -- Header bar + full-width divider line
-  Block(frame, 1, -1, 958, 72, 0.075, 0.082, 0.095, 0.98, 'header')
+  local header = Block(frame, 1, -1, 1038, 72, 0.075, 0.082, 0.095, 0.98, 'header')
   frame.accentLine = Block(frame, 1, -73, 958, 1, 0.56, 0.44, 0.22, 0.95)
 
   -- Left Sidebar & Main Content Backdrop Panels
-  Block(frame, 1, -74, 224, 534, 0.065, 0.072, 0.084, 0.96, 'sidebar')
-  Block(frame, 225, -74, 1, 534, 0.28, 0.25, 0.19, 0.85, 'divider') -- vertical divider
-  Block(frame, 226, -74, 733, 534, 0.078, 0.086, 0.098, 0.96, 'content')
+  local sidebar = Block(frame, 1, -74, 224, 602, 0.065, 0.072, 0.084, 0.96, 'sidebar')
+  local sidebarDivider = Block(frame, 225, -74, 1, 602, 0.28, 0.25, 0.19, 0.85, 'divider')
+  local contentBackground = Block(frame, 226, -74, 813, 602, 0.078, 0.086, 0.098, 0.96, 'content')
 
   -- Footer bar + top divider line
-  Block(frame, 1, -608, 958, 1, 0.28, 0.25, 0.19, 0.85, 'divider')
-  Block(frame, 1, -609, 958, 50, 0.062, 0.068, 0.078, 0.98, 'footer')
+  local footerDivider = Block(frame, 1, -676, 1038, 1, 0.28, 0.25, 0.19, 0.85, 'divider')
+  local footerBackground = Block(frame, 1, -677, 1038, 82, 0.062, 0.068, 0.078, 0.98, 'footer')
+
+  local contentScroll = CreateFrame('ScrollFrame', nil, frame, 'UIPanelScrollFrameTemplate')
+  contentScroll:SetPoint('TOPLEFT', 226, -74)
+  contentScroll:SetPoint('BOTTOMRIGHT', -32, 108)
+  contentScroll:EnableMouseWheel(true)
+  local contentChild = CreateFrame('Frame', nil, contentScroll)
+  contentChild:SetSize(782, 602)
+  contentScroll:SetScrollChild(contentChild)
+  -- Keep existing page coordinates while the viewport excludes navigation and chrome.
+  local content = CreateFrame('Frame', nil, contentChild)
+  content:SetPoint('TOPLEFT', -226, 74)
+  content:SetSize(1040, 760)
+  frame.contentScroll, frame.contentCanvas = contentScroll, content
+
+  local horizontalScroll = CreateFrame('Slider', nil, frame)
+  horizontalScroll:SetPoint('TOPLEFT', contentScroll, 'BOTTOMLEFT', 0, -6)
+  horizontalScroll:SetPoint('TOPRIGHT', contentScroll, 'BOTTOMRIGHT', 0, -6)
+  horizontalScroll:SetHeight(12)
+  horizontalScroll:SetOrientation('HORIZONTAL')
+  horizontalScroll:SetMinMaxValues(0, 0)
+  horizontalScroll:SetValueStep(1)
+  local scrollTrack = horizontalScroll:CreateTexture(nil, 'BACKGROUND')
+  scrollTrack:SetAllPoints()
+  scrollTrack._themeRole = 'button'
+  ns.ThemeSurfaces[scrollTrack] = true
+  SetColor(scrollTrack, ThemeTokens().button)
+  local scrollThumb = horizontalScroll:CreateTexture(nil, 'ARTWORK')
+  scrollThumb:SetSize(32, 12)
+  scrollThumb._themeRole = 'accentText'
+  ns.ThemeSurfaces[scrollThumb] = true
+  SetColor(scrollThumb, ThemeTokens().accentText)
+  horizontalScroll:SetThumbTexture(scrollThumb)
+  horizontalScroll:SetScript('OnValueChanged', function(_, value)
+    contentScroll:SetHorizontalScroll(value)
+  end)
+  horizontalScroll:Hide()
+  frame.contentHorizontalScroll = horizontalScroll
+
+  local function UpdateContentLayout(reset)
+    local top, left = content:GetTop(), content:GetLeft()
+    if not top or not left then return end
+    local height, width = contentScroll:GetHeight(), contentScroll:GetWidth()
+    local function measure(widget)
+      if widget:IsShown() then
+        local bottom, right = widget:GetBottom(), widget:GetRight()
+        if bottom then height = math.max(height, top - bottom - 74 + 20) end
+        if right then width = math.max(width, right - left - 226 + 20) end
+      end
+    end
+    for _, child in ipairs({content:GetChildren()}) do measure(child) end
+    for _, region in ipairs({content:GetRegions()}) do measure(region) end
+    contentChild:SetSize(width, height)
+    contentScroll:UpdateScrollChildRect()
+    local maxVertical = math.max(0, height - contentScroll:GetHeight())
+    local maxHorizontal = math.max(0, width - contentScroll:GetWidth())
+    contentScroll.ScrollBar:SetShown(maxVertical > 0)
+    contentScroll:SetVerticalScroll(reset and 0 or math.min(contentScroll:GetVerticalScroll(), maxVertical))
+    horizontalScroll:SetMinMaxValues(0, maxHorizontal)
+    horizontalScroll:SetValue(reset and 0 or math.min(contentScroll:GetHorizontalScroll(), maxHorizontal))
+    horizontalScroll:SetShown(maxHorizontal > 0)
+  end
+  contentScroll:SetScript('OnMouseWheel', function(self, delta)
+    if IsShiftKeyDown and IsShiftKeyDown() then
+      local _, maximum = horizontalScroll:GetMinMaxValues()
+      horizontalScroll:SetValue(math.max(0, math.min(maximum, self:GetHorizontalScroll() - delta * 40)))
+    else
+      local maximum = math.max(0, contentChild:GetHeight() - self:GetHeight())
+      self:SetVerticalScroll(math.max(0, math.min(maximum, self:GetVerticalScroll() - delta * 40)))
+    end
+  end)
+
+  local function FitWindow()
+    local scale = frame:GetScale()
+    local width = math.min(1040, UIParent:GetWidth() / scale - 16)
+    local height = math.min(760, UIParent:GetHeight() / scale - 16)
+    frame:SetSize(width, height)
+    if footer then footer:SetWidth(math.min(430, width - 237)) end
+    UpdateContentLayout(false)
+  end
+  frame:HookScript('OnSizeChanged', function(_, width, height)
+    background:SetSize(width, height)
+    header:SetWidth(width - 2)
+    frame.accentLine:SetWidth(width - 2)
+    sidebar:SetHeight(height - 158)
+    sidebarDivider:SetHeight(height - 158)
+    contentBackground:SetSize(width - 227, height - 158)
+    footerDivider:ClearAllPoints()
+    footerDivider:SetPoint('BOTTOMLEFT', 1, 83)
+    footerDivider:SetWidth(width - 2)
+    footerBackground:ClearAllPoints()
+    footerBackground:SetPoint('BOTTOMLEFT', 1, 1)
+    footerBackground:SetWidth(width - 2)
+    UpdateContentLayout(false)
+  end)
+  frame:RegisterEvent('DISPLAY_SIZE_CHANGED')
+  frame:RegisterEvent('UI_SCALE_CHANGED')
+  frame:SetScript('OnEvent', FitWindow)
+  frame:HookScript('OnShow', FitWindow)
+  hooksecurefunc(frame, 'SetScale', FitWindow)
+  FitWindow()
 
   -- Theme art overlays the existing flat background blocks, not interactive controls.
   -- It is created once and its texture path is updated on Apply.
@@ -309,19 +410,19 @@ local function Build()
     end
     StaticPopup_Show('ARMORY_RESET_ALL_CONFIRM')
   end)
-  resetButton:SetPoint('BOTTOMLEFT', frame, 'BOTTOMLEFT', 17, 13)
+  resetButton:SetPoint('BOTTOMLEFT', frame, 'BOTTOMLEFT', 17, 48)
 
 
   -- Content Header
-  local pageTitle = Label(frame, 'Stat Priority', 22, 0.95, 0.93, 0.88)
+  local pageTitle = Label(content, 'Stat Priority', 22, 0.95, 0.93, 0.88)
   pageTitle:SetPoint('TOPLEFT', 248, -92)
 
-  local info = Label(frame, '', 12, 0.78, 0.77, 0.73)
+  local info = Label(content, '', 12, 0.78, 0.77, 0.73)
   info:SetPoint('TOPLEFT', 248, -120)
   info:SetWidth(685)
   info:SetJustifyH('LEFT')
 
-  local headerDivider = Block(frame, 248, -142, 688, 1, 0.26, 0.24, 0.19, 0.80, 'subtleDivider')
+  local headerDivider = Block(content, 248, -142, 688, 1, 0.26, 0.24, 0.19, 0.80, 'subtleDivider')
 
   -- ============================================================
   -- BUG CATCHER: SCROLLABLE ERROR DETAILS VIEWER
@@ -407,25 +508,25 @@ local function Build()
   frame:HookScript('OnHide', function() errorViewer:Hide() end)
 
   -- Appearance preview swatch
-  local previewTitle = Label(frame, '', 12, 0.86, 0.72, 0.42)
+  local previewTitle = Label(content, '', 12, 0.86, 0.72, 0.42)
   previewTitle:SetPoint('TOPLEFT', 248, -162)
-  frame.accentPreview = Block(frame, 248, -186, 54, 24, 0.86, 0.67, 0.32, 1)
-  local accentText = Label(frame, 'Active accent preview', 12, 0.86, 0.84, 0.78)
+  frame.accentPreview = Block(content, 248, -186, 54, 24, 0.86, 0.67, 0.32, 1)
+  local accentText = Label(content, 'Active accent preview', 12, 0.86, 0.84, 0.78)
   accentText:SetPoint('LEFT', frame.accentPreview, 'RIGHT', 12, 0)
 
   -- Reusable live-preview panel: only this changes before Apply.
-  local livePreview = frame:CreateTexture(nil, 'ARTWORK')
-  livePreview:SetPoint('TOPLEFT', frame, 'TOPLEFT', 500, -228)
+  local livePreview = content:CreateTexture(nil, 'ARTWORK')
+  livePreview:SetPoint('TOPLEFT', content, 'TOPLEFT', 500, -228)
   livePreview:SetSize(420, 290)
   livePreview:Hide()
-  local livePreviewLabel = Label(frame, 'MINIMAP ART PREVIEW', 12, 0.95, 0.78, 0.43)
+  local livePreviewLabel = Label(content, 'MINIMAP ART PREVIEW', 12, 0.95, 0.78, 0.43)
   livePreviewLabel:SetPoint('BOTTOMLEFT', livePreview, 'TOPLEFT', 0, 8)
   livePreviewLabel:Hide()
-  local livePreviewCaption = Label(frame, '', 12, 0.91, 0.86, 0.78)
+  local livePreviewCaption = Label(content, '', 12, 0.91, 0.86, 0.78)
   livePreviewCaption:SetPoint('TOPLEFT', livePreview, 'BOTTOMLEFT', 0, -10)
   livePreviewCaption:SetWidth(425)
   livePreviewCaption:Hide()
-  local pendingNotice = Label(frame, '', 12, 1, 0.72, 0.45)
+  local pendingNotice = Label(content, '', 12, 1, 0.72, 0.45)
   pendingNotice:SetPoint('TOPLEFT', 500, -570)
   pendingNotice:Hide()
 
@@ -434,6 +535,13 @@ local function Build()
   local buttonPool = {}
   local buttonCount = 0
   local function RegisterWidget(w)
+    if w:GetParent() == frame then
+      w:SetParent(content)
+      for index = 1, w:GetNumPoints() do
+        local point, relative, relativePoint, x, y = w:GetPoint(index)
+        if relative == frame then w:SetPoint(point, content, relativePoint, x, y) end
+      end
+    end
     dynamicWidgets[#dynamicWidgets + 1] = w
     return w
   end
@@ -455,7 +563,7 @@ local function Build()
     buttonCount = buttonCount + 1
     local b = buttonPool[buttonCount]
     if not b then
-      b = StyledButton(frame, text, width, 27, isPrimary, callback)
+      b = StyledButton(content, text, width, 27, isPrimary, callback)
       buttonPool[buttonCount] = b
     end
     b._isPrimary = isPrimary == true
@@ -658,6 +766,7 @@ local function Build()
   local castPreview
 
   local function Render(category, subpage)
+    local pageChanged = category ~= activeCategory or subpage ~= activeSubpage
     activeCategory = category
     activeSubpage = subpage
     frame.SyncInventoryLayoutDimensions = nil
@@ -673,7 +782,7 @@ local function Build()
     info:SetText('Configuration for ' .. category .. '. Additional controls will be added as each module is implemented.')
     previewTitle:SetText('ACTIVE ACCENT')
     frame.accentPreview:ClearAllPoints()
-    frame.accentPreview:SetPoint('TOPLEFT', frame, 'TOPLEFT', 248, -186)
+    frame.accentPreview:SetPoint('TOPLEFT', content, 'TOPLEFT', 248, -186)
     frame.accentPreview:Show()
     accentText:Show()
 
@@ -1335,7 +1444,8 @@ local function Build()
              end)
              if key=='enabled' then button:SetSelected(p[key]) end
            end
-           local verbosity=AddButton('Tooltip Detail: '..string.upper(p.tooltipVerbosity or 'compact'),248,-450,330,function()
+           local tooltipY=-175-math.ceil(#toggleKeys/2)*53
+           local verbosity=AddButton('Tooltip Detail: '..string.upper(p.tooltipVerbosity or 'compact'),248,tooltipY,330,function()
              triage:SetPreference('tooltipVerbosity',(triage:GetPreferences().tooltipVerbosity=='compact') and 'expanded' or 'compact')
              Render('Bags','Triage')
            end)
@@ -1345,7 +1455,7 @@ local function Build()
               or location=='blizzard' and 'Blizzard tooltips only'
               or location=='off' and 'Off'
               or 'Both'
-           local locationButton=AddButton('Tooltip Location: '..locationLabel,608,-450,330,function()
+           local locationButton=AddButton('Tooltip Location: '..locationLabel,608,tooltipY,330,function()
               local current=triage:GetPreferences().tooltipLocation or 'both'
               local nextLocation=current=='both' and 'armory'
                 or current=='armory' and 'blizzard'
@@ -1355,18 +1465,18 @@ local function Build()
               Render('Bags','Triage')
            end)
            locationButton:SetSelected(location=='both')
-           local shiftButton=AddButton('Shift for Details: '..((p.tooltipDetailedShift~=false) and 'ON' or 'OFF'),248,-503,330,function()
+           local shiftButton=AddButton('Shift for Details: '..((p.tooltipDetailedShift~=false) and 'ON' or 'OFF'),248,tooltipY-53,330,function()
               triage:SetPreference('tooltipDetailedShift',triage:GetPreferences().tooltipDetailedShift==false)
               Render('Bags','Triage')
            end)
            shiftButton:SetSelected(p.tooltipDetailedShift~=false)
-           local vendorButton=AddButton('Tooltip Vendor Value: '..((p.tooltipVendorValue~=false) and 'ON' or 'OFF'),608,-503,330,function()
+           local vendorButton=AddButton('Tooltip Vendor Value: '..((p.tooltipVendorValue~=false) and 'ON' or 'OFF'),608,tooltipY-53,330,function()
               triage:SetPreference('tooltipVendorValue',triage:GetPreferences().tooltipVendorValue==false)
               Render('Bags','Triage')
            end)
            vendorButton:SetSelected(p.tooltipVendorValue~=false)
            local history=RegisterWidget(Label(frame,'Automatic grey selling remains optional and defaults OFF. Triage safeguards default ON and block protected, quest, reservation, set, collectible and unknown unsafe states.',11,.78,.77,.70))
-           history:SetPoint('TOPLEFT',248,-550)
+           history:SetPoint('TOPLEFT',248,tooltipY-100)
            history:SetWidth(650)
            history:SetWordWrap(true)
          end
@@ -1525,9 +1635,9 @@ local function Build()
           cb:BeginAppearancePreview()
           info:SetText('Drag sliders for live preview. Apply saves; Close discards pending changes.')
           if cb.EnsureSettingsPreview then
-            castPreview=cb:EnsureSettingsPreview(frame)
+            castPreview=cb:EnsureSettingsPreview(content)
             castPreview:ClearAllPoints()
-            castPreview:SetPoint('TOPLEFT',frame,'TOPLEFT',370,-162)
+            castPreview:SetPoint('TOPLEFT',content,'TOPLEFT',370,-162)
             castPreview:Show()
             cb:UpdateSettingsPreview(unit)
           end
@@ -1873,7 +1983,7 @@ elseif category == 'Whispers' then
         end
         frame.accentPreview:SetColorTexture(cr, cg, cb, 1)
         frame.accentPreview:ClearAllPoints()
-        frame.accentPreview:SetPoint('TOPLEFT', frame, 'TOPLEFT', 248, -420)
+        frame.accentPreview:SetPoint('TOPLEFT', content, 'TOPLEFT', 248, -420)
         frame.accentPreview:Show()
         accentText:SetText('Pending accent preview')
         accentText:Show()
@@ -2594,6 +2704,7 @@ and not ns.ModuleManager:HasPendingChanges())
 or (category == 'Bags' and (subpage == 'Inventory' or subpage == 'Recent Items'
 or subpage == 'Item Locations' or subpage == 'Item Indicators')))
 end
+UpdateContentLayout(pageChanged)
 end
 -- ============================================================
 -- LEFT SIDEBAR NAVIGATION WITH TREE CONNECTORS
@@ -2761,8 +2872,8 @@ RebuildNav()
 -- ============================================================
 -- FOOTER ACTION BAR (Reset Page | Apply | Close)
 -- ============================================================
-local footer = Label(frame, '', 10, .70, .70, .72)
-footer:SetPoint('BOTTOMLEFT', frame, 'BOTTOMLEFT', 175, 26)
+footer = Label(frame, '', 10, .70, .70, .72)
+footer:SetPoint('BOTTOMLEFT', frame, 'BOTTOMLEFT', 220, 55)
 footer:SetWidth(430)
 footer:SetJustifyH('LEFT')
 footer:SetWordWrap(false)
@@ -2837,7 +2948,7 @@ local function ApplyProfileSetting(action)
   end
 end
 local closeFooter = StyledButton(frame, 'Close', 95, 28, false, function() frame:Hide() end)
-closeFooter:SetPoint('BOTTOMRIGHT', -165, 35)
+closeFooter:SetPoint('BOTTOMRIGHT', -18, 13)
 applyFooter = StyledButton(frame, 'Apply', 95, 28, true, function()
 if activeCategory == 'General' and activeSubpage == 'Modules' and ns.ModuleManager then
 local manager=ns.ModuleManager
@@ -3067,6 +3178,7 @@ function frame:ApplyThemePalette(tokens)
   end
   RebuildNav()
 end
+FitWindow()
 frame:Hide()
 return frame
 end

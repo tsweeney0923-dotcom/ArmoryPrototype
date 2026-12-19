@@ -145,16 +145,18 @@ function Explanation:Append(tooltip, item)
     tooltip:AddLine('Recommendation: ' .. info.recommendation, .78, .77, .70)
     tooltip:AddLine('Protection: ' .. (info.protected and 'Protected' or 'Not protected'),
         .78, .77, .70)
-    tooltip:AddLine('Decision source: ' .. (info.manual and ('Manual - ' .. info.manual) or 'Automatic'),
-        .78, .77, .70)
-    if info.bindStatus then
-        tooltip:AddLine('Binding: ' .. info.bindStatus, .78, .77, .70)
-    end
-    if info.counts and type(info.counts.total) == 'number' and info.counts.total > 0 then
-        tooltip:AddLine(('Account copies: %d (%d live, %d cached)'):format(
-            info.counts.total,
-            info.counts.live or 0,
-            info.counts.cached or 0), .78, .77, .70)
+    if info.expanded then
+        tooltip:AddLine('Decision source: ' .. (info.manual and ('Manual - ' .. info.manual) or 'Automatic'),
+            .78, .77, .70)
+        if info.bindStatus then
+            tooltip:AddLine('Binding: ' .. info.bindStatus, .78, .77, .70)
+        end
+        if info.counts and type(info.counts.total) == 'number' and info.counts.total > 0 then
+            tooltip:AddLine(('Account copies: %d (%d live, %d cached)'):format(
+                info.counts.total,
+                info.counts.live or 0,
+                info.counts.cached or 0), .78, .77, .70)
+        end
     end
     if info.offline then
         tooltip:AddLine('Cached item - may be outdated', 1, .7, .3)
