@@ -1,17 +1,31 @@
-# Obsidian Triage tooltip explanations
+# Obsidian Triage tooltip explanations (historical)
+
+**RETIRED on the shared-UI feature branch.** This document preserves earlier
+design and Retail-hook investigation evidence. The presenter, explanation
+adapter, Triage Settings and their tests are no longer active. Historical
+preferences, decisions, protection records and notes remain untouched.
+Shared controls and responsive Settings now live in the architecture described
+by `SHARED_UI_INTEGRATION_REPORT.md`; native Inventory/Bank tooltips remain.
 
 ## Architecture
 
 `Modules/Bags/Triage/TriageExplanation.lua` is a read-only adapter over
 `ns.Triage:Evaluate`, `ns.Triage:GetManual`, and `ns.Triage:IsProtected`. It
 does not change Triage state or make a transaction decision. It returns compact
-explanation text and at most three default reasons. Shift can expand this to
-eight reasons when `tooltipDetailedShift` is enabled.
+explanation text and at most three Compact reasons. Expanded includes the
+decision source, binding and account-copy metadata, and up to eight reasons.
+Recommendation, protection, cached-item warnings and the optional vendor value
+remain visible in Compact. This makes the modes visibly distinct even when an
+item has fewer than four reasons.
 
 `Core/UI/ItemTooltipPresenter.lua` owns tooltip integration only. It uses
 `TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, callback)`
-for supported Blizzard item tooltip contexts, and retains a guarded
-`OnTooltipSetItem` fallback for older/legacy frames. It skips comparison
+for supported Blizzard item tooltip contexts. The `OnTooltipSetItem` fallback
+is registered only when the data post-call API is unavailable and the frame's
+`HasScript('OnTooltipSetItem')` returns true. Retail removed that script; the
+presence of `HookScript` alone does not mean a script name is supported.
+Cleanup hooks for `OnTooltipCleared` and `OnHide` remain registered in both
+paths. It skips comparison
 tooltips whose frame names contain `ShoppingTooltip`. Duplicate section guards
 use item/link and modifier state signatures.
 
@@ -34,6 +48,92 @@ The Triage Settings page stores these fields in the existing
 `enabled == false` suppresses Triage tooltip sections. There is no secondary
 Triage replacement flag. No SavedVariables migration is introduced; legacy
 preferences remain unchanged and missing new fields receive the defaults above.
+
+Normal hover uses `tooltipVerbosity`. When `tooltipDetailedShift` is enabled,
+holding Shift temporarily expands Compact; releasing Shift restores Compact.
+Expanded remains expanded without Shift. Triage controls retain their existing
+immediate-save behavior: they call `Triage:SetPreference`, which writes the
+existing preference table and refreshes active tooltips. Clicking the Settings
+Apply footer preserves these saved choices; Triage is not an appearance preview.
+Reloading reuses the same preferences without a migration or profile copy.
+Reset Page restores known Triage preference defaults in place, preserving
+unknown fields, personal notes and history.
+
+Boolean preferences now use compact toggle switches, Compact/Expanded uses a
+two-option segmented selector, and multi-option preferences use dropdowns.
+Former cycling numeric buttons use sliders with readable values and the
+existing supported ranges; duration presets use dropdowns. Action buttons remain buttons. Existing numeric
+sliders are retained. Controls use the existing dark surfaces and theme accents.
+No preference keys, values or profile ownership are changed.
+
+Module switches still stage changes until Apply. Appearance switches retain
+preview/Apply behavior. Visible Settings controls refresh after profile
+application; stale dropdown or slider callbacks cannot write to a newly
+rendered page/profile. Typed controls reuse frames during refresh, and invalid
+numeric saved values are reported and disabled without being overwritten.
+The Categories page uses the same controls for priority, sort, pinning,
+visibility, collapse, Group By and presentation. Read-only/shared-profile
+safeguards remain intact; collapse remains available for session-only viewing.
+Its Reset Page resets the selected category's preferences and presentation
+without deleting category definitions, rules or manual assignments. Group By
+reset/selection still previews until the existing Apply Group By action.
+
+### Settings window layout
+
+The preferred default window is now 1120 by 820 UI units. Its size is capped to UIParent's
+available dimensions at the selected Settings scale, with a screen margin.
+Native screen clamping and existing position/layout registration are retained;
+screen fitting does not rewrite saved positions or scale preferences.
+The bottom-right resize handle uses the existing `WindowResize` helper and
+does not start resizing in combat. Preferred dimensions survive reopening
+within the current session; they are not new SavedVariables and reset on reload.
+
+Page content uses a shared scroll viewport, while navigation, title chrome and
+footer actions stay outside it. Vertical scrolling handles long pages and short
+screens. A horizontal scrollbar handles narrow screens without reducing fonts
+or button sizes; Shift plus mouse wheel also scrolls horizontally. Changing pages
+resets scroll offsets, while refreshing the same page retains valid offsets.
+Category dialogs retain their existing non-scrolling window parent.
+
+The Triage controls retain two 330-unit columns with a 30-unit horizontal gap
+and 53-unit row pitch. Tooltip controls now start after all toggle rows instead
+of overlapping Personal Notes. Reset Page, Apply and Close occupy the lower
+footer row; Reset to Defaults and existing metadata occupy the upper row.
+No settings pages, configuration controls or slash commands were added.
+
+Retail 12.0.1 API sources for the layout:
+
+- [SimpleFrameAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/12.0.1/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleFrameAPIDocumentation.lua):
+  `GetScale`, `GetChildren`, `GetRegions`, `SetResizable`, and
+  `SetResizeBounds(minWidth, minHeight, maxWidth, maxHeight)`.
+- [SimpleScrollFrameAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/12.0.1/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleScrollFrameAPIDocumentation.lua):
+  `SetScrollChild`, scroll offsets and `UpdateScrollChildRect`.
+- [SimpleSliderAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/12.0.1/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleSliderAPIDocumentation.lua):
+  horizontal orientation, thumb texture, values and ranges.
+- [VideoDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/12.0.1/Interface/AddOns/Blizzard_APIDocumentationGenerated/VideoDocumentation.lua):
+  `DISPLAY_SIZE_CHANGED`.
+- [UIParent.lua](https://github.com/Gethe/wow-ui-source/blob/12.0.1/Interface/AddOns/Blizzard_UIParent/Mainline/UIParent.lua):
+  `UIParentMixin:OnLoad` and `UIParentMixin:OnEvent` handle `UI_SCALE_CHANGED`.
+- [hooksecurefunc](https://warcraft.wiki.gg/wiki/API_hooksecurefunc):
+  secure post-hook of the window's existing `SetScale` method.
+
+Regression coverage checks rendered Compact/Expanded content with few reasons,
+Shift press/release and disabled Shift, refresh/duplicate guards, real Settings
+control callbacks and Apply, preference reload with unknown fields and notes
+preserved, Reset Page, staged module/appearance changes, profile-switch refresh
+and stale callbacks, frame reuse, invalid numeric values, Triage control
+rectangles, combat-safe resize/reopening, small-screen scaling, both scroll axes
+and fixed footer parenting. A mocked navigation smoke test visits all 67 existing
+routes; unavailable modules are not claimed as live-tested.
+
+Retail acceptance remains **UNVERIFIED**. After a manual reload, retest detail
+selection and Apply, Shift press/release, all tooltip locations, vendor value,
+Inventory/Bank/chat tooltips and duplicate prevention. Reopen after another reload
+to check persistence. At your normal and smaller resolutions/UI scales, check
+Triage spacing, toggles, segmented selection, dropdowns, numeric dragging,
+Apply/Reset Page, profile switching, long Settings pages, resizing, both
+scrollbars, saved positioning and footer accessibility. Check preferences again
+after reload. No live SavedVariables files were modified.
 
 ## Context and safety
 
@@ -93,6 +193,52 @@ separate read-only presentation boundaries suitable for forwarding once PR #17
 is integrated. No PR #17 files or branch refs were modified.
 
 ## Retail evidence
+
+### Retail 12.0.1 initialization regression
+
+The confirmed initialization failure at the original presenter line 204 was
+`tooltip:HookScript('OnTooltipSetItem', callback)`. The callback was a function;
+the unsupported script name caused Retail's native argument validation to
+reject the registration. Initialization previously attempted this legacy hook
+even after registering the modern item data post-call.
+
+The fix selects the modern data post-call path when available and requires an
+explicit script capability check before registering the legacy item hook.
+It does not catch or suppress hook errors. Cleanup, section signatures, Shift
+refresh, location preferences, and Inventory/Bank ownership paths are unchanged.
+
+Verified against the version-pinned Blizzard UI source:
+
+- [Retail 12.0.1 SimpleScriptRegionAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/12.0.1/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleScriptRegionAPIDocumentation.lua):
+  `HookScript(scriptTypeName, script, bindingType)` accepts a script name,
+  function, and optional binding number; `HasScript(scriptName)` returns a boolean.
+- [Retail 12.0.1 TooltipDataHandler.lua](https://github.com/Gethe/wow-ui-source/blob/12.0.1/Interface/AddOns/Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua):
+  `TooltipDataProcessor.AddTooltipPostCall(tooltipType, func)` registers callbacks;
+  `TooltipDataHandlerMixin:InternalProcessInfo` invokes them with the tooltip and data.
+- [Retail 12.0.1 GameTooltip.xml](https://github.com/Gethe/wow-ui-source/blob/12.0.1/Interface/AddOns/Blizzard_GameTooltip/Mainline/GameTooltip.xml):
+  `GameTooltipTemplate` retains `OnTooltipCleared` and `OnHide` handlers.
+- [10.0.2 tooltip API migration](https://warcraft.wiki.gg/wiki/Patch_10.0.2/API_changes#Tooltip_Script_Handlers):
+  documents removal of `OnTooltipSetItem` and replacement with data post-calls.
+
+`tests/triage_tooltips.lua` now rejects unsupported script names like Retail:
+the pre-fix presenter fails during initialization at line 204. It also checks
+idempotent initialization, modern-path precedence, supported/unsupported legacy
+frames, clear/hide cleanup, and the existing ownership, location, duplicate,
+and Shift refresh cases.
+
+Local validation passed: all 26 Lua regression files, syntax checks of all 98
+tracked Lua files, and `tests/public_api_contract.py`. The unmodified TOC
+validator fails on Windows because it compares native backslash path strings
+with slash-separated required names. Running the same validator with only
+`str(path)` normalized to `path.as_posix()` passed all 68 references and load
+order checks; the validator file was not changed.
+
+In-game acceptance remains **UNVERIFIED**. On Retail 12.0.1, manually reload or
+restart after updating and confirm initialization has no hook error. Hover
+Armory Inventory, character Bank, Warband Bank, Blizzard bag/bank items, and
+chat item links; verify one Triage section, clear/hide/rehover behavior, Shift
+press/release refresh, all four tooltip locations, and preserved native and
+other-addon content. No SavedVariables changes or new slash commands are needed.
 
 The addon targets `Interface: 120001`. Blizzard's live UI source confirms
 `Enum.TooltipDataType.Item` and item tooltip data with `id`, `hyperlink`, GUID,

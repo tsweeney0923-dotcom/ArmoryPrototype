@@ -62,7 +62,12 @@ function M:Reconcile()
  self.pendingReconcile=false
  self.runtimeEnabled.ActionBars=saved.ActionBars==true
  self.runtimeEnabled.Bags=saved.Bags==true
+ self.runtimeEnabled.CastBars=saved.CastBars==true
  if ns.ActionBars and ns.ActionBars.Refresh then ns.ActionBars:Refresh() end
+ if ns.CastBars then
+  if ns.CastBars.SyncBlizzardOwnership then ns.CastBars:SyncBlizzardOwnership()
+  elseif ns.CastBars.RefreshAll then ns.CastBars:RefreshAll() end
+ end
  if ns.BankWindow and ns.BankWindow.HideOverlay and not self:IsEnabled('Bags') then
   ns.BankWindow:HideOverlay()
  end

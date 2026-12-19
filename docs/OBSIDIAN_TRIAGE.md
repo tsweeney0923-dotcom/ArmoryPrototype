@@ -1,4 +1,10 @@
-# Obsidian Triage
+# Obsidian Triage (historical)
+
+**RETIRED on the shared-UI feature branch.** The material below describes the
+former implementation, not active functionality. Triage modules, Settings,
+tooltip sections and integrations are removed; historical SavedVariables are
+preserved without a destructive migration. Automatic grey selling is blocked
+pending verified replacement safety checks. See `SHARED_UI_INTEGRATION_REPORT.md`.
 
 Obsidian Triage remains presentation-only by default. It does not move, sell,
 destroy, disenchant, or transfer items unless an existing user-enabled action

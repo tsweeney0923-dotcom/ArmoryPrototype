@@ -172,7 +172,6 @@ end
 
 local function makeButton(parent)
     local button = CreateFrame('Button', nil, parent)
-    button._armoryTriageTooltipOwner = true
     button:SetSize(BANK_ICON_SIZE, BANK_ICON_SIZE)
     local icon = button:CreateTexture(nil, 'ARTWORK')
     icon:SetPoint('TOPLEFT', 2, -2)
@@ -207,20 +206,6 @@ local function addItemLocations(button)
     end)
 end
 
-local function addTriageTooltip(button, message)
-    if not ns.ItemTooltipPresenter or not button.item then return end
-    local refresh
-    if ns.ItemTooltipPresenter:CanRefresh(GameTooltip) then
-        refresh = function()
-            local result = GameTooltip:RefreshData()
-            if message then GameTooltip:AddLine(message, 1, .7, .3) end
-            addItemLocations(button)
-            return result
-        end
-    end
-    ns.ItemTooltipPresenter:AppendArmory(GameTooltip, button.item, refresh)
-end
-
 local function configureLiveButton(button)
     button:RegisterForClicks('LeftButtonUp', 'RightButtonUp')
     button:RegisterForDrag('LeftButton')
@@ -238,7 +223,6 @@ local function configureLiveButton(button)
             end
             GameTooltip:AddLine('Select this tab to use this item', 1, .7, .3)
             addItemLocations(self)
-            addTriageTooltip(self, 'Select this tab to use this item')
             GameTooltip:Show()
             return
         end
@@ -254,7 +238,6 @@ local function configureLiveButton(button)
             end
         end
         addItemLocations(self)
-        addTriageTooltip(self)
         GameTooltip:Show()
     end)
     button:SetScript('OnClick', function(self, mouseButton)
@@ -349,7 +332,6 @@ local function configureCachedButton(button)
         end
         GameTooltip:AddLine('Cached bank item - may be outdated', 1, .7, .3)
         addItemLocations(self)
-        addTriageTooltip(self, 'Cached bank item - may be outdated')
         GameTooltip:Show()
     end)
     button:SetScript('OnClick', nil)
@@ -1614,21 +1596,6 @@ SlashCmdList.ARMORYBANKSEARCH = function(msg)
     end
     if #results > 10 then
         print('  ... ' .. (#results - 10) .. ' more')
-    end
-end
-
-SLASH_ARMORYTRIAGE1 = '/armorytriage'
-SlashCmdList.ARMORYTRIAGE = function()
-    if not ns.BankData or not ns.BankData.GetTriageCandidates then
-        print('Armory: Bank triage is unavailable.')
-        return
-    end
-    local candidates = ns.BankData:GetTriageCandidates()
-    print('Armory Triage: ' .. #candidates .. ' cached poor-quality candidate(s); no items will be moved or sold.')
-    for index = 1, math.min(10, #candidates) do
-        local candidate = candidates[index]
-        print(('  %d. %s | %s | %s'):format(index, candidate.character,
-            candidate.tabName or 'Unknown tab', candidate.item.name or 'Unknown item'))
     end
 end
 

@@ -151,54 +151,6 @@ local function renderRows(results, checkpoint)
             row:SetScript('OnLeave', function()
                 GameTooltip:Hide()
             end)
-            row:SetScript('OnClick', function(self)
-                if not self.result.editable then
-                    print('Armory: Cached items are read-only.')
-                    return
-                end
-                if not ns.Triage or not ns.Triage.categories
-                    or not MenuUtil or not MenuUtil.CreateContextMenu then
-                    return
-                end
-                local item = self.result
-                MenuUtil.CreateContextMenu(self, function(_, root)
-                    root:CreateTitle('Obsidian Triage')
-                    for _, category in ipairs(ns.Triage.categories) do
-                        root:CreateButton(category, function()
-                            ns.Triage:SetManual(item, category)
-                            refreshRows()
-                        end)
-                    end
-                    root:CreateDivider()
-                    local protected = ns.Triage:IsProtected(item)
-                    root:CreateButton(protected and 'Remove Protection' or 'Protect Item', function()
-                        ns.Triage:SetProtected(item, not protected)
-                        refreshRows()
-                    end)
-                    root:CreateButton('Clear Manual Class', function()
-                        ns.Triage:SetManual(item, nil)
-                        refreshRows()
-                    end)
-                    root:CreateDivider()
-                    local note = ns.Triage:GetNote(item)
-                    root:CreateButton(note and 'Edit Personal Note' or 'Add Personal Note', function()
-                        ns.Triage:EditNote(item)
-                    end)
-                    if note then
-                        root:CreateButton('Remove Personal Note', function()
-                            ns.Triage:SetNote(item, nil)
-                            refreshRows()
-                        end)
-                    end
-                    local reservation = ns.Triage:GetCraftingReservation(item)
-                    root:CreateDivider()
-                    root:CreateButton(reservation and ('Clear Crafting Reservation ('..reservation..')') or 'Reserve 1 for Crafting', function()
-                        if reservation then ns.Triage:SetCraftingReservation(item, nil)
-                        else ns.Triage:SetCraftingReservation(item, 1) end
-                        refreshRows()
-                    end)
-                end)
-            end)
             rows[index] = row
         end
         row.result = result

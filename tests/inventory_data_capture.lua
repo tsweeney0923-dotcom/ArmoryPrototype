@@ -10,7 +10,13 @@ local itemBag = 0
 local splitBag, splitCount
 local missingLink = false
 
+local historical = {notes={example='keep'}, professionCache={itemIndex={old=true}}, unknown={keep=true}}
 ArmoryPrototypeDB = {}
+local recipeScans = 0
+C_TradeSkillUI = {
+ GetAllRecipeIDs=function() recipeScans=recipeScans+1;return {} end,
+ GetRecipeInfo=function() end,
+}
 C_Timer = {
  After = function(_, callback)
   callbacks[#callbacks + 1] = callback
@@ -68,8 +74,16 @@ assert(data:IsCapturePending() == false)
 local statusRefreshes = 0
 namespace.EnhancedQoL = {Refresh = function() statusRefreshes = statusRefreshes + 1 end}
 assert(data:Capture())
+assert(ArmoryPrototypeDB.triage == nil, 'captures must not create retired saved data')
+assert(recipeScans == 0, 'retired recipe scanning must not run')
+ArmoryPrototypeDB.triage = historical
 assert(statusRefreshes == 1, 'a successful live capture must refresh the junk status')
 assert(data:GetCharacter(data:GetKey()).bags[0].slots[1].count == 2)
+local firstSnapshot = data:GetCharacter(data:GetKey())
+local recipes = {{recipeID=7}}
+firstSnapshot.professions.knownRecipes = recipes
+firstSnapshot.professions.unknown = 'keep'
+firstSnapshot.unknown = 'keep'
 
 local eventFrame = frames[1]
 assert(eventFrame and eventFrame.OnEvent)
@@ -84,6 +98,12 @@ firstQueuedCapture()
 assert(data:IsCapturePending() == true, 'superseded timer must not clear the latest pending scan')
 assert(slotCountReads == before)
 secondQueuedCapture()
+assert(ArmoryPrototypeDB.triage == historical and historical.professionCache.itemIndex.old
+ and historical.notes.example == 'keep' and historical.unknown.keep,
+ 'captures must leave historical data untouched')
+local nextSnapshot = data:GetCharacter(data:GetKey())
+assert(nextSnapshot.professions.knownRecipes == recipes and nextSnapshot.professions.unknown == 'keep'
+ and nextSnapshot.unknown == 'keep', 'captures must preserve historical and unknown snapshot fields')
 assert(data:IsCapturePending() == false)
 assert(slotCountReads == before + 6, 'latest queued scan should run exactly once')
 
