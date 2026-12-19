@@ -81,7 +81,7 @@ CreateFrame = function()
     frames[#frames + 1] = frame
     return frame
 end
-local function makeTooltip(name)
+local function makeTooltip(name, legacy)
     local tooltip = {name = name, lines = {}, shown = true, refreshCount = 0}
     function tooltip:GetName() return self.name end
     function tooltip:GetOwner() return self.owner end
@@ -92,7 +92,14 @@ local function makeTooltip(name)
         self.shown = false
         if self.OnHideHook then self:OnHideHook() end
     end
+    function tooltip:HasScript(script)
+        return script == 'OnTooltipCleared' or script == 'OnHide'
+            or (legacy == true and script == 'OnTooltipSetItem')
+    end
     function tooltip:HookScript(script, callback)
+        assert(self:HasScript(script) and type(callback) == 'function',
+            "Usage: self:HookScript(scriptTypeName, script [, bindingType])")
+        assert(not self[script .. 'Hook'], 'tooltip scripts must be hooked only once')
         self[script .. 'Hook'] = callback
     end
     function tooltip:GetItem()
@@ -112,6 +119,11 @@ local function makeTooltip(name)
 end
 GameTooltip = makeTooltip('GameTooltip')
 ItemRefTooltip = makeTooltip('ItemRefTooltip')
+local invalidHookOK, invalidHookError = pcall(function()
+    GameTooltip:HookScript('OnTooltipSetItem', function() end)
+end)
+assert(not invalidHookOK and invalidHookError:find('Usage:', 1, true),
+    'Retail tooltip mock must reject the removed item script')
 time = function() return 1234 end
 GetMoneyString = function(value) return tostring(value) .. ' copper' end
 IsShiftKeyDown = function() return false end
@@ -126,6 +138,14 @@ load('Core/Items/ItemClassification.lua')
 load('Modules/Bags/Triage.lua')
 load('Modules/Bags/Triage/TriageExplanation.lua')
 load('Core/UI/ItemTooltipPresenter.lua')
+assert(namespace.ItemTooltipPresenter.initialized,
+    'Retail presenter initialization must complete without unsupported script hooks')
+assert(GameTooltip.OnTooltipClearedHook and GameTooltip.OnHideHook)
+assert(ItemRefTooltip.OnTooltipClearedHook and ItemRefTooltip.OnHideHook)
+assert(not GameTooltip.OnTooltipSetItemHook and not ItemRefTooltip.OnTooltipSetItemHook)
+assert(namespace.ItemTooltipPresenter:Init())
+assert(#postCalls[Enum.TooltipDataType.Item] == 1,
+    'repeated initialization must not register duplicate data post-calls')
 TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip)
     tooltip:AddLine('Other addon content')
 end)
@@ -475,6 +495,61 @@ T:SetPreference('tooltipLocation', 'off')
 displayItem(chatTooltip, 999)
 assert(countLine(chatTooltip, 'OBSIDIAN TRIAGE') == 0,
     'Off location must suppress chat/ref tooltip explanations')
+
+T:SetPreference('tooltipLocation', 'both')
+local modernProcessor, originalGameTooltip, originalItemRefTooltip =
+    TooltipDataProcessor, GameTooltip, ItemRefTooltip
+local function initializePresenter()
+    local ns = {Triage = T, TriageExplanation = explanation}
+    assert(loadfile('Core/UI/ItemTooltipPresenter.lua'))('ArmoryPrototype', ns)
+    return ns.ItemTooltipPresenter
+end
+GameTooltip = makeTooltip('LegacyCapableTooltip', true)
+ItemRefTooltip = nil
+initializePresenter()
+assert(not GameTooltip.OnTooltipSetItemHook,
+    'data post-calls must take precedence even on legacy-capable frames')
+
+TooltipDataProcessor = nil
+GameTooltip = makeTooltip('LegacyTooltip', true)
+local legacyPresenter = initializePresenter()
+assert(GameTooltip.OnTooltipSetItemHook,
+    'legacy item hook must remain available when supported and no processor exists')
+GameTooltip.lastData = {hyperlink = 'item:500'}
+GameTooltip:OnTooltipSetItemHook()
+GameTooltip:OnTooltipSetItemHook()
+assert(countLine(GameTooltip, 'OBSIDIAN TRIAGE') == 1,
+    'legacy item hooks must preserve duplicate-section prevention')
+legacyPresenter.blockedTooltips[GameTooltip] = true
+GameTooltip:OnTooltipClearedHook()
+assert(not legacyPresenter.activeTooltips[GameTooltip]
+    and not legacyPresenter.blockedTooltips[GameTooltip]
+    and not GameTooltip._armoryTriageSignature,
+    'tooltip clear must remove active, blocked and duplicate state')
+GameTooltip.lines = {}
+GameTooltip:OnTooltipSetItemHook()
+assert(countLine(GameTooltip, 'OBSIDIAN TRIAGE') == 1)
+GameTooltip:Hide()
+assert(not legacyPresenter.activeTooltips[GameTooltip]
+    and not GameTooltip._armoryTriageSignature,
+    'tooltip hide must clean up legacy state')
+
+GameTooltip = makeTooltip('NoItemScriptTooltip')
+initializePresenter()
+assert(GameTooltip.OnTooltipClearedHook and GameTooltip.OnHideHook
+    and not GameTooltip.OnTooltipSetItemHook,
+    'missing processor must not authorize an unsupported item script')
+GameTooltip = makeTooltip('NoScriptQueryTooltip')
+GameTooltip.HasScript = nil
+GameTooltip.HookScript = function(self, script, callback)
+    assert(script == 'OnTooltipCleared' or script == 'OnHide')
+    self[script .. 'Hook'] = callback
+end
+initializePresenter()
+assert(not GameTooltip.OnTooltipSetItemHook,
+    'legacy item hooks require an explicit script capability check')
+TooltipDataProcessor, GameTooltip, ItemRefTooltip =
+    modernProcessor, originalGameTooltip, originalItemRefTooltip
 
 T:SetPreference('tooltipLocation', 'both')
 T:SetPreference('enabled', false)

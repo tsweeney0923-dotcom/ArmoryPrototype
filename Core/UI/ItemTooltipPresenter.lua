@@ -186,7 +186,7 @@ local function postCall(tooltip, tooltipData)
     end
 end
 
-local function fallbackHook(tooltip)
+local function fallbackHook(tooltip, useLegacyItemHook)
     if Presenter.registeredFrames[tooltip] then return end
     Presenter.registeredFrames[tooltip] = true
     local function cleared(self)
@@ -200,7 +200,8 @@ local function fallbackHook(tooltip)
         tooltip:HookScript('OnTooltipCleared', cleared)
         tooltip:HookScript('OnHide', cleared)
     end
-    if tooltip.HookScript then
+    if useLegacyItemHook and tooltip.HookScript
+        and type(tooltip.HasScript) == 'function' and tooltip:HasScript('OnTooltipSetItem') then
         tooltip:HookScript('OnTooltipSetItem', function(self)
             postCall(self, nil)
         end)
@@ -250,13 +251,15 @@ function Presenter:Init()
     if self.initialized then return true end
     self.initialized = true
 
-    if TooltipDataProcessor and type(TooltipDataProcessor.AddTooltipPostCall) == 'function'
-        and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
+    local hasTooltipPostCall = TooltipDataProcessor
+        and type(TooltipDataProcessor.AddTooltipPostCall) == 'function'
+        and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item
+    if hasTooltipPostCall then
         TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, postCall)
     end
 
-    if GameTooltip then fallbackHook(GameTooltip) end
-    if ItemRefTooltip then fallbackHook(ItemRefTooltip) end
+    if GameTooltip then fallbackHook(GameTooltip, not hasTooltipPostCall) end
+    if ItemRefTooltip then fallbackHook(ItemRefTooltip, not hasTooltipPostCall) end
 
     if type(CreateFrame) == 'function' then
         local modifierFrame = CreateFrame('Frame')

@@ -10,8 +10,12 @@ eight reasons when `tooltipDetailedShift` is enabled.
 
 `Core/UI/ItemTooltipPresenter.lua` owns tooltip integration only. It uses
 `TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, callback)`
-for supported Blizzard item tooltip contexts, and retains a guarded
-`OnTooltipSetItem` fallback for older/legacy frames. It skips comparison
+for supported Blizzard item tooltip contexts. The `OnTooltipSetItem` fallback
+is registered only when the data post-call API is unavailable and the frame's
+`HasScript('OnTooltipSetItem')` returns true. Retail removed that script; the
+presence of `HookScript` alone does not mean a script name is supported.
+Cleanup hooks for `OnTooltipCleared` and `OnHide` remain registered in both
+paths. It skips comparison
 tooltips whose frame names contain `ShoppingTooltip`. Duplicate section guards
 use item/link and modifier state signatures.
 
@@ -93,6 +97,52 @@ separate read-only presentation boundaries suitable for forwarding once PR #17
 is integrated. No PR #17 files or branch refs were modified.
 
 ## Retail evidence
+
+### Retail 12.0.1 initialization regression
+
+The confirmed initialization failure at the original presenter line 204 was
+`tooltip:HookScript('OnTooltipSetItem', callback)`. The callback was a function;
+the unsupported script name caused Retail's native argument validation to
+reject the registration. Initialization previously attempted this legacy hook
+even after registering the modern item data post-call.
+
+The fix selects the modern data post-call path when available and requires an
+explicit script capability check before registering the legacy item hook.
+It does not catch or suppress hook errors. Cleanup, section signatures, Shift
+refresh, location preferences, and Inventory/Bank ownership paths are unchanged.
+
+Verified against the version-pinned Blizzard UI source:
+
+- [Retail 12.0.1 SimpleScriptRegionAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/12.0.1/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleScriptRegionAPIDocumentation.lua):
+  `HookScript(scriptTypeName, script, bindingType)` accepts a script name,
+  function, and optional binding number; `HasScript(scriptName)` returns a boolean.
+- [Retail 12.0.1 TooltipDataHandler.lua](https://github.com/Gethe/wow-ui-source/blob/12.0.1/Interface/AddOns/Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua):
+  `TooltipDataProcessor.AddTooltipPostCall(tooltipType, func)` registers callbacks;
+  `TooltipDataHandlerMixin:InternalProcessInfo` invokes them with the tooltip and data.
+- [Retail 12.0.1 GameTooltip.xml](https://github.com/Gethe/wow-ui-source/blob/12.0.1/Interface/AddOns/Blizzard_GameTooltip/Mainline/GameTooltip.xml):
+  `GameTooltipTemplate` retains `OnTooltipCleared` and `OnHide` handlers.
+- [10.0.2 tooltip API migration](https://warcraft.wiki.gg/wiki/Patch_10.0.2/API_changes#Tooltip_Script_Handlers):
+  documents removal of `OnTooltipSetItem` and replacement with data post-calls.
+
+`tests/triage_tooltips.lua` now rejects unsupported script names like Retail:
+the pre-fix presenter fails during initialization at line 204. It also checks
+idempotent initialization, modern-path precedence, supported/unsupported legacy
+frames, clear/hide cleanup, and the existing ownership, location, duplicate,
+and Shift refresh cases.
+
+Local validation passed: all 26 Lua regression files, syntax checks of all 98
+tracked Lua files, and `tests/public_api_contract.py`. The unmodified TOC
+validator fails on Windows because it compares native backslash path strings
+with slash-separated required names. Running the same validator with only
+`str(path)` normalized to `path.as_posix()` passed all 68 references and load
+order checks; the validator file was not changed.
+
+In-game acceptance remains **UNVERIFIED**. On Retail 12.0.1, manually reload or
+restart after updating and confirm initialization has no hook error. Hover
+Armory Inventory, character Bank, Warband Bank, Blizzard bag/bank items, and
+chat item links; verify one Triage section, clear/hide/rehover behavior, Shift
+press/release refresh, all four tooltip locations, and preserved native and
+other-addon content. No SavedVariables changes or new slash commands are needed.
 
 The addon targets `Interface: 120001`. Blizzard's live UI source confirms
 `Enum.TooltipDataType.Item` and item tooltip data with `id`, `hyperlink`, GUID,
