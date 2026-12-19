@@ -494,4 +494,15 @@ for _, category in ipairs(routes) do
     end
 end
 print('Settings navigation routes checked: ' .. routeCount)
+
+ns.CastBars = {GetSettings = function() error('secondary customization should not render') end}
+for _, subpage in ipairs({'Target', 'Focus'}) do
+    assert(ns.OpenSettingsPage('Cast Bars', subpage))
+    local found = false
+    for _, widget in ipairs(widgets) do
+        if widget.text == 'Target and focus use Blizzard cast bars. Armory appearance customization is unavailable.'
+            and widget:IsShown() then found = true end
+    end
+    assert(found, 'secondary native appearance limitation was not shown')
+end
 print('Settings theme tests passed.')

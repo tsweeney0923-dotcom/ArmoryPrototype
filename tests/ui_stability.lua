@@ -136,17 +136,17 @@ ns = {
 }
 loadfile('Modules/CastBars/CastBarManager.lua')('ArmoryPrototype', ns)
 local cast = ns.CastBars
-local bridgeCalls = {release = 0, releaseSecondary = 0, acquire = 0}
+local bridgeCalls = {release = 0, acquire = 0}
 cast.BlizzardBridge = {
     Release = function() bridgeCalls.release = bridgeCalls.release + 1 return true end,
-    ReleaseSecondary = function() bridgeCalls.releaseSecondary = bridgeCalls.releaseSecondary + 1 return true end,
     Acquire = function() bridgeCalls.acquire = bridgeCalls.acquire + 1 return true end,
-    SyncSecondary = function() return true end,
 }
-local _, reason = cast:ReadCast('target')
+local _, reason = cast:ReadCast('player')
 assert(reason == 'restricted')
+local _, nativeReason = cast:ReadCast('target')
+assert(nativeReason == 'native')
 cast:SyncBlizzardOwnership()
-assert(bridgeCalls.release == 1 and bridgeCalls.releaseSecondary == 1)
+assert(bridgeCalls.release == 1)
 
 local registered = {}
 for _, event in ipairs(castEvents) do registered[event] = true end
@@ -161,8 +161,7 @@ assert(not actionSource:match("EDIT_MODE_ENTER"))
 assert(not actionSource:match("EDIT_MODE_EXIT"))
 assert(actionSource:match("UpdateButtonVisual%(button%)"))
 
--- Target/focus native bars are hidden while Armory owns them and restored
--- with their original alpha and shown state on fallback.
+-- Target/focus ownership is left entirely to Blizzard.
 local targetNative = {
     alpha = 0.75,
     shown = true,
@@ -196,13 +195,8 @@ ns = {
 }
 loadfile('Modules/CastBars/CastBarBlizzard.lua')('ArmoryPrototype', ns)
 local secondaryBridge = ns.CastBars.BlizzardBridge
-assert(secondaryBridge:SyncSecondary('target', true))
-assert(targetNative.alpha == 0 and not targetNative.shown)
-assert(secondaryBridge:SyncSecondary('target', false))
+assert(secondaryBridge.SyncSecondary == nil and secondaryBridge.ReleaseSecondary == nil)
 assert(targetNative.alpha == 0.75 and targetNative.shown)
-assert(secondaryBridge:SyncSecondary('focus', true))
-assert(focusNative.alpha == 0 and not focusNative.shown)
-assert(secondaryBridge:SyncSecondary('focus', false))
 assert(focusNative.alpha == 1 and focusNative.shown)
 
 -- Character equipment controls forward to verified native slot buttons.

@@ -1,8 +1,8 @@
 -- Armory Prototype: reversible Blizzard PLAYER cast-bar event ownership.
--- Intentionally scoped to player. Target/focus retain existing fallback.
 local _,ns=...
 ns.CastBars=ns.CastBars or {}
 local M=ns.CastBars
+local D=ns.CastBarDiagnostics
 local bridge={owned=false,registered={},alpha=nil}
 M.BlizzardBridge=bridge
 local events={
@@ -16,11 +16,15 @@ local events={
 }
 local function frame() return _G.PlayerCastingBarFrame end
 local function inCombat() return InCombatLockdown and InCombatLockdown() end
+local function report(action,unit,result)
+ if D and D.enabled then D:Record('bridge',unit,nil,nil,action,result) end
+ return result
+end
 function bridge:Acquire()
- if self.owned then return true end
- if inCombat() then return false end
+ if self.owned then return report('acquire','player',true) end
+ if inCombat() then return report('acquire','player',false) end
  local f=frame()
- if not f or not f.IsEventRegistered or not f.UnregisterEvent then return false end
+ if not f or not f.IsEventRegistered or not f.UnregisterEvent then return report('acquire','player',false) end
  local registered={}
  for _,event in ipairs(events) do
   local ok,yes=pcall(f.IsEventRegistered,f,event)
@@ -34,18 +38,18 @@ function bridge:Acquire()
  if not ok then
   for _,event in ipairs(registered) do pcall(f.RegisterUnitEvent,f,event,'player') end
   pcall(f.SetAlpha,f,alpha)
-  return false
+  return report('acquire','player',false)
  end
  self.registered=registered
  self.alpha=alpha
  self.owned=true
- return true
+ return report('acquire','player',true)
 end
 function bridge:Release()
- if not self.owned then return true end
- if inCombat() then return false end
+ if not self.owned then return report('release','player',true) end
+ if inCombat() then return report('release','player',false) end
  local f=frame()
- if not f then return false end
+ if not f then return report('release','player',false) end
  local ok=pcall(function()
   for _,event in ipairs(self.registered) do
    -- The original registration may have been unit-filtered. Re-register
@@ -55,7 +59,7 @@ function bridge:Release()
   f:SetAlpha(self.alpha or 1)
  end)
  if ok then self.owned=false;self.registered={};self.alpha=nil end
- return ok
+ return report('release','player',ok)
 end
 function bridge:Maintain()
  if not self.owned or inCombat() then return end
@@ -68,7 +72,8 @@ local watcher=CreateFrame('Frame')
 watcher:RegisterEvent('PLAYER_LOGIN')
 watcher:RegisterEvent('PLAYER_ENTERING_WORLD')
 watcher:RegisterEvent('PLAYER_REGEN_ENABLED')
-watcher:SetScript('OnEvent',function()
+watcher:SetScript('OnEvent',function(_,event)
+ if D and D.enabled then D:BeginEvent(event) end
  local active=not ns.ModuleManager or ns.ModuleManager:IsEnabled('CastBars')
  local settings=M.GetSettings and M:GetSettings('player')
  if active and (not settings or settings.enabled) then
@@ -77,35 +82,6 @@ watcher:SetScript('OnEvent',function()
  else
   bridge:Release()
  end
- if M.SyncBlizzardOwnership then M:SyncBlizzardOwnership() end
+ if M.SyncBlizzardOwnership then M:SyncBlizzardOwnership('bridge-watcher') end
+ if D and D.enabled then D:EndEvent() end
 end)
-
--- Target/focus are display-only overrides. Never unregister events from unit frames.
-local secondary={target='TargetFrameSpellBar',focus='FocusFrameSpellBar'}
-bridge.secondary=bridge.secondary or {}
-function bridge:SyncSecondary(unit,shouldHide)
- local name=secondary[unit]
- if not name or inCombat() then return false end
- local f=_G[name]
- if not f then return false end
- local state=self.secondary[unit]
- if shouldHide then
-  if not state then
-   state={frame=f,alpha=f:GetAlpha(),shown=f:IsShown()}
-   self.secondary[unit]=state
-  end
-  if f:GetAlpha()~=0 then f:SetAlpha(0) end
-  if f.Hide then f:Hide() end
- else
-  if state then
-   if state.frame and state.frame.SetAlpha then state.frame:SetAlpha(state.alpha or 1) end
-   if state.frame and state.frame.Show and state.shown then state.frame:Show()
-   elseif state.frame and state.frame.Hide then state.frame:Hide() end
-   self.secondary[unit]=nil
-  end
- end
- return true
-end
-function bridge:ReleaseSecondary()
- for unit in pairs(secondary) do self:SyncSecondary(unit,false) end
-end

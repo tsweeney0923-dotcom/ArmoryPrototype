@@ -2,8 +2,10 @@
 local _,ns=...
 ns.CastBars=ns.CastBars or {}
 local M=ns.CastBars
+local D=ns.CastBarDiagnostics
 M.units={'player','target','focus'}
 local pendingOwnership=false
+if D then D.getPending=function() return pendingOwnership end end
 local function DefaultVisual()
  return {width=240,height=22,scale=1,texture='smooth',colorMode='theme',shape='rectangle'}
 end
@@ -35,6 +37,10 @@ end
 function M:GetSettings(unit) return cfg()[unit] end
 function M:IsEnabled() return enabled() end
 function M:SetOption(unit,key,value)
+ if unit=='target' or unit=='focus' then
+  print('Armory Cast Bars: Target and focus use Blizzard cast bars; customization is unavailable.')
+  return false
+ end
  local s=self:GetSettings(unit)
  if not s or combat() then return false end
  if key=='enabled' then s.enabled=value==true
@@ -47,11 +53,13 @@ function M:SetOption(unit,key,value)
  elseif key=='customColor' and type(value)=='table' then s.customColor={value[1],value[2],value[3]}
  else return false end
  if self.RefreshAppearance then self:RefreshAppearance(unit) end
+ if D and D.enabled then D:Record('settings',unit,nil,nil,key,true) end
  return true
 end
 -- Only usable, ordinary cast values are processed. Restricted values do not
 -- become guessed timings or fake progress bars.
 function M:ReadCast(unit)
+ if unit=='target' or unit=='focus' then return nil,'native' end
  local name,_,icon,startMs,endMs,_,_,notInterruptible
  local channel=false
  if type(UnitCastingInfo)=='function' then
@@ -71,37 +79,53 @@ function M:ReadCast(unit)
 end
 local function blizzardBar(unit)
  if unit=='player' then return _G.PlayerCastingBarFrame end
- if unit=='target' then return _G.TargetFrameSpellBar end
- if unit=='focus' then return _G.FocusFrameSpellBar end
 end
 local originalAlpha={}
 function M:RestoreBlizzard(unit)
- if combat() then pendingOwnership=true return false end
+ if unit=='target' or unit=='focus' then return end
+ if combat() then
+  pendingOwnership=true
+  if D and D.enabled then D:Record('restore-result',unit,nil,nil,'restore',false) end
+  return false
+ end
  local bar=blizzardBar(unit)
  if unit=='player' and self.BlizzardBridge and self.BlizzardBridge.Release then
   self.BlizzardBridge:Release()
  end
-  if (unit=='target' or unit=='focus') and self.BlizzardBridge and self.BlizzardBridge.SyncSecondary then
-   self.BlizzardBridge:SyncSecondary(unit,false)
-  end
   if bar and originalAlpha[unit]~=nil then bar:SetAlpha(originalAlpha[unit]);originalAlpha[unit]=nil end
+ if D and D.enabled then D:Record('restore-result',unit,nil,nil,'restore',true) end
  return true
 end
 function M:UpdateBlizzard(unit,reason)
- if combat() then pendingOwnership=true return false end
- local bar=blizzardBar(unit);if not bar then return false end
+ if unit=='target' or unit=='focus' then
+  if D and D.enabled then D:Record('refresh',unit,'native','native') end
+  return
+ end
+ if D and D.enabled then D:Record('ownership-request',unit,nil,nil,reason) end
+ if combat() then
+  pendingOwnership=true
+  if D and D.enabled then D:Record('ownership-result',unit,nil,nil,reason,false) end
+  return false
+ end
+ local bar=blizzardBar(unit);if not bar then
+  if D and D.enabled then D:Record('ownership-result',unit,nil,nil,reason,false) end
+  return false
+ end
  local s=self:GetSettings(unit)
  if not enabled() or not s or not s.enabled or reason=='restricted' or reason=='disabled' then
-  return self:RestoreBlizzard(unit)
+  local result=self:RestoreBlizzard(unit)
+  if D and D.enabled then D:Record('ownership-result',unit,nil,nil,reason,result) end
+  return result
  end
   if unit=='player' and self.BlizzardBridge and self.BlizzardBridge.Acquire then
-   return self.BlizzardBridge:Acquire()
-  end
-  if (unit=='target' or unit=='focus') and self.BlizzardBridge and self.BlizzardBridge.SyncSecondary then
-   return self.BlizzardBridge:SyncSecondary(unit,true)
+   local result=self.BlizzardBridge:Acquire()
+   if D and D.enabled then D:Record('ownership-result',unit,nil,nil,reason,result) end
+   return result
   end
   if originalAlpha[unit]==nil then originalAlpha[unit]=bar:GetAlpha() end
-  bar:SetAlpha(0);return true
+  bar:SetAlpha(0)
+  if D and D.enabled then D:Record('ownership-result',unit,nil,nil,reason,true) end
+  return true
 end
 -- Interrupt feedback: retain the previous spell for a brief STOP/INTERRUPTED
 -- event-order window. New casts invalidate older hide callbacks.
@@ -127,12 +151,14 @@ function M:ShowInterrupted(unit)
  frame.bar:SetStatusBarColor(1,.12,.12)
  frame:Show()
  self:UpdateBlizzard(unit,'idle')
+ if D and D.enabled then D:Record('interrupted',unit,nil,'interrupted-feedback') end
  if C_Timer and C_Timer.After then
   C_Timer.After(.6,function()
    if frame.castSerial~=serial or frame.cast then return end
    frame.interrupted=nil
    frame:Hide()
    if self.RefreshAppearance then self:RefreshAppearance(unit) end
+   if D and D.enabled then D:Record('feedback-ended',unit) end
   end)
  end
 end
@@ -142,6 +168,7 @@ function M:FinishCast(unit)
  local serial=EndSerial(frame)
  frame.lastCast=frame.cast
  frame.cast=nil
+ if D and D.enabled then D:Record('finish-cast',unit,nil,'stop-pending') end
  -- Blizzard can send STOP immediately before INTERRUPTED. Delay only the
  -- normal STOP cleanup, never an actual FAILED/INTERRUPTED notification.
  if C_Timer and C_Timer.After then
@@ -153,39 +180,62 @@ function M:FinishCast(unit)
  else self:EndCast(unit) end
 end
 function M:EndCast(unit)
+ if unit=='target' or unit=='focus' then
+  self:UpdateBlizzard(unit,'native')
+  return
+ end
  local f=self.frames and self.frames[unit]
  if f then f.cast=nil;f:Hide() end
  self:UpdateBlizzard(unit,'idle')
+ if D and D.enabled then D:Record('end-cast',unit) end
 end
 function M:Initialize()
+ if D and D.enabled then D:Record('initialize') end
  cfg()
  if not enabled() then
-  if combat() then pendingOwnership=true return false end
-  if self.SyncBlizzardOwnership then self:SyncBlizzardOwnership() end
+  if combat() then
+   pendingOwnership=true
+   if D and D.enabled then D:Record('initialize-result',nil,nil,nil,'initialize',false) end
+   return false
+  end
+  if self.SyncBlizzardOwnership then self:SyncBlizzardOwnership('initialize') end
+  if D and D.enabled then D:Record('initialize-result',nil,nil,nil,'initialize',true) end
   return true
  end
  self.initialized=true
  if self.BuildFrames then self:BuildFrames() end
- if self.SyncBlizzardOwnership then self:SyncBlizzardOwnership() end
+ if self.SyncBlizzardOwnership then self:SyncBlizzardOwnership('initialize') end
  if self.RefreshAll then self:RefreshAll() end
+ if D and D.enabled then D:Record('initialize-result',nil,nil,nil,'initialize',true) end
  return true
 end
-function M:SyncBlizzardOwnership()
- if combat() then pendingOwnership=true return false end
+function M:SyncBlizzardOwnership(source)
+ if D and D.enabled then D:Record('sync-request',nil,nil,nil,source) end
+ if combat() then
+  pendingOwnership=true
+  if D and D.enabled then D:Record('sync-result',nil,nil,nil,source,false) end
+  return false
+ end
  pendingOwnership=false
  if not enabled() then
   if self.BlizzardBridge and self.BlizzardBridge.Release then self.BlizzardBridge:Release() end
-  if self.BlizzardBridge and self.BlizzardBridge.ReleaseSecondary then self.BlizzardBridge:ReleaseSecondary() end
   for _,unit in ipairs(self.units) do
    local bar=blizzardBar(unit)
    if bar and originalAlpha[unit]~=nil then bar:SetAlpha(originalAlpha[unit]);originalAlpha[unit]=nil end
    local frame=self.frames and self.frames[unit]
    if frame then frame.cast=nil;frame.interrupted=nil;frame.lastCast=nil;frame:Hide() end
+   if D and D.enabled then
+    if unit=='player' then D:Record('sync-disabled',unit,nil,'module-disabled')
+    else D:Record('refresh',unit,'native','native') end
+   end
   end
+  if D and D.enabled then D:Record('sync-result',nil,nil,nil,source,true) end
   return true
  end
+ if self.BuildFrames then self:BuildFrames() end
  if self.BlizzardBridge and self.BlizzardBridge.Acquire then self.BlizzardBridge:Acquire() end
  if self.RefreshAll then self:RefreshAll() end
+ if D and D.enabled then D:Record('sync-result',nil,nil,nil,source,true) end
  return true
 end
 local events=CreateFrame('Frame')
@@ -200,9 +250,10 @@ for _,event in ipairs({'PLAYER_LOGIN','PLAYER_ENTERING_WORLD','PLAYER_REGEN_ENAB
  events:RegisterEvent(event)
 end
 events:SetScript('OnEvent',function(_,event,unit)
+ if D and D.enabled then D:BeginEvent(event,unit) end
  if event=='PLAYER_LOGIN' or event=='PLAYER_ENTERING_WORLD' then M:Initialize() end
  if event=='PLAYER_REGEN_ENABLED' then
-  if pendingOwnership then M:SyncBlizzardOwnership() end
+  if pendingOwnership then M:SyncBlizzardOwnership('regen') end
   if not enabled() then
    for _,u in ipairs(M.units) do M:RestoreBlizzard(u) end
   end
@@ -220,6 +271,7 @@ events:SetScript('OnEvent',function(_,event,unit)
    end
   elseif unit==nil or unit=='player' or unit=='target' or unit=='focus' then M:RefreshAll() end
  end
+ if D and D.enabled then D:QueueAfterEvent();D:EndEvent() end
 end)
 
 -- Cast Bar appearance transaction. Snapshot is private to the Settings session.
@@ -260,16 +312,23 @@ function M:DiscardAppearancePreview()
   if self.RefreshAppearance then self:RefreshAppearance(unit) end
  end
  self.appearanceOriginal=nil
+ if D and D.enabled then D:Record('settings',nil,nil,nil,'discard-preview',true) end
 end
 function M:ApplyAppearancePreview()
  if not self.appearanceOriginal then return false end
  self.appearanceOriginal=nil
+ if D and D.enabled then D:Record('settings',nil,nil,nil,'apply-preview',true) end
  return true
 end
 function M:ResetAppearanceUnit(unit)
+ if unit=='target' or unit=='focus' then
+  print('Armory Cast Bars: Target and focus use Blizzard cast bars; customization is unavailable.')
+  return false
+ end
  if not self:GetSettings(unit) then return end
  local db=ArmoryPrototypeDB.castBars
  db[unit]={enabled=true,width=240,height=22,scale=1,
   texture='smooth',colorMode='theme',shape='rectangle'}
  if self.RefreshAppearance then self:RefreshAppearance(unit) end
+ if D and D.enabled then D:Record('settings',unit,nil,nil,'reset-unit',true) end
 end
