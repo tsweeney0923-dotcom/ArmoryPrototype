@@ -243,11 +243,13 @@ local function Build()
   table.insert(UISpecialFrames, 'ArmoryPrototypeSettingsWindow')
   ns.settingsWindow = frame
   local footer
+  local preferredWidth, preferredHeight = 1120, 820
   -- Register Settings with the Universal Scale Manager.
   if ns.ScaleManager then
     ns.ScaleManager:RegisterFrame('Settings', frame)
   end
-  frame:SetSize(1040, 760)
+  frame:SetSize(preferredWidth, preferredHeight)
+  frame:SetResizable(true)
   frame:SetPoint('CENTER', UIParent, 'CENTER', ns.GetSetting('settingsX'), ns.GetSetting('settingsY'))
   if ns.LayoutManager then ns.LayoutManager:Register('Settings',frame) end
   frame:SetMovable(true)
@@ -356,8 +358,10 @@ local function Build()
 
   local function FitWindow()
     local scale = frame:GetScale()
-    local width = math.min(1040, UIParent:GetWidth() / scale - 16)
-    local height = math.min(760, UIParent:GetHeight() / scale - 16)
+    local maxWidth, maxHeight = UIParent:GetWidth() / scale - 16, UIParent:GetHeight() / scale - 16
+    local width = math.min(preferredWidth, maxWidth)
+    local height = math.min(preferredHeight, maxHeight)
+    frame:SetResizeBounds(math.min(540, maxWidth), math.min(400, maxHeight), maxWidth, maxHeight)
     frame:SetSize(width, height)
     if footer then footer:SetWidth(math.min(430, width - 237)) end
     UpdateContentLayout(false)
@@ -534,6 +538,8 @@ local function Build()
   local dynamicWidgets = {}
   local buttonPool = {}
   local buttonCount = 0
+  local controlPools = {toggle = {}, segments = {}, number = {}}
+  local controlCounts = {toggle = 0, segments = 0, number = 0}
   local function RegisterWidget(w)
     if w:GetParent() == frame then
       w:SetParent(content)
@@ -544,6 +550,21 @@ local function Build()
     end
     dynamicWidgets[#dynamicWidgets + 1] = w
     return w
+  end
+  local function AcquireControl(kind, parent)
+    controlCounts[kind] = controlCounts[kind] + 1
+    local pool, index = controlPools[kind], controlCounts[kind]
+    local control = pool[index]
+    if not control then
+      control = CreateFrame(kind == 'toggle' and 'Button' or 'Frame', nil, parent)
+      control.controlKind = kind
+      pool[index] = control
+    end
+    control:SetParent(parent)
+    control.onCommit = nil
+    control:ClearAllPoints()
+    control:Show()
+    return RegisterWidget(control)
   end
 
   local function ClearControls()
@@ -557,6 +578,7 @@ local function Build()
       button:SetScript('OnClick', nil)
     end
     buttonCount = 0
+    for kind in pairs(controlCounts) do controlCounts[kind] = 0 end
   end
 
   local function AddButton(text, x, y, width, callback, isPrimary)
@@ -572,11 +594,189 @@ local function Build()
     b:ClearAllPoints()
     b:SetPoint('TOPLEFT', x, y)
     b.label:SetText(text or '')
+    b.label:ClearAllPoints()
+    b.label:SetPoint('CENTER', 0, 0)
+    b.label:SetJustifyH('CENTER')
+    b.label:SetWidth((width or 120) - 16)
+    if b.menuArrow then b.menuArrow:Hide() end
+    b.controlKind, b.value, b.choices, b.onCommit = 'action', nil, nil, nil
     b:SetScript('OnClick', callback)
     b:SetSelected(false)
     b:SetDisabledState(false)
     b:Show()
     return b
+  end
+
+  local function AddToggle(text, value, x, y, width, callback, parent)
+    parent = parent or content
+    local control = AcquireControl('toggle', parent)
+    control:SetSize(width, 27)
+    control:SetPoint('TOPLEFT', x, y)
+    if not control.label then
+      control.label = Label(control, '', 12)
+      control.label:SetPoint('LEFT', 0, 0)
+      control.label:SetJustifyH('LEFT')
+      local track = CreateFrame('Frame', nil, control)
+      track:SetSize(44, 22)
+      track:SetPoint('RIGHT', -2, 0)
+      local surface = track:CreateTexture(nil, 'BACKGROUND')
+      surface:SetAllPoints()
+      local knob = track:CreateTexture(nil, 'ARTWORK')
+      knob:SetSize(16, 16)
+      function control:RefreshTheme()
+        local tokens = ThemeTokens()
+        SetColor(surface, self._disabled and tokens.disabled or tokens.button)
+        SetColor(knob, self._disabled and tokens.disabledText
+          or self.checked and tokens.accentText or tokens.muted)
+        self.label:SetTextColor(unpack(self._disabled and tokens.disabledText or tokens.text))
+        ns.ApplyBorder(track, unpack(tokens.border))
+      end
+      function control:SetSelected(checked)
+        self.checked = checked == true
+        knob:ClearAllPoints()
+        knob:SetPoint('LEFT', track, 'LEFT', self.checked and 25 or 3, 0)
+        self:RefreshTheme()
+      end
+      function control:SetDisabledState(disabled)
+        self._disabled = disabled == true
+        if self._disabled then self:Disable() else self:Enable() end
+        self:RefreshTheme()
+      end
+      ns.ThemeStyledButtons[control] = true
+    end
+    control.label:SetText(text)
+    control.label:SetWidth(width - 58)
+    control:SetSelected(value)
+    control:SetDisabledState(false)
+    control:SetScript('OnClick', callback)
+    return control
+  end
+
+  local function AddMenu(text, x, y, width, callback)
+    local control = AddButton(text, x, y, width, callback)
+    control.controlKind = 'dropdown'
+    control.label:SetText(text:gsub('%s+v$', ''))
+    control.label:ClearAllPoints()
+    control.label:SetPoint('LEFT', 10, 0)
+    control.label:SetWidth(width - 34)
+    control.label:SetJustifyH('LEFT')
+    local arrow = control.menuArrow
+    if not arrow then
+      arrow = Label(control, 'v', 12)
+      control.menuArrow = arrow
+    end
+    arrow:SetPoint('RIGHT', -10, 0)
+    arrow:Show()
+    return control
+  end
+
+  local function AddChoice(text, value, choices, x, y, width, callback, segmented)
+    local selected = tostring(value)
+    for _, choice in ipairs(choices) do
+      if choice[1] == value then selected = choice[2] end
+    end
+    local control
+    if segmented then
+      control = AcquireControl('segments', content)
+      control:SetSize(width, 27)
+      control:SetPoint('TOPLEFT', x, y)
+      if not control.label then
+        control.label = Label(control, '', 12)
+        control.label:SetPoint('LEFT', 0, 0)
+        control.label:SetWidth(100)
+        control.label:SetJustifyH('LEFT')
+        control.options = {}
+      end
+      control.label:SetText(text)
+      for index, choice in ipairs(choices) do
+        local option = control.options[index]
+        if not option then
+          option = StyledButton(control, '', (width - 108) / #choices, 24, false)
+          control.options[index] = option
+        end
+        option:SetSize((width - 108) / #choices, 24)
+        option.label:SetText(choice[2])
+        option:SetScript('OnClick', function()
+          if control:IsShown() and control.onCommit == callback then callback(choice[1]) end
+        end)
+        option:ClearAllPoints()
+        option:SetPoint('LEFT', 108 + (index - 1) * (width - 108) / #choices, 0)
+        option:SetSelected(choice[1] == value)
+        option:SetDisabledState(false)
+        option:Show()
+      end
+      for index = #choices + 1, #control.options do control.options[index]:Hide() end
+      function control:SetDisabledState(disabled)
+        self._disabled = disabled == true
+        for _, option in ipairs(self.options) do option:SetDisabledState(disabled) end
+      end
+      control._disabled = false
+    else
+      control = AddMenu(text .. ': ' .. selected, x, y, width, function(owner)
+        if not MenuUtil or not MenuUtil.CreateContextMenu then
+          print('Armory: Retail dropdown menus are unavailable.')
+          return
+        end
+        MenuUtil.CreateContextMenu(owner, function(_, menu)
+          for _, choice in ipairs(choices) do
+            menu:CreateButton((choice[1] == value and '* ' or '') .. choice[2], function()
+              if control:IsShown() and control.onCommit == callback then callback(choice[1]) end
+            end)
+          end
+        end)
+      end)
+    end
+    control.value, control.choices = value, choices
+    control.onCommit = callback
+    return control
+  end
+
+  local function AddNumber(text, value, minimum, maximum, step, x, y, width, callback)
+    local control = AcquireControl('number', content)
+    control:SetSize(width, 40)
+    control:SetPoint('TOPLEFT', x, y)
+    if not control.label then
+      control.label = Label(control, '', 12)
+      control.label:SetPoint('TOPLEFT', 0, 0)
+      control.label:SetJustifyH('LEFT')
+      control.display = Label(control, '', 12)
+      control.display:SetPoint('TOPRIGHT', 0, 0)
+      control.slider = CreateFrame('Slider', nil, control, 'OptionsSliderTemplate')
+      control.slider:SetPoint('BOTTOMLEFT', 8, 2)
+    end
+    control.label:SetText(text)
+    control.label:SetWidth(width - 50)
+    local display, slider = control.display, control.slider
+    display:SetText(tostring(value))
+    slider:SetScript('OnValueChanged', nil)
+    slider:SetScript('OnMouseUp', nil)
+    slider:SetSize(width - 16, 16)
+    slider:SetMinMaxValues(minimum, maximum)
+    slider:SetValueStep(step)
+    slider:SetObeyStepOnDrag(true)
+    local valid = type(value)=='number' and value==value and value>=minimum and value<=maximum
+    function control:SetDisabledState(disabled)
+      self._disabled = disabled == true or not valid
+      if self._disabled then slider:Disable() else slider:Enable() end
+      self:SetAlpha(self._disabled and .5 or 1)
+    end
+    control:SetDisabledState(false)
+    if not valid then
+      print('Armory: Invalid stored numeric preference for '..text..'; reset this setting before editing.')
+      control:SetDisabledState(true)
+      return control
+    end
+    slider:SetValue(value)
+    local selected = value
+    control.onCommit = callback
+    slider:SetScript('OnValueChanged', function(_, current)
+      selected = math.max(minimum, math.min(maximum, minimum + math.floor((current - minimum) / step + .5) * step))
+      display:SetText(('%g'):format(selected))
+    end)
+    slider:SetScript('OnMouseUp', function()
+      if control:IsShown() and control.onCommit==callback and selected~=value then callback(selected) end
+    end)
+    return control
   end
 
   -- ============================================================
@@ -839,19 +1039,18 @@ local function Build()
       frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
       info:SetText('Enhanced QoL follows Armory styling and uses account-wide preferences. Only enabled, verified features are interactive; remaining enhancements are in development.')
       if subpage == 'General' or subpage == 'Inventory' then
-        AddButton('Durability Warning: '..(ns.GetSetting('qolDurabilityWarning') and 'ON' or 'OFF'),248,-185,310,function()
+        AddToggle('Durability Warning',ns.GetSetting('qolDurabilityWarning')==true,248,-185,310,function()
           ns.SetSetting('qolDurabilityWarning',not ns.GetSetting('qolDurabilityWarning'))
           if ns.EnhancedQoL then ns.EnhancedQoL:Refresh() end
           Render('Enhanced QoL',subpage)
         end)
-        AddButton('Inventory Capacity: '..(ns.GetSetting('qolInventoryCapacity') and 'ON' or 'OFF'),248,-238,310,function()
+        AddToggle('Inventory Capacity',ns.GetSetting('qolInventoryCapacity')==true,248,-238,310,function()
           ns.SetSetting('qolInventoryCapacity',not ns.GetSetting('qolInventoryCapacity'))
           if ns.EnhancedQoL then ns.EnhancedQoL:Refresh() end
           Render('Enhanced QoL',subpage)
         end)
-        AddButton('Durability Threshold: '..tostring(ns.GetSetting('qolWarningThreshold'))..'%',248,-291,310,function()
-          local n=tonumber(ns.GetSetting('qolWarningThreshold')) or 30
-          ns.SetSetting('qolWarningThreshold',n==30 and 20 or n==20 and 10 or 30)
+        AddNumber('Durability Threshold (%)',ns.GetSetting('qolWarningThreshold') or 30,0,100,1,248,-291,310,function(value)
+          ns.SetSetting('qolWarningThreshold',value)
           if ns.EnhancedQoL then ns.EnhancedQoL:Refresh() end
           Render('Enhanced QoL',subpage)
         end)
@@ -859,13 +1058,12 @@ local function Build()
           local q = ns.EnhancedQoL
           if q and q.GetMerchantPreferences then
             local p = q:GetMerchantPreferences()
-            AddButton('Sell Grey Items: '..(p.sellGrey and 'ON' or 'OFF'),585,-185,320,function()
+            AddToggle('Sell Grey Items',p.sellGrey==true,585,-185,320,function()
               q:SetSellGrey(not q:GetMerchantPreferences().sellGrey)
               Render('Enhanced QoL','Inventory')
             end)
-            AddButton('Auto Repair: '..string.upper(p.repairMode or 'off'),585,-238,320,function()
-              local m=q:GetMerchantPreferences().repairMode
-              q:SetRepairMode(m=='off' and 'personal' or m=='personal' and 'guild' or 'off')
+            AddChoice('Auto Repair',p.repairMode or 'off',{{'off','Off'},{'personal','Personal'},{'guild','Guild'}},585,-238,320,function(value)
+              q:SetRepairMode(value)
               Render('Enhanced QoL','Inventory')
             end)
             local help=RegisterWidget(Label(frame,'Guild mode will not spend personal gold. Both options default OFF.',11,.84,.76,.59))
@@ -899,7 +1097,7 @@ local function Build()
         local x,y=248,-360
         for _,item in ipairs(items) do
           local title,key=item[1],item[2]
-          AddButton(title..': '..(p[key] and 'ON' or 'OFF'),x,y,300,function()
+          AddToggle(title,p[key]==true,x,y,300,function()
             plus:SetOption(key,not plus:GetOptions()[key])
             Render('Enhanced QoL',subpage)
           end)
@@ -931,15 +1129,13 @@ local function Build()
           input('Tracked spell IDs, comma separated','trackedSpells',-435)
           input('Utility item IDs, comma separated','utilityItems',-505)
         elseif subpage=='General' then
-          AddButton('Low Space Threshold: '..tostring(p.lowSpace),575,-360,300,function()
-            plus:SetOption('lowSpace',p.lowSpace==5 and 10 or p.lowSpace==10 and 15 or 5)
+          AddNumber('Low Space Threshold',p.lowSpace,0,100,1,575,-360,300,function(value)
+            plus:SetOption('lowSpace',value)
             Render('Enhanced QoL','General')
           end)
         elseif subpage=='Layout' then
-          local presets={'Custom','Dungeon','Raid','Solo','Minimal'}
-          AddButton('HUD Preset: '..tostring(p.layoutPreset),248,-365,310,function()
-            local idx=1;for i,name in ipairs(presets) do if name==p.layoutPreset then idx=i end end
-            plus:SetOption('layoutPreset',presets[idx%#presets+1])
+          AddChoice('HUD Preset',p.layoutPreset,{{'Custom','Custom'},{'Dungeon','Dungeon'},{'Raid','Raid'},{'Solo','Solo'},{'Minimal','Minimal'}},248,-365,310,function(value)
+            plus:SetOption('layoutPreset',value)
             Render('Enhanced QoL','Layout')
           end)
           local note=RegisterWidget(Label(frame,'Presets currently affect the Enhanced QoL HUD only; other Armory frame positions are unchanged.',11,.86,.77,.59))
@@ -965,10 +1161,10 @@ local function Build()
           lm:SetGridOption(key,value)
           Render('General','Layout')
         end
-        AddButton('Show Grid: '..(grid.show and 'ON' or 'OFF'),510,-205,290,function()
+        AddToggle('Show Grid',grid.show==true,510,-205,290,function()
           change('show',not grid.show)
         end)
-        AddButton(('Grid Box Size: %d px'):format(grid.size),510,-252,290,function(owner)
+        AddMenu(('Grid Box Size: %d px'):format(grid.size),510,-252,290,function(owner)
           if MenuUtil and MenuUtil.CreateContextMenu then
             MenuUtil.CreateContextMenu(owner,function(_,menu)
               for _,size in ipairs({8,16,24,32,48,64,96,128}) do
@@ -977,13 +1173,13 @@ local function Build()
             end)
           else change('size',grid.size>=128 and 8 or math.min(128,grid.size*2)) end
         end)
-        AddButton('Snap to Grid: '..(grid.snap and 'ON' or 'OFF'),510,-299,290,function()
+        AddToggle('Snap to Grid',grid.snap==true,510,-299,290,function()
           change('snap',not grid.snap)
         end)
-        AddButton(('Grid Opacity: %d%%'):format(math.floor(grid.opacity*100+.5)),510,-346,290,function()
-          change('opacity',grid.opacity>=.75 and .05 or math.min(.75,grid.opacity+.10))
+        AddNumber('Grid Opacity',grid.opacity,.05,.75,.05,510,-346,290,function(value)
+          change('opacity',value)
         end)
-        AddButton('Centerlines: '..(grid.centerlines and 'ON' or 'OFF'),510,-393,290,function()
+        AddToggle('Centerlines',grid.centerlines==true,510,-393,290,function()
           change('centerlines',not grid.centerlines)
         end)
       end
@@ -1036,7 +1232,7 @@ local function Build()
           local modeLabel=layout.layoutMode=='fixed' and 'Fixed Category Columns'
             or layout.layoutMode=='compact' and 'Compact Category Packing'
             or layout.layoutMode=='rows' and 'Full-Width Rows' or 'Automatic Category Packing'
-          local modeButton=AddButton('Layout Mode: '..modeLabel,248,-158,290,function(owner)
+          local modeButton=AddMenu('Layout Mode: '..modeLabel,248,-158,290,function(owner)
             if MenuUtil and MenuUtil.CreateContextMenu then
               MenuUtil.CreateContextMenu(owner,function(_,root)
                 root:CreateButton('Automatic Category Packing',function()
@@ -1060,11 +1256,11 @@ local function Build()
             end
           end)
           modeButton:SetDisabledState(controlsDisabled)
-          local qualityButton=AddButton('Quality Borders: '..(layout.qualityBorders and 'ON' or 'OFF'),548,-158,180,function()
+          local qualityButton=AddToggle('Quality Borders',layout.qualityBorders==true,548,-158,180,function()
             if saveOption('qualityBorders',not layout.qualityBorders) then Render('Bags','Inventory') end
           end)
           qualityButton:SetDisabledState(controlsDisabled)
-          local snapButton=AddButton('Snap to Grid: '..(layout.snapToGrid and 'ON' or 'OFF'),738,-158,198,function()
+          local snapButton=AddToggle('Snap to Grid',layout.snapToGrid==true,738,-158,198,function()
             if saveOption('snapToGrid',not layout.snapToGrid) then Render('Bags','Inventory') end
           end)
           snapButton:SetDisabledState(controlsDisabled)
@@ -1116,21 +1312,19 @@ local function Build()
           hint:SetWidth(332)
           hint:SetJustifyH('LEFT')
           hint:SetWordWrap(true)
-          local density=AddButton('Density: '..layout.density,248,-475,200,function()
-            local nextDensity=layout.density=='normal' and 'compact'
-              or (layout.density=='compact' and 'expanded' or 'normal')
-            if saveOption('density',nextDensity) then Render('Bags','Inventory') end
+          local density=AddChoice('Density',layout.density,{{'normal','Normal'},{'compact','Compact'},{'expanded','Expanded'}},248,-475,200,function(value)
+            if saveOption('density',value) then Render('Bags','Inventory') end
           end)
           density:SetDisabledState(controlsDisabled)
-          local counts=AddButton('Category Counts: '..(layout.showCategoryCounts and 'ON' or 'OFF'),458,-475,220,function()
+          local counts=AddToggle('Category Counts',layout.showCategoryCounts==true,458,-475,220,function()
             if saveOption('showCategoryCounts',not layout.showCategoryCounts) then Render('Bags','Inventory') end
           end)
           counts:SetDisabledState(controlsDisabled)
-          local free=AddButton('Free Space: '..(layout.showFreeSpace and 'ON' or 'OFF'),688,-475,220,function()
+          local free=AddToggle('Free Space',layout.showFreeSpace==true,688,-475,220,function()
             if saveOption('showFreeSpace',not layout.showFreeSpace) then Render('Bags','Inventory') end
           end)
           free:SetDisabledState(controlsDisabled)
-          local grouping=AddButton('All Items grouping: '..layout.allItemsGrouping,590,-548,300,function(owner)
+          local grouping=AddMenu('All Items grouping: '..layout.allItemsGrouping,590,-548,300,function(owner)
             local choices={'Expansion','Quality','Type','Item Level','None'}
             local function selectGrouping(value)
               if saveOption('allItemsGrouping',value) then Render('Bags','Inventory') end
@@ -1190,7 +1384,7 @@ local function Build()
           local needsConfirmation=profileName and cats:NeedsSharedLayoutConfirmation(profileName)
           info:SetText('Tracking is account-wide. Indicators and the New Items category are saved per editable profile. Existing untimed history is preserved without a timed indicator.')
           local enabled=data:IsRecentTrackingEnabled()
-          AddButton('Track New Items: '..(enabled and 'ON' or 'OFF'),248,-158,230,function()
+          AddToggle('Track New Items',enabled,248,-158,230,function()
             local ok,message=data:SetRecentTrackingEnabled(not enabled)
             if not ok then print('Armory: '..tostring(message));return end
             Render('Bags','Recent Items')
@@ -1208,7 +1402,7 @@ local function Build()
             Render('Bags','Recent Items')
           end
           local function toggle(label,key,x,y)
-            local button=AddButton(label..': '..(layout[key] and 'ON' or 'OFF'),x,y,230,function()
+            local button=AddToggle(label,layout[key]==true,x,y,230,function()
               saveOption(key,not layout[key])
             end)
             button:SetDisabledState(readOnly or needsConfirmation)
@@ -1217,7 +1411,7 @@ local function Build()
           toggle('Recent Highlight','recentHighlight',488,-205)
           toggle('New Items Category','recentCategory',728,-205)
           local durations={60,300,600,1800,3600,86400}
-          local duration=AddButton('Indicator Duration: '..(layout.recentDuration/60)..' min',248,-252,250,function(owner)
+          local duration=AddMenu('Indicator Duration: '..(layout.recentDuration/60)..' min',248,-252,250,function(owner)
             if MenuUtil and MenuUtil.CreateContextMenu then
               MenuUtil.CreateContextMenu(owner,function(_,root)
                 for _,seconds in ipairs(durations) do
@@ -1256,7 +1450,7 @@ local function Build()
           local needsConfirmation=profileName and cats:NeedsSharedLayoutConfirmation(profileName)
           info:SetText('Indicators are profile-owned. E/A/W/Q/J indicate binding type, Warbound, quest class and poor quality; hover an item for full labels. Recent indicators are configured on the Recent Items page.')
           local function toggle(label,key,x,y)
-            local button=AddButton(label..': '..(layout[key] and 'ON' or 'OFF'),x,y,230,function()
+            local button=AddToggle(label,layout[key]==true,x,y,230,function()
               local ok,message=cats:SetLayoutOption(key,not layout[key])
               if not ok then print('Armory: '..tostring(message));return end
               if ns.InventoryWindow then ns.InventoryWindow:Refresh(false,false) end
@@ -1291,7 +1485,7 @@ local function Build()
           info:SetText('Account-wide tooltip preferences. Cached storage is labeled and may be outdated; storage is never opened automatically.')
           local opts=locations:GetPreferences()
           local function toggle(label,key,x,y)
-            AddButton(label..': '..(opts[key] and 'ON' or 'OFF'),x,y,260,function()
+            AddToggle(label,opts[key]==true,x,y,260,function()
               local ok,message=locations:SetPreference(key,not opts[key])
               if not ok then print('Armory: '..tostring(message));return end
               Render('Bags','Item Locations')
@@ -1330,41 +1524,41 @@ local function Build()
               Render('Bags',subpage)
             end
           end
-          local modeButton=AddButton('Layout: '..(layout.layoutMode=='fixed' and 'Fixed Category Columns' or 'Automatic Category Packing'),248,-158,290,function()
-            change('layoutMode',layout.layoutMode=='fixed' and 'automatic' or 'fixed')
+          local modeButton=AddChoice('Layout',layout.layoutMode,{{'fixed','Fixed Columns'},{'automatic','Automatic'}},248,-158,290,function(value)
+            change('layoutMode',value)
           end)
           modeButton:SetDisabledState(controlsDisabled)
-          AddButton('Fixed Category Columns: '..layout.fixedCategoryColumns,548,-158,180,function()
-            change('fixedCategoryColumns',layout.fixedCategoryColumns%6+1)
+          AddNumber('Category Columns',layout.fixedCategoryColumns,1,6,1,548,-158,180,function(value)
+            change('fixedCategoryColumns',value)
           end):SetDisabledState(controlsDisabled or layout.layoutMode~='fixed')
-          AddButton('Items per Row: '..layout.itemsPerRow,738,-158,198,function()
-            change('itemsPerRow',layout.itemsPerRow>=12 and 1 or layout.itemsPerRow+1)
+          AddNumber('Items per Row',layout.itemsPerRow,1,12,1,738,-158,198,function(value)
+            change('itemsPerRow',value)
           end):SetDisabledState(controlsDisabled)
-          AddButton('Category Rows: '..layout.preferredMaxCategoryRows,248,-205,290,function()
-            change('preferredMaxCategoryRows',layout.preferredMaxCategoryRows>=12 and 1 or layout.preferredMaxCategoryRows+1)
+          AddNumber('Category Rows',layout.preferredMaxCategoryRows,1,12,1,248,-205,290,function(value)
+            change('preferredMaxCategoryRows',value)
           end):SetDisabledState(controlsDisabled)
-          AddButton('Horizontal Spacing: '..layout.horizontalSpacing..' px',548,-205,180,function()
-            change('horizontalSpacing',layout.horizontalSpacing>=32 and 0 or layout.horizontalSpacing+2)
+          AddNumber('Horizontal Spacing',layout.horizontalSpacing,0,32,1,548,-205,180,function(value)
+            change('horizontalSpacing',value)
           end):SetDisabledState(controlsDisabled)
-          AddButton('Vertical Spacing: '..layout.verticalSpacing..' px',738,-205,198,function()
-            change('verticalSpacing',layout.verticalSpacing>=32 and 0 or layout.verticalSpacing+2)
+          AddNumber('Vertical Spacing',layout.verticalSpacing,0,32,1,738,-205,198,function(value)
+            change('verticalSpacing',value)
           end):SetDisabledState(controlsDisabled)
-          AddButton('Icon Size: '..layout.itemSize..' px',248,-252,290,function()
-            change('itemSize',layout.itemSize>=64 and 24 or layout.itemSize+2)
+          AddNumber('Icon Size',layout.itemSize,24,64,2,248,-252,290,function(value)
+            change('itemSize',value)
           end):SetDisabledState(controlsDisabled)
-          AddButton('Item Padding: '..layout.itemPadding..' px',548,-252,180,function()
-            change('itemPadding',layout.itemPadding>=16 and 0 or layout.itemPadding+1)
+          AddNumber('Item Padding',layout.itemPadding,0,16,1,548,-252,180,function(value)
+            change('itemPadding',value)
           end):SetDisabledState(controlsDisabled)
-          AddButton('Quality Borders: '..(layout.qualityBorders and 'ON' or 'OFF'),738,-252,198,function()
+          AddToggle('Quality Borders',layout.qualityBorders==true,738,-252,198,function()
             change('qualityBorders',not layout.qualityBorders)
           end):SetDisabledState(controlsDisabled)
-          AddButton('Snap to Grid: '..(layout.snapToGrid and 'ON' or 'OFF'),248,-299,290,function()
+          AddToggle('Snap to Grid',layout.snapToGrid==true,248,-299,290,function()
             change('snapToGrid',not layout.snapToGrid)
           end):SetDisabledState(controlsDisabled)
           local sizeHint=RegisterWidget(Label(frame,'Resize the bank by dragging its bottom-right corner; size is saved on release.',11,.78,.77,.70))
           sizeHint:SetPoint('TOPLEFT',550,-306)
-          AddButton('Cache Viewing: '..(layout.cacheView=='liveOnly' and 'LIVE ONLY' or 'LIVE + CACHED'),248,-346,290,function()
-            change('cacheView',layout.cacheView=='liveOnly' and 'cachedAndLive' or 'liveOnly')
+          AddChoice('Cache Viewing',layout.cacheView,{{'liveOnly','Live Only'},{'cachedAndLive','Live + Cached'}},248,-346,290,function(value)
+            change('cacheView',value)
           end):SetDisabledState(controlsDisabled)
           if needsSharedConfirmation then
             AddButton('Confirm Shared Bank Layout Editing',248,-393,300,function()
@@ -1438,39 +1632,28 @@ local function Build()
              local column=(index-1)%2
              local x=248+column*360
              local y=-175-row*53
-             local button=AddButton(entry[1]..': '..(p[key] and 'ON' or 'OFF'),x,y,330,function()
+             local button=AddToggle(entry[1],p[key]==true,x,y,330,function()
                triage:SetPreference(key,not triage:GetPreferences()[key])
                Render('Bags','Triage')
              end)
              if key=='enabled' then button:SetSelected(p[key]) end
            end
            local tooltipY=-175-math.ceil(#toggleKeys/2)*53
-           local verbosity=AddButton('Tooltip Detail: '..string.upper(p.tooltipVerbosity or 'compact'),248,tooltipY,330,function()
-             triage:SetPreference('tooltipVerbosity',(triage:GetPreferences().tooltipVerbosity=='compact') and 'expanded' or 'compact')
+           AddChoice('Tooltip Detail',p.tooltipVerbosity,{{'compact','Compact'},{'expanded','Expanded'}},248,tooltipY,330,function(value)
+             triage:SetPreference('tooltipVerbosity',value)
              Render('Bags','Triage')
-           end)
-           verbosity:SetSelected(p.tooltipVerbosity=='expanded')
+           end,true)
            local location=p.tooltipLocation or 'both'
-           local locationLabel=location=='armory' and 'Armory panels only'
-              or location=='blizzard' and 'Blizzard tooltips only'
-              or location=='off' and 'Off'
-              or 'Both'
-           local locationButton=AddButton('Tooltip Location: '..locationLabel,608,tooltipY,330,function()
-              local current=triage:GetPreferences().tooltipLocation or 'both'
-              local nextLocation=current=='both' and 'armory'
-                or current=='armory' and 'blizzard'
-                or current=='blizzard' and 'off'
-                or 'both'
-              triage:SetPreference('tooltipLocation',nextLocation)
+           AddChoice('Tooltip Location',location,{{'armory','Armory'},{'blizzard','Blizzard'},{'both','Both'},{'off','Off'}},608,tooltipY,330,function(value)
+              triage:SetPreference('tooltipLocation',value)
               Render('Bags','Triage')
            end)
-           locationButton:SetSelected(location=='both')
-           local shiftButton=AddButton('Shift for Details: '..((p.tooltipDetailedShift~=false) and 'ON' or 'OFF'),248,tooltipY-53,330,function()
+           local shiftButton=AddToggle('Shift for Details',p.tooltipDetailedShift~=false,248,tooltipY-53,330,function()
               triage:SetPreference('tooltipDetailedShift',triage:GetPreferences().tooltipDetailedShift==false)
               Render('Bags','Triage')
            end)
            shiftButton:SetSelected(p.tooltipDetailedShift~=false)
-           local vendorButton=AddButton('Tooltip Vendor Value: '..((p.tooltipVendorValue~=false) and 'ON' or 'OFF'),608,tooltipY-53,330,function()
+           local vendorButton=AddToggle('Tooltip Vendor Value',p.tooltipVendorValue~=false,608,tooltipY-53,330,function()
               triage:SetPreference('tooltipVendorValue',triage:GetPreferences().tooltipVendorValue==false)
               Render('Bags','Triage')
            end)
@@ -1484,6 +1667,7 @@ local function Build()
         frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
         if ns.BuildCategorySettings then
           ns.BuildCategorySettings({frame=frame,info=info,AddButton=AddButton,Label=Label,
+            AddToggle=AddToggle,AddMenu=AddMenu,AddChoice=AddChoice,AddNumber=AddNumber,
             Register=RegisterWidget,StyledButton=StyledButton,Render=Render})
         else
           info:SetText('CategorySettings.lua is not loaded. Check your TOC.')
@@ -1510,7 +1694,7 @@ local function Build()
         cleanup:SetSelected(true)
         local db=ArmoryPrototypeDB or {}
         db.sortingSettings=db.sortingSettings or {groupByImmediate=true,autoSort=false}
-        AddButton('Auto-Sort: '..(db.sortingSettings.autoSort and 'ON' or 'OFF'),478,-175,220,function()
+        AddToggle('Auto-Sort',db.sortingSettings.autoSort==true,478,-175,220,function()
           db.sortingSettings.autoSort=not db.sortingSettings.autoSort
           if db.sortingSettings.autoSort then
             print('Armory: Automatic sorting is disabled; use Sort Bags Now.')
@@ -1563,26 +1747,26 @@ local function Build()
         local function change(key, value)
           changeBar(function() return ab:SetStanceOption(key,value) end,'Stance Bar')
         end
-        AddButton('Enabled: ' .. (cfg.enabled and 'ON' or 'OFF'), 248, -200, 260, function()
+        AddToggle('Enabled',cfg.enabled==true,248,-200,260,function()
           change('enabled', not cfg.enabled)
-        end, cfg.enabled):SetSelected(cfg.enabled)
-        AddButton('Buttons per Row: ' .. (cfg.perRow or 10), 248, -247, 260, function()
-          change('perRow', (cfg.perRow or 10) % 10 + 1)
+        end):SetSelected(cfg.enabled)
+        AddNumber('Buttons per Row',cfg.perRow or 10,1,10,1,248,-247,260,function(value)
+          change('perRow',value)
         end)
-        AddButton('Spacing: ' .. (cfg.spacing or 4), 248, -294, 260, function()
-          change('spacing', ((cfg.spacing or 4) + 2) % 22)
+        AddNumber('Spacing',cfg.spacing or 4,0,20,1,248,-294,260,function(value)
+          change('spacing',value)
         end)
-        AddButton(('Scale: %d%%'):format(math.floor((cfg.scale or 1) * 100)), 248, -341, 260, function()
-          change('scale', (cfg.scale or 1) >= 1.5 and 0.5 or math.min(1.5, (cfg.scale or 1) + 0.1))
+        AddNumber('Scale',cfg.scale or 1,.5,1.5,.1,248,-341,260,function(value)
+          change('scale',value)
         end)
         AddButton('Reset Stance Bar', 248, -398, 260, function()
           changeBar(function() return ab:ResetStanceBar() end,'Stance Bar')
         end)
         local hideBlizz = ab:GetRootConfig().hideBlizzardBars == true
-        local hbBtn = AddButton('Hide Blizzard Bars: ' .. (hideBlizz and 'ON' or 'OFF'), 530, -200, 260, function()
+        local hbBtn = AddToggle('Hide Blizzard Bars',hideBlizz,530,-200,260,function()
           ab:SetHideBlizzardBars(not hideBlizz)
           Render('Action Bars', 'Stance Bar')
-        end, hideBlizz)
+        end)
         hbBtn:SetSelected(hideBlizz)
         local note = RegisterWidget(Label(frame, 'Automatically sizes to your class forms (e.g., Bear, Cat, Travel, Moonkin).', 11, .8, .75, .68))
         note:SetPoint('TOPLEFT', 248, -455)
@@ -1595,29 +1779,29 @@ local function Build()
         local function change(key,value)
           changeBar(function() return ab:SetOption(barIndex,key,value) end,'Bar ' .. barIndex)
         end
-        AddButton('Enabled: '..(cfg.enabled and 'ON' or 'OFF'),248,-200,260,function()
+        AddToggle('Enabled',cfg.enabled==true,248,-200,260,function()
           change('enabled',not cfg.enabled)
-        end, cfg.enabled):SetSelected(cfg.enabled)
-        AddButton('Buttons: '..(cfg.buttons or 12),248,-247,260,function()
-          change('buttons',(cfg.buttons or 12)%12+1)
+        end):SetSelected(cfg.enabled)
+        AddNumber('Buttons',cfg.buttons or 12,1,12,1,248,-247,260,function(value)
+          change('buttons',value)
         end)
-        AddButton('Buttons per Row: '..(cfg.perRow or 12),248,-294,260,function()
-          change('perRow',(cfg.perRow or 12)%12+1)
+        AddNumber('Buttons per Row',cfg.perRow or 12,1,12,1,248,-294,260,function(value)
+          change('perRow',value)
         end)
-        AddButton('Spacing: '..(cfg.spacing or 4),248,-341,260,function()
-          change('spacing',((cfg.spacing or 4)+2)%22)
+        AddNumber('Spacing',cfg.spacing or 4,0,20,1,248,-341,260,function(value)
+          change('spacing',value)
         end)
-        AddButton(('Scale: %d%%'):format(math.floor((cfg.scale or 1)*100)),248,-388,260,function()
-          change('scale',(cfg.scale or 1)>=1.5 and .5 or math.min(1.5,(cfg.scale or 1)+.1))
+        AddNumber('Scale',cfg.scale or 1,.5,1.5,.1,248,-388,260,function(value)
+          change('scale',value)
         end)
         AddButton('Reset Bar ' .. barIndex,248,-445,260,function()
           changeBar(function() return ab:ResetBar(barIndex) end,'Bar ' .. barIndex)
         end)
         local hideBlizz = ab:GetRootConfig().hideBlizzardBars == true
-        local hbBtn = AddButton('Hide Blizzard Bars: ' .. (hideBlizz and 'ON' or 'OFF'), 530, -200, 260, function()
+        local hbBtn = AddToggle('Hide Blizzard Bars',hideBlizz,530,-200,260,function()
           ab:SetHideBlizzardBars(not hideBlizz)
           Render('Action Bars', 'Bar ' .. barIndex)
-        end, hideBlizz)
+        end)
         hbBtn:SetSelected(hideBlizz)
         local note=RegisterWidget(Label(frame,'Each enabled bar (Bar 1-8) moves independently as a whole unit in /armoryedit.',11,.8,.75,.68))
         note:SetPoint('TOPLEFT',248,-495)
@@ -1676,19 +1860,13 @@ local function Build()
           sliderRow('Width','width',100,500,5,-257)
           sliderRow('Height','height',8,50,1,-327)
           sliderRow('Scale','scale',.5,1.5,.05,-397)
-          local textures={'smooth','flat','gradient'}
-          local colors={'theme','class','custom'}
-          local function nextOption(list,value)
-            for i,x in ipairs(list) do if x==value then return list[i%#list+1] end end
-            return list[1]
-          end
-          AddButton('Texture: '..s.texture,248,-478,190,function()
-            change('texture',nextOption(textures,s.texture));Render('Cast Bars',subpage)
+          AddChoice('Texture',s.texture,{{'smooth','Smooth'},{'flat','Flat'},{'gradient','Gradient'}},248,-478,190,function(value)
+            change('texture',value);Render('Cast Bars',subpage)
           end)
-          AddButton('Color: '..s.colorMode,448,-478,190,function()
-            change('colorMode',nextOption(colors,s.colorMode));Render('Cast Bars',subpage)
+          AddChoice('Color',s.colorMode,{{'theme','Theme'},{'class','Class'},{'custom','Custom'}},448,-478,190,function(value)
+            change('colorMode',value);Render('Cast Bars',subpage)
           end)
-          AddButton('Enabled: '..(s.enabled and 'ON' or 'OFF'),648,-478,190,function()
+          AddToggle('Enabled',s.enabled==true,648,-478,190,function()
             change('enabled',not s.enabled);Render('Cast Bars',subpage)
           end)
           AddButton('Reset '..unit,248,-534,190,function()
@@ -1743,59 +1921,56 @@ elseif category == 'Whispers' then
           info:SetText('Configure Modern Armory whisper pop-up windows and layout mode. Changes save immediately.')
 
           local enabled = s.enabled ~= false
-          local enBtn = AddButton('Whisper Windows: ' .. (enabled and 'ON' or 'OFF'), 248, -180, 280, function()
+          local enBtn = AddToggle('Whisper Windows',enabled,248,-180,280,function()
             s.enabled = not enabled
             Render('Whispers', 'General')
-          end, enabled)
+          end)
           enBtn:SetSelected(enabled)
 
-          local modeLabel = (s.displayMode == 'separate') and 'Separate Popups' or 'Tabbed Window'
-          AddButton('Window Layout: ' .. modeLabel, 248, -225, 280, function()
-            s.displayMode = (s.displayMode == 'separate') and 'tabbed' or 'separate'
+          AddChoice('Window Layout',s.displayMode,{{'separate','Separate Popups'},{'tabbed','Tabbed Window'}},248,-225,280,function(value)
+            s.displayMode = value
             if ns.WhisperWindow and #wm:GetConversations() > 0 then
               ns.WhisperWindow:RefreshAll()
             end
             Render('Whispers', 'General')
-          end, true)
+          end)
 
           -- INCOMING WHISPER AUTO-OPEN
           local incoming = s.autoOpenIncoming ~= false
-          local incomingBtn = AddButton(
-            'Auto-Open Incoming: ' .. (incoming and 'ON' or 'OFF'),
+          local incomingBtn = AddToggle(
+            'Auto-Open Incoming',incoming,
             248, -270, 280,
             function()
               s.autoOpenIncoming = not incoming
               Render('Whispers', 'General')
-            end,
-            incoming
+            end
           )
           incomingBtn:SetSelected(incoming)
 
           -- OUTGOING WHISPER AUTO-OPEN
           local outgoing = s.autoOpenOutgoing ~= false
-          local outgoingBtn = AddButton(
-            'Auto-Open Outgoing: ' .. (outgoing and 'ON' or 'OFF'),
+          local outgoingBtn = AddToggle(
+            'Auto-Open Outgoing',outgoing,
             248, -315, 280,
             function()
               s.autoOpenOutgoing = not outgoing
               Render('Whispers', 'General')
-            end,
-            outgoing
+            end
           )
           outgoingBtn:SetSelected(outgoing)
 
           local playSound = s.playSound ~= false
-          local sndBtn = AddButton('Play Whisper Sound: ' .. (playSound and 'ON' or 'OFF'), 248, -360, 280, function()
+          local sndBtn = AddToggle('Play Whisper Sound',playSound,248,-360,280,function()
             s.playSound = not playSound
             Render('Whispers', 'General')
-          end, playSound)
+          end)
           sndBtn:SetSelected(playSound)
 
           local hideChat = s.hideFromChat == true
-          local hcBtn = AddButton('Hide Whispers from Main Chat: ' .. (hideChat and 'ON' or 'OFF'), 248, -405, 280, function()
+          local hcBtn = AddToggle('Hide Whispers from Main Chat',hideChat,248,-405,280,function()
             s.hideFromChat = not hideChat
             Render('Whispers', 'General')
-          end, hideChat)
+          end)
           hcBtn:SetSelected(hideChat)
 
           AddButton('Send Test Whisper', 248, -465, 220, function()
@@ -1825,19 +2000,19 @@ elseif category == 'Whispers' then
       local function Toggle(key, label, default, y)
         local enabled = cfg[key]
         if enabled == nil then enabled = default end
-        AddButton(label .. ': ' .. (enabled and 'ON' or 'OFF'), 248, y, 285, function()
+        AddToggle(label,enabled,248,y,285,function()
           cfg[key] = not enabled
           if ns.panel and ns.panel:IsShown() then ns.Refresh() end
           Render('Character Sheet', 'Statistics')
         end)
       end
-      AddButton('Display: ' .. (cfg.style == 'numbers' and 'Numbers Only' or 'Bars'), 248, -200, 285, function()
-        cfg.style = cfg.style == 'numbers' and 'bars' or 'numbers'
+      AddChoice('Display',cfg.style or 'bars',{{'numbers','Numbers Only'},{'bars','Bars'}},248,-200,285,function(value)
+        cfg.style = value
         if ns.panel and ns.panel:IsShown() then ns.Refresh() end
         Render('Character Sheet', 'Statistics')
       end)
       local modes = {class='Class Color',theme='Theme Color',proximity='DR Proximity',custom='Custom Color'}
-      AddButton('Bar Color: ' .. (modes[cfg.colorMode or 'class']), 248, -243, 285, function(owner)
+      AddMenu('Bar Color: ' .. (modes[cfg.colorMode or 'class']), 248, -243, 285, function(owner)
         if MenuUtil and MenuUtil.CreateContextMenu then
           MenuUtil.CreateContextMenu(owner, function(_, root)
             for _, id in ipairs({'class','theme','proximity','custom'}) do
@@ -1905,7 +2080,7 @@ elseif category == 'Whispers' then
             break
           end
         end
-        AddButton('Theme: ' .. themeName .. '  v', 248, -215, 220, function(owner)
+        AddMenu('Theme: ' .. themeName,248,-215,220,function(owner)
           if MenuUtil and MenuUtil.CreateContextMenu then
             MenuUtil.CreateContextMenu(owner, function(_, root)
               root:CreateTitle('Select Theme')
@@ -1934,7 +2109,7 @@ elseif category == 'Whispers' then
         end)
         local accentNames = {gold='Classic Gold', faction='Faction Color',
           class='Character Class Color', custom='Custom Color'}
-        AddButton('Accent: ' .. (accentNames[p.accentMode] or 'Character Class Color') .. '  v',
+        AddMenu('Accent: ' .. (accentNames[p.accentMode] or 'Character Class Color'),
           248, -265, 220, function(owner)
           local accents = {{'Classic Gold','gold'}, {'Faction Color','faction'},
             {'Character Class Color','class'}, {'Custom Color','custom'}}
@@ -1963,7 +2138,7 @@ elseif category == 'Whispers' then
         AddButton('Choose Custom Color', 248, -315, 220, function()
           OpenCustomColorPicker(function() Render('Appearance', 'Themes') end)
         end)
-        AddButton('Faction Emblem: ' .. (p.factionEmblem and 'ON' or 'OFF'), 248, -365, 220, function()
+        AddToggle('Faction Emblem',p.factionEmblem==true,248,-365,220,function()
           p.factionEmblem = not p.factionEmblem
           Render('Appearance', 'Themes')
         end)
@@ -2358,7 +2533,7 @@ local resetProfile = AddButton('Reset Profile', 834, -310, 102, function()
 end)
 resetProfile:SetDisabledState(selected == 'Default')
 local enabled = character.specProfilesEnabled == true
-local specToggle = AddButton((enabled and '[X]' or '[ ]') .. ' Enable Specialization Profiles',
+local specToggle = AddToggle('Enable Specialization Profiles',enabled,
 248, -365, 290, function()
 pm:SetSpecProfilesEnabled(not enabled)
 Render('General', 'Profiles')
@@ -2373,7 +2548,7 @@ local display = assigned or 'Use Character Profile'
 local y = -405 - (i - 1) * 41
 local label = RegisterWidget(Label(frame, specName, 12, 0.93, 0.90, 0.83))
 label:SetPoint('TOPLEFT', 255, y - 6)
-local choose = AddButton(display .. '  v', 505, y, 300, function(owner)
+local choose = AddMenu(display,505,y,300,function(owner)
 ProfileMenu(owner, function(name)
 pm:AssignSpecProfile(specID, name)
 Render('General', 'Profiles')
@@ -2399,13 +2574,13 @@ local settings = mm:GetSettings()
 if subpage == 'Button Drawer' then
 info:SetText('Configure the optional addon-button drawer. Compatible buttons are collected when enabled.')
 local enabled = settings.drawerEnabled ~= false
-AddButton('Button Drawer: ' .. (enabled and 'ON' or 'OFF'), 248, -190, 280, function()
+AddToggle('Button Drawer',enabled,248,-190,280,function()
 mm:SetDrawerEnabled(not enabled)
 if ns.ButtonDrawer then ns.ButtonDrawer:Refresh() end
 Render('Minimap', 'Button Drawer')
 end)
 local collect = settings.drawerAutoCollect ~= false
-AddButton('Auto Collect: ' .. (collect and 'ON' or 'OFF'), 248, -235, 280, function()
+AddToggle('Auto Collect',collect,248,-235,280,function()
 settings.drawerAutoCollect = not collect
 if ns.ButtonDrawer then ns.ButtonDrawer:Refresh() end
 Render('Minimap', 'Button Drawer')
@@ -2421,7 +2596,7 @@ note:SetPoint('TOPLEFT', 248, -342)
 else
 info:SetText('Minimap positioning and preferences. Blizzard map functionality is preserved.')
 local locked = mm:IsLocked()
-AddButton('Minimap: ' .. (locked and 'LOCKED' or 'UNLOCKED'), 248, -190, 280, function()
+AddToggle('Lock Minimap',locked,248,-190,280,function()
 mm:SetLocked(not locked)
 Render('Minimap', 'General')
 end)
@@ -2435,14 +2610,14 @@ AddButton(('Minimap Scale: %d%% (Open Scaling)'):format(math.floor(scale * 100 +
 Render('General', 'Scaling')
 end)
 local followTheme = settings.followTheme ~= false
-AddButton('Follow Active Theme: ' .. (followTheme and 'ON' or 'OFF'),
+AddToggle('Follow Active Theme',followTheme,
 248, -325, 280, function()
 mm:SetFollowTheme(not followTheme)
 Render('Minimap', 'General')
 end)
-AddButton('Shape: ' .. mm:GetShape() .. ' (Circle / Square)', 248, -370, 350,
-function()
-mm:SetShape(mm:GetShape() == 'Circle' and 'Square' or 'Circle')
+AddChoice('Shape',mm:GetShape(),{{'Circle','Circle'},{'Square','Square'}},248,-370,350,
+function(value)
+mm:SetShape(value)
 Render('Minimap', 'General')
 end)
 local note = RegisterWidget(Label(frame,
@@ -2508,14 +2683,13 @@ description:SetWidth(470)
 description:SetJustifyH('LEFT')
 if module.implemented then
 local enabled = manager:GetPendingEnabled(moduleID)
-local toggle = StyledButton(card,
-enabled and 'Preference: ON' or 'Preference: OFF', 154, 27, enabled,
+local toggle = AddToggle('Preference',enabled,0,0,154,
 function()
 manager:SetPendingEnabled(moduleID, not manager:GetPendingEnabled(moduleID))
 Render('General', 'Modules')
-end)
+end,card)
+toggle:ClearAllPoints()
 toggle:SetPoint('RIGHT', -12, 0)
-RegisterWidget(toggle)
 else
 local coming = Label(card, 'COMING SOON', 12, 0.70, 0.61, 0.43)
 coming:SetPoint('RIGHT', -16, 0)
@@ -2539,7 +2713,7 @@ AddButton('Reset Module Defaults', 695, -540, 235, function()
   manager:ResetPendingDefaults()
   Render('General', 'Modules')
 end)
-AddButton('Reload Confirmation: '..(manager:GetSuppressReloadPrompt() and 'OFF' or 'ON'),
+AddToggle('Reload Confirmation',not manager:GetSuppressReloadPrompt(),
   695, -572, 235, function()
   manager:SetSuppressReloadPrompt(not manager:GetSuppressReloadPrompt())
   Render('General', 'Modules')
@@ -2556,20 +2730,20 @@ AddButton('Open Resource Monitor', 248, -175, 220, function()
 if SlashCmdList and SlashCmdList.ARMORYPERF then SlashCmdList.ARMORYPERF() end
 end)
 local devOn = ns.GetSetting('developerMode') == true
-local devBtn = AddButton('Developer Mode: ' .. (devOn and 'On' or 'Off'), 248, -215, 220, function()
+local devBtn = AddToggle('Developer Mode',devOn,248,-215,220,function()
 ns.SetSetting('developerMode', not devOn)
 Render('Developer Tools', 'Performance')
-end, devOn)
+end)
 devBtn:SetSelected(devOn)
 elseif subpage == 'Module Profiler' then
 info:SetText('Measure execution times for instrumented addon functions.')
 local profiler = ns.ModuleProfiler
 if profiler then
 local profOn = profiler:IsEnabled()
-local pBtn = AddButton('Module Profiling: ' .. (profOn and 'ON' or 'OFF'), 248, -175, 220, function()
+local pBtn = AddToggle('Module Profiling',profOn,248,-175,220,function()
 profiler:SetEnabled(not profOn)
 Render('Developer Tools', 'Module Profiler')
-end, profOn)
+end)
 pBtn:SetSelected(profOn)
 local allStats = profiler:GetAllStats()
 local orderedModules = {'Character.Refresh', 'Character.Header', 'Character.Equipment', 'Character.GearAudit', 'Character.Attributes', 'Character.Stats'}
@@ -2601,7 +2775,7 @@ local catcher = ns.BugCatcher
 if catcher then
 local errors = catcher:GetErrors()
 info:SetText('Bug Catcher | Recorded errors: ' .. catcher:GetErrorCount())
-AddButton(catcher:IsEnabled() and 'Error Capture: ON' or 'Error Capture: OFF', 248, -175, 220, function() end):SetDisabledState(true)
+AddToggle('Error Capture',catcher:IsEnabled(),248,-175,220,function() end):SetDisabledState(true)
 local first = math.max(1, #errors - 3)
 local row = 0
 for i = #errors, first, -1 do
@@ -2645,21 +2819,13 @@ local filter = frame.debugLogFilter
 local entries = log:GetEntries(filter)
 info:SetText('Debug Log | ' .. log:GetCount() .. ' total entries | Filter: ' .. filter)
 local logOn = log:IsEnabled()
-local lBtn = AddButton('Debug Logging: ' .. (logOn and 'ON' or 'OFF'), 248, -175, 220, function()
+local lBtn = AddToggle('Debug Logging',logOn,248,-175,220,function()
 log:SetEnabled(not logOn)
 Render('Developer Tools', 'Debug Log')
-end, logOn)
+end)
 lBtn:SetSelected(logOn)
-AddButton('Filter: ' .. filter, 485, -175, 180, function()
-local filters = {'ALL', 'INFO', 'WARNING', 'ERROR', 'PERFORMANCE'}
-local nextIndex = 1
-for i, level in ipairs(filters) do
-if level == frame.debugLogFilter then
-nextIndex = (i % #filters) + 1
-break
-end
-end
-frame.debugLogFilter = filters[nextIndex]
+AddChoice('Filter',filter,{{'ALL','All'},{'INFO','Info'},{'WARNING','Warning'},{'ERROR','Error'},{'PERFORMANCE','Performance'}},485,-175,180,function(value)
+frame.debugLogFilter = value
 Render('Developer Tools', 'Debug Log')
 end)
 local row = 0
@@ -3016,6 +3182,22 @@ Render('Appearance', activeSubpage or 'Themes')
 elseif activeCategory == 'Bags' and activeSubpage == 'Item Locations' and ns.ItemLocations then
 ns.ItemLocations:ResetPreferences()
 Render('Bags','Item Locations')
+elseif activeCategory == 'Bags' and activeSubpage == 'Categories' then
+if frame.ResetCategoryPreferences then frame:ResetCategoryPreferences()
+else info:SetText('Category settings are unavailable.') end
+elseif activeCategory == 'Bags' and activeSubpage == 'Triage' and ns.Triage then
+for key,value in pairs({
+ enabled=true,quest=true,profession=true,collection=true,accountCounts=true,
+ auctionator=true,vendorCompare=true,cachedDataWarnings=true,autoVendorSafeguards=true,
+ decisionHistory=true,personalNotes=true,tooltipVerbosity='compact',tooltipLocation='both',
+ tooltipDetailedShift=true,tooltipVendorValue=true,
+}) do
+ if not ns.Triage:SetPreference(key,value) then
+  print('Armory: Unable to reset Triage preference '..key..'.')
+  return
+ end
+end
+Render('Bags','Triage')
 elseif activeCategory == 'Bags' and (activeSubpage == 'Recent Items' or activeSubpage == 'Item Indicators')
  and ns.InventoryCategories then
 local defaults
@@ -3177,6 +3359,24 @@ function frame:ApplyThemePalette(tokens)
     if button.RefreshTheme then button:RefreshTheme() end
   end
   RebuildNav()
+end
+local resizeHandle = CreateFrame('Button', nil, frame)
+resizeHandle:SetSize(14, 14)
+resizeHandle:SetPoint('BOTTOMRIGHT', -2, 2)
+local resizeMark = Label(resizeHandle, '/', 14, .86, .67, .32)
+resizeMark:SetPoint('CENTER', 0, 0)
+ns.WindowResize:Setup(resizeHandle, frame, {
+ onCombat=function() print('Armory: Exit combat before resizing Settings.') end,
+ onStop=function()
+  preferredWidth,preferredHeight=frame:GetWidth(),frame:GetHeight()
+  FitWindow()
+ end,
+})
+frame.resizeHandle = resizeHandle
+if ns.ProfileManager and type(ns.ProfileManager.ApplyProfile)=='function' then
+ hooksecurefunc(ns.ProfileManager,'ApplyProfile',function()
+  if frame:IsShown() then Render(activeCategory,activeSubpage) end
+ end)
 end
 FitWindow()
 frame:Hide()

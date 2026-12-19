@@ -93,6 +93,7 @@ end
 local SORT_LABELS={default='Item order',name='Name',quality='Quality',count='Stack size',ilvl='Item level'}
 
 function ns.BuildCategorySettings(ctx)
+ ctx.frame.ResetCategoryPreferences=nil
  local cats=ns.InventoryCategories
  local info,AddButton,Label,Register,Render=ctx.info,ctx.AddButton,ctx.Label,ctx.Register,ctx.Render
  if not cats or not cats.CreateCategory then
@@ -133,9 +134,26 @@ function ns.BuildCategorySettings(ctx)
   return b
  end
  local function dialog() return ensureDialog(ctx) end
+ function ctx.frame:ResetCategoryPreferences()
+  if not editable then rerender(tostring(lockMessage));return end
+  local resets={
+   function() return cats:SetSortMode(selected,'default') end,
+   function() return cats:SetPinned(selected,false) end,
+   function() return cats:SetCollapsed(selected,false) end,
+   function() return cats:SetLayoutOption('categoryPresentation','flat') end,
+   function() return cats:SetPreviewGroupBy(selected,'None') end,
+  }
+  if custom then resets[#resets+1]=function() return cats:SetPriority(selected,0) end end
+  if cats:IsHidden(selected) then resets[#resets+1]=function() return cats:SetHidden(selected,false) end end
+  for _,reset in ipairs(resets) do
+   local ok,message=reset()
+   if not ok then rerender(message or 'Unable to reset category preferences.');return end
+  end
+  rerender()
+ end
 
  -- Row 1: selection and creation
- AddButton('Category: '..selected,248,-190,250,function()
+ ctx.AddMenu('Category: '..selected,248,-190,250,function()
   if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
   MenuUtil.CreateContextMenu(UIParent,function(_,root)
    for _,name in ipairs(cats:GetAllNames()) do
@@ -209,24 +227,30 @@ function ns.BuildCategorySettings(ctx)
     Render('Bags','Categories')
    end})
  end,true):SetDisabledState(not editable or not custom)
- button('Priority -',436,-312,100,function() apply(cats:SetPriority(selected,cats:GetPriority(selected)-1)) end,true):SetDisabledState(not editable or not custom)
- button('Priority +',544,-312,100,function() apply(cats:SetPriority(selected,cats:GetPriority(selected)+1)) end,true):SetDisabledState(not editable or not custom)
- button('Sort: '..SORT_LABELS[cats:GetSortMode(selected)],652,-312,250,function()
-  local modes=cats.SORT_MODES
-  local nextIndex=1
-  for index,mode in ipairs(modes) do if mode==cats:GetSortMode(selected) then nextIndex=index%#modes+1 end end
-  apply(cats:SetSortMode(selected,modes[nextIndex]))
- end,true)
+ ctx.AddNumber('Priority',cats:GetPriority(selected),-99,99,1,436,-312,208,function(value)
+  apply(cats:SetPriority(selected,value))
+ end):SetDisabledState(not editable or not custom)
+ local sortChoices={}
+ for _,mode in ipairs(cats.SORT_MODES) do sortChoices[#sortChoices+1]={mode,SORT_LABELS[mode]} end
+ ctx.AddChoice('Sort',cats:GetSortMode(selected),sortChoices,652,-312,250,function(value)
+  apply(cats:SetSortMode(selected,value))
+ end):SetDisabledState(not editable)
 
  -- Row 3: placement and visibility
- button('Move Up',248,-352,110,function() apply(cats:MoveCategory(selected,-1)) end,true)
- button('Move Down',366,-352,110,function() apply(cats:MoveCategory(selected,1)) end,true)
- button('Pinned: '..(cats:IsPinned(selected) and 'ON' or 'OFF'),484,-352,130,function() apply(cats:SetPinned(selected,not cats:IsPinned(selected))) end,true)
- button('Visible: '..(cats:IsHidden(selected) and 'NO' or 'YES'),622,-352,130,function() apply(cats:SetHidden(selected,not cats:IsHidden(selected))) end,true)
- button('Collapsed: '..(cats:IsCollapsed(selected) and 'YES' or 'NO'),760,-352,142,function() apply(cats:SetCollapsed(selected,not cats:IsCollapsed(selected))) end)
+ button('Move Up',248,-365,110,function() apply(cats:MoveCategory(selected,-1)) end,true)
+ button('Move Down',366,-365,110,function() apply(cats:MoveCategory(selected,1)) end,true)
+ ctx.AddToggle('Pinned',cats:IsPinned(selected),484,-365,130,function()
+  apply(cats:SetPinned(selected,not cats:IsPinned(selected)))
+ end):SetDisabledState(not editable)
+ ctx.AddToggle('Visible',not cats:IsHidden(selected),622,-365,130,function()
+  apply(cats:SetHidden(selected,not cats:IsHidden(selected)))
+ end):SetDisabledState(not editable)
+ ctx.AddToggle('Collapsed',cats:IsCollapsed(selected),760,-365,142,function()
+  apply(cats:SetCollapsed(selected,not cats:IsCollapsed(selected)))
+ end)
 
  -- Row 4: manual assignments and subgroup
- button('Assign Item...',248,-392,150,function()
+ button('Assign Item...',248,-405,150,function()
   local cursorText
   if type(GetCursorInfo)=='function' then
    local kind,id=GetCursorInfo()
@@ -242,7 +266,7 @@ function ns.BuildCategorySettings(ctx)
     apply(true)
    end})
  end,true)
- button('Remove Assignment...',406,-392,190,function()
+ button('Remove Assignment...',406,-405,190,function()
   if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
   local list=cats:GetAssignments(selected)
   MenuUtil.CreateContextMenu(UIParent,function(_,root)
@@ -253,19 +277,16 @@ function ns.BuildCategorySettings(ctx)
   end)
  end,true)
  local groupChoices={'None','Expansion','Type','Slot','Quality','Upgrade Track'}
- AddButton('Group By: '..cats:GetGroupBy(selected),604,-392,298,function()
-  if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
-  MenuUtil.CreateContextMenu(UIParent,function(_,root)
-   for _,option in ipairs(groupChoices) do
-    root:CreateButton(option,function() cats:SetPreviewGroupBy(selected,option);rerender() end)
-   end
-  end)
+ local groupOptions={}
+ for _,option in ipairs(groupChoices) do groupOptions[#groupOptions+1]={option,option} end
+ ctx.AddChoice('Group By',cats:GetGroupBy(selected),groupOptions,604,-405,298,function(value)
+  cats:SetPreviewGroupBy(selected,value);rerender()
  end)
  local sample=Register(Label(ctx.frame,'Group By preview: '..cats:PreviewDescription(selected)..'  (Apply saves, Cancel discards)',11,.78,.77,.70))
- sample:SetPoint('TOPLEFT',250,-432)
+ sample:SetPoint('TOPLEFT',250,-445)
 
  -- Row 5: presets, import/export, reset
- button('Presets...',248,-462,130,function()
+ button('Presets...',248,-475,130,function()
   if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
   local names=cats:ListPresets()
   MenuUtil.CreateContextMenu(UIParent,function(_,root)
@@ -291,7 +312,7 @@ function ns.BuildCategorySettings(ctx)
    end
   end)
  end)
- AddButton('Export',386,-462,100,function()
+ AddButton('Export',386,-475,100,function()
   dialog():Open({title='Export Categories',kind='box',readOnly=true,text=cats:ExportConfig(),
    message='Copy this text (Ctrl+C) to share the configuration of profile "'..profileName..'".'})
  end)
@@ -320,28 +341,30 @@ function ns.BuildCategorySettings(ctx)
     return 'keep-open'
    end})
  end
- button('Import',494,-462,100,function() importCategories(false) end,true)
- button('Replace...',602,-462,105,function() importCategories(true) end,true)
- button('Reset All',715,-462,120,function()
+ button('Import',494,-475,100,function() importCategories(false) end,true)
+ button('Replace...',602,-475,105,function() importCategories(true) end,true)
+ button('Reset All',715,-475,120,function()
   dialog():Open({title='Reset Category Settings?',kind='confirm',okLabel='Reset',
    message='Removes all custom categories, manual assignments, ordering, pinning, visibility, collapse, sort and Group By settings for profile "'..profileName..'". Items are not affected.',
    onOK=function() local ok,message=cats:ResetCategories() apply(ok,message) end})
  end,true)
 
  -- Row 6: Group By apply/cancel (staged preview)
- AddButton('Apply Group By',248,-512,200,function()
+ AddButton('Apply Group By',248,-525,200,function()
   local name=profileName
   if name=='Default' then rerender('Default profile is read-only. Create a profile first.') return end
   cats:ApplyPreview()
   apply(true)
  end,true)
- AddButton('Cancel Group By Preview',456,-512,230,function() cats:DiscardPreview();rerender() end)
+ AddButton('Cancel Group By Preview',456,-525,230,function() cats:DiscardPreview();rerender() end)
  local presentation=cats:GetLayoutSettings().categoryPresentation
  local presentationLabels={flat='Flat',hierarchical='Hierarchy',expansion='Hierarchy + Expansion'}
- button('View: '..(presentationLabels[presentation] or 'Flat'),694,-512,208,function()
-  local nextValue=presentation=='flat' and 'hierarchical'
-   or presentation=='hierarchical' and 'expansion' or 'flat'
-  local ok,message=cats:SetLayoutOption('categoryPresentation',nextValue)
+ local presentationChoices={}
+ for _,value in ipairs({'flat','hierarchical','expansion'}) do
+  presentationChoices[#presentationChoices+1]={value,presentationLabels[value]}
+ end
+ ctx.AddChoice('View',presentation,presentationChoices,694,-525,208,function(value)
+  local ok,message=cats:SetLayoutOption('categoryPresentation',value)
   apply(ok,message)
- end,true)
+ end):SetDisabledState(not editable)
 end

@@ -44,18 +44,42 @@ preferences remain unchanged and missing new fields receive the defaults above.
 
 Normal hover uses `tooltipVerbosity`. When `tooltipDetailedShift` is enabled,
 holding Shift temporarily expands Compact; releasing Shift restores Compact.
-Expanded remains expanded without Shift. Triage buttons retain their existing
+Expanded remains expanded without Shift. Triage controls retain their existing
 immediate-save behavior: they call `Triage:SetPreference`, which writes the
 existing preference table and refreshes active tooltips. Clicking the Settings
 Apply footer preserves these saved choices; Triage is not an appearance preview.
 Reloading reuses the same preferences without a migration or profile copy.
+Reset Page restores known Triage preference defaults in place, preserving
+unknown fields, personal notes and history.
+
+Boolean preferences now use compact toggle switches, Compact/Expanded uses a
+two-option segmented selector, and multi-option preferences use dropdowns.
+Former cycling numeric buttons use sliders with readable values and the
+existing supported ranges; duration presets use dropdowns. Action buttons remain buttons. Existing numeric
+sliders are retained. Controls use the existing dark surfaces and theme accents.
+No preference keys, values or profile ownership are changed.
+
+Module switches still stage changes until Apply. Appearance switches retain
+preview/Apply behavior. Visible Settings controls refresh after profile
+application; stale dropdown or slider callbacks cannot write to a newly
+rendered page/profile. Typed controls reuse frames during refresh, and invalid
+numeric saved values are reported and disabled without being overwritten.
+The Categories page uses the same controls for priority, sort, pinning,
+visibility, collapse, Group By and presentation. Read-only/shared-profile
+safeguards remain intact; collapse remains available for session-only viewing.
+Its Reset Page resets the selected category's preferences and presentation
+without deleting category definitions, rules or manual assignments. Group By
+reset/selection still previews until the existing Apply Group By action.
 
 ### Settings window layout
 
-The default window is now 1040 by 760 UI units. Its size is capped to UIParent's
+The preferred default window is now 1120 by 820 UI units. Its size is capped to UIParent's
 available dimensions at the selected Settings scale, with a screen margin.
 Native screen clamping and existing position/layout registration are retained;
 screen fitting does not rewrite saved positions or scale preferences.
+The bottom-right resize handle uses the existing `WindowResize` helper and
+does not start resizing in combat. Preferred dimensions survive reopening
+within the current session; they are not new SavedVariables and reset on reload.
 
 Page content uses a shared scroll viewport, while navigation, title chrome and
 footer actions stay outside it. Vertical scrolling handles long pages and short
@@ -73,7 +97,8 @@ No settings pages, configuration controls or slash commands were added.
 Retail 12.0.1 API sources for the layout:
 
 - [SimpleFrameAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/12.0.1/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleFrameAPIDocumentation.lua):
-  `GetScale`, `GetChildren`, and `GetRegions`.
+  `GetScale`, `GetChildren`, `GetRegions`, `SetResizable`, and
+  `SetResizeBounds(minWidth, minHeight, maxWidth, maxHeight)`.
 - [SimpleScrollFrameAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/12.0.1/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleScrollFrameAPIDocumentation.lua):
   `SetScrollChild`, scroll offsets and `UpdateScrollChildRect`.
 - [SimpleSliderAPIDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/12.0.1/Interface/AddOns/Blizzard_APIDocumentationGenerated/SimpleSliderAPIDocumentation.lua):
@@ -87,17 +112,21 @@ Retail 12.0.1 API sources for the layout:
 
 Regression coverage checks rendered Compact/Expanded content with few reasons,
 Shift press/release and disabled Shift, refresh/duplicate guards, real Settings
-button callbacks and Apply, preference reload with unknown fields and notes
-preserved, Triage control rectangles, small-screen scaling, both scroll axes and
-fixed footer parenting. A mocked navigation smoke test visits all 67 existing
+control callbacks and Apply, preference reload with unknown fields and notes
+preserved, Reset Page, staged module/appearance changes, profile-switch refresh
+and stale callbacks, frame reuse, invalid numeric values, Triage control
+rectangles, combat-safe resize/reopening, small-screen scaling, both scroll axes
+and fixed footer parenting. A mocked navigation smoke test visits all 67 existing
 routes; unavailable modules are not claimed as live-tested.
 
 Retail acceptance remains **UNVERIFIED**. After a manual reload, retest detail
 selection and Apply, Shift press/release, all tooltip locations, vendor value,
 Inventory/Bank/chat tooltips and duplicate prevention. Reopen after another reload
 to check persistence. At your normal and smaller resolutions/UI scales, check
-Triage spacing, long Settings pages, both scrollbars, saved positioning and footer
-accessibility. No live SavedVariables files were modified.
+Triage spacing, toggles, segmented selection, dropdowns, numeric dragging,
+Apply/Reset Page, profile switching, long Settings pages, resizing, both
+scrollbars, saved positioning and footer accessibility. Check preferences again
+after reload. No live SavedVariables files were modified.
 
 ## Context and safety
 
