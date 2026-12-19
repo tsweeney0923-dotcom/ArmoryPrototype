@@ -39,6 +39,11 @@ function methods:RegisterEvent(event) self.events[event] = true end
 function methods:SetScript(name, callback) self.scripts[name] = callback end
 function methods:HookScript() end
 function methods:GetName() return self.name end
+function methods:GetParent() return self.parent end
+function methods:SetParent(parent)
+    assert(not combat, 'native bar parent changed in combat')
+    self.parent = parent
+end
 function methods:SetSize(w, h) self.width, self.height = w, h end
 function methods:SetScale(value) self.scale = value end
 function methods:GetEffectiveScale() return self.scale end
@@ -60,10 +65,15 @@ function methods:SetShown(value)
     self.shown = value
 end
 function methods:IsShown() return self.shown end
+function methods:IsVisible()
+    return self.shown and (not self.parent or not self.parent.IsVisible or self.parent:IsVisible())
+end
 function methods:Show() self:SetShown(true) end
 function methods:Hide() self:SetShown(false) end
 function methods:SetAttribute(key, value) self.attributes[key] = value end
 function methods:GetAttribute(key) return self.attributes[key] end
+function methods:ClearBindings() self.bound = {} end
+function methods:SetBindingClick(_, key, button) self.bound[key] = button end
 function methods:SetFrameRef() end
 function methods:RegisterForClicks(...) self.clicks = {...} end
 function methods:RegisterForDrag(...) self.drags = {...} end
@@ -90,6 +100,24 @@ CreateFrame = function(_, name, parent, template)
     f.template = template
     return f
 end
+local function executeSecure(f, body, newstate)
+    local fn = assert(loadstring('return function(self,newstate)\n' .. body .. '\nend'))()
+    return fn(f, newstate)
+end
+RegisterStateDriver = function(f, state, conditions)
+    f.drivers = f.drivers or {}
+    f.drivers[state] = conditions
+    if state == 'visibility' then
+        f:SetShown(not conditions:find('show; hide', 1, true))
+    elseif state == 'page' then
+        f:SetAttribute('state-page', 1)
+    elseif state == 'armorymode' then
+        f:SetAttribute('state-armorymode', 'custom')
+        executeSecure(f, f:GetAttribute('_onstate-armorymode'), 'custom')
+    end
+end
+UnregisterStateDriver = function(f, state) f.drivers[state] = nil end
+SecureHandlerExecute = function(f, body) return executeSecure(f, body) end
 MainActionBar = frame(UIParent, 'MainActionBar')
 MainActionBar.x, MainActionBar.y, MainActionBar.scale = 400, 100, .8
 MultiBarBottomRight = frame(UIParent, 'MultiBarBottomRight')
@@ -113,14 +141,14 @@ local pm, bars, layout = ns.ProfileManager, ns.ActionBars, ns.LayoutManager
 bars:Initialize()
 assert(bars.frames[1] and bars.frames[1]:IsShown())
 assert(not bars.frames[2] and bars.frames[3]:IsShown())
-assert(MainActionBar._armoryVisibilityHooked)
+assert(MainActionBar:GetParent().name == 'ArmoryPrototypeNativeActionBarOwner')
 MainActionBar:Show()
-assert(not MainActionBar:IsShown())
+assert(not MainActionBar:IsVisible())
 combat = true
 assert(not bars:ApplyBlizzardBarVisibility())
 combat = false
 assert(bars:ApplyBlizzardBarVisibility())
-assert(not MainActionBar:IsShown())
+assert(not MainActionBar:IsVisible())
 
 do
     local button, other = bars.frames[1].buttons[1], bars.frames[3].buttons[1]
@@ -166,7 +194,7 @@ do
     button.scripts.OnReceiveDrag(button)
     assert(slots[1] == item and cursor == spell)
     other.scripts.OnReceiveDrag(other)
-    assert(slots[25] == spell and cursor == nil)
+    assert(slots[49] == spell and cursor == nil)
     slots[2] = macro
     button.scripts.OnDragStart(button)
     assert(slots[1] == nil and cursor == item and lastPickup == 1)
@@ -253,7 +281,7 @@ for index = 2, bars.BAR_COUNT do
     assert(not bars:GetBarConfig(index).enabled)
     assert(not bars.frames[index] or not bars.frames[index]:IsShown())
 end
-assert(blizzardShows == 0 and not MainActionBar:IsShown())
+assert(blizzardShows == 0 and not MainActionBar:IsVisible())
 assert(select(4, bars.frames[1]:GetPoint()) == 320)
 assert(select(5, bars.frames[1]:GetPoint()) == 80)
 assert(bars:SetHideBlizzardBars(false))
@@ -326,7 +354,7 @@ assert(ns.ModuleManager:SetPendingEnabled('Bags', false))
 assert(ns.ModuleManager:ApplyPending())
 
 assert(bars:SetHideBlizzardBars(true))
-assert(not MainActionBar:IsShown())
+assert(not MainActionBar:IsVisible())
 assert(pm:DuplicateProfile('Copy', 'Disabled'))
 local disabled = pm:GetProfileSettings('Disabled')
 assert(disabled.actionBars.bars[1].perRow == 6)
@@ -336,11 +364,11 @@ disabled.modules.ActionBars = false
 assert(pm:UpdateProfileSettings('Disabled', disabled))
 assert(pm:SelectAndApplyCharacterProfile('Disabled'))
 assert(not bars.frames[1]:IsShown() and not bars.frames[3]:IsShown())
-assert(MainActionBar:IsShown())
+assert(MainActionBar:IsVisible())
 assert(pm:SelectAndApplyCharacterProfile('Copy'))
 assert(ns.ModuleManager:IsEnabled('ActionBars'))
 assert(bars.frames[1]:IsShown() and bars.frames[3]:IsShown())
-assert(not MainActionBar:IsShown())
+assert(not MainActionBar:IsVisible())
 
 assert(pm:SelectAndApplyCharacterProfile('Default'))
 assert(ns.ModuleManager:IsEnabled('ActionBars'))
@@ -507,7 +535,7 @@ pm, bars = ns.ProfileManager, ns.ActionBars
 fire('PLAYER_LOGIN')
 assert(pm:GetActiveProfileName() == 'Default')
 assert(bars.frames[1] and bars.frames[1]:IsShown())
-assert(not MainActionBar:IsShown())
+assert(not MainActionBar:IsVisible())
 assert(select(4, bars.frames[1]:GetPoint()) == 320)
 assert(select(5, bars.frames[1]:GetPoint()) == 80)
 for index = 2, bars.BAR_COUNT do

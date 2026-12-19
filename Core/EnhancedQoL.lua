@@ -5,6 +5,7 @@ local Q = ns.EnhancedQoL
 local panel, label
 local atMerchant = false
 local merchantSession, junkSaleScheduled = 0, false
+local merchantAccounting
 -- Merchant automation preferences are opt-in and stored alongside existing QoL settings.
 local function prefs()
     ArmoryPrototypeDB = ArmoryPrototypeDB or {}
@@ -57,8 +58,14 @@ local function scheduleJunkSale()
     end)
 end
 local function autoRepair()
+    if merchantAccounting and merchantAccounting.repairAttempted then return end
     local mode = prefs().repairMode
-    if mode == 'off' or not atMerchant or (InCombatLockdown and InCombatLockdown()) then return end
+    if mode == 'off' or not atMerchant then return end
+    if type(InCombatLockdown) ~= 'function' then
+        print('Armory QoL: combat state unavailable; repair skipped.')
+        return
+    end
+    if InCombatLockdown() then return end
     if type(CanMerchantRepair) ~= 'function' then return end
     local merchantOK, canRepairHere = pcall(CanMerchantRepair)
     if not merchantOK or isSecret(canRepairHere) or not canRepairHere then return end
@@ -90,6 +97,7 @@ local function autoRepair()
             print('Armory QoL: guild repair funds are insufficient; no personal funds spent.')
             return
         end
+        if merchantAccounting then merchantAccounting.repairAttempted = true end
         local repaired, err = pcall(RepairAllItems, true)
         if not repaired then print('Armory QoL: guild repair failed: ' .. tostring(err)) end
         return
@@ -107,8 +115,19 @@ local function autoRepair()
     if funds < cost then
         return
     end
+    if merchantAccounting then merchantAccounting.repairAttempted = true end
     local repaired, err = pcall(RepairAllItems)
-    if not repaired then print('Armory QoL: personal repair failed: ' .. tostring(err)) end
+    if not repaired then
+        print('Armory QoL: personal repair failed: ' .. tostring(err))
+        return
+    end
+    local costOK, remainingCost = pcall(GetRepairAllCost)
+    local fundsOK, remainingFunds = pcall(GetMoney)
+    remainingCost = costOK and safeNumber(remainingCost) or nil
+    remainingFunds = fundsOK and safeNumber(remainingFunds) or nil
+    if merchantAccounting and remainingCost == 0 and remainingFunds == funds - cost then
+        merchantAccounting.personalRepair = cost
+    end
 end
 function Q:GetMerchantPreferences()
     return prefs()
@@ -280,7 +299,7 @@ function Q:Refresh()
             end
             local count = tostring(bags.junkCount) .. (bags.countIncomplete and '+' or '')
             parts[#parts + 1] = 'Junk: ' .. count .. ' | Vendor value: ' .. value
-                .. (bags.unknown and ' (incomplete)' or '')
+                .. (bags.unknown and ' (incomplete)' or '') .. ' (estimate)'
         elseif bags.unknown and bags.used > 0 then
             parts[#parts + 1] = 'Junk: unknown | Vendor value: unknown (incomplete)'
         end
@@ -332,14 +351,26 @@ events:SetScript('OnEvent', function(_, event, itemID)
         if not atMerchant then
             merchantSession = merchantSession + 1
             junkSaleScheduled = false
+            merchantAccounting = {repairAttempted = false}
             atMerchant = true
         end
         autoRepair()
         scheduleJunkSale()
     elseif event == 'MERCHANT_CLOSED' then
+        if atMerchant and merchantAccounting then
+            print('Armory: Junk sold: unavailable (sales not reliably attributable).')
+            local repair = merchantAccounting.personalRepair
+            if repair then
+                print('Armory: Repairs: ' .. money(repair) .. ' reconciled personal spending (session may be incomplete).')
+            else
+                print('Armory: Repairs: unavailable (spending not confirmed).')
+            end
+            print('Armory: Net earned: unavailable (session amounts incomplete).')
+        end
         atMerchant = false
         merchantSession = merchantSession + 1
         junkSaleScheduled = false
+        merchantAccounting = nil
     end
     if not panel then build() end
     Q:Refresh()

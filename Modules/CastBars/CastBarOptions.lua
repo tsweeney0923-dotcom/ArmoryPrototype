@@ -113,27 +113,35 @@ end)
   option(-280,'colorMode',function(v)return 'Color: '..v end,function(v)return nextValue(modes,v) end)
   option(-318,'shape',function(v)return 'Shape: '..v..' (rounded pending artwork)' end,
    function(v)return nextValue(shapes,v) end)
-  button(-357,160,'Test Cast',function()
+  controls.preview=button(-357,160,'Test Cast',function()
    if M.TogglePreview then M:TogglePreview(selected) end
   end)
   button(-397,160,'Close',function()panel:Hide()end)
   refresh=function()
    local s=M:GetSettings(selected)
-   controls.unit:SetText('Cast Bar: '..selected:upper()..' (click to change)')
+   local native=selected~='player'
+   controls.unit:SetText(native and
+    (selected:upper()..': Blizzard native (appearance unavailable)')
+    or 'Cast Bar: PLAYER (click to change)')
    -- Refresh configuration controls only.
 -- The unit selector is a button, not a configuration entry.
 for key, c in pairs(controls) do
     if key=='enabled' then
         c.button:SetSelected(s.enabled)
+        c.button:SetDisabledState(native)
     elseif type(c) == 'table'
         and c.button
         and c.format then
 
         c.button:SetText(c.format(s[key]))
+        if native then c.button:Disable() else c.button:Enable() end
 
     end
 
 end
+   local previewAvailable=not native and type(M.TogglePreview)=='function'
+   controls.preview:SetText(previewAvailable and 'Test Cast' or 'Preview unavailable')
+   if previewAvailable then controls.preview:Enable() else controls.preview:Disable() end
   end
   panel.refresh=refresh
  end

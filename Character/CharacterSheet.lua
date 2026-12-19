@@ -11,13 +11,17 @@ local equipmentNativeNames = {
 }
 
 local equipmentPendingTargets=setmetatable({}, {__mode='k'})
+local equipmentBuildPending=false
+
+local function equipmentCombatRestricted()
+ return type(InCombatLockdown)~='function' or InCombatLockdown()
+end
 
 local function ConfigureEquipmentTarget(hit, slot)
  if not hit or type(CreateFrame)~='function' then return end
  local name=equipmentNativeNames[slot]
  local native=name and _G[name] or nil
- local combat=InCombatLockdown and InCombatLockdown() or false
- if combat then
+ if equipmentCombatRestricted() then
   equipmentPendingTargets[hit]=slot
   return false
  end
@@ -38,7 +42,11 @@ equipmentTargetConfigFrame:RegisterEvent('PLAYER_ENTERING_WORLD')
 equipmentTargetConfigFrame:RegisterEvent('PLAYER_EQUIPMENT_CHANGED')
 equipmentTargetConfigFrame:RegisterEvent('PLAYER_REGEN_ENABLED')
 equipmentTargetConfigFrame:SetScript('OnEvent',function()
- if InCombatLockdown and InCombatLockdown() then return end
+ if equipmentCombatRestricted() then return end
+ if equipmentBuildPending then
+  equipmentBuildPending=false
+  if not ns.ModuleManager or ns.ModuleManager:IsEnabled('CharacterSheet') then ns.Build() end
+ end
  for pendingHit,pendingSlot in pairs(equipmentPendingTargets) do
   ConfigureEquipmentTarget(pendingHit,pendingSlot)
  end
@@ -48,6 +56,14 @@ end)
 function ns.Build()
   if ns.ModuleManager and not ns.ModuleManager:IsEnabled('CharacterSheet') then return end
   if ns.panel then return end
+  if equipmentCombatRestricted() then
+    if not equipmentBuildPending then
+      print('Armory: Character Sheet initialization deferred until combat state is safe.')
+    end
+    equipmentBuildPending=true
+    return false
+  end
+  equipmentBuildPending=false
   ns.panel = CreateFrame('Frame', 'ArmoryPrototypeWindow', UIParent)
   -- Register the Character Sheet for live scaling.
   if ns.ScaleManager then

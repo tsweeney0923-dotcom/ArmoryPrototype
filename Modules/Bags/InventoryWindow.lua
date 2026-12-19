@@ -19,6 +19,7 @@ local layoutApplyPending=false
 local lastCaptureError
 local lastCaptureSucceeded=false
 local recentTimerDue
+local bagInteractionGeneration=0
 local function db()
  ArmoryPrototypeDB=ArmoryPrototypeDB or {}
  ArmoryPrototypeDB.inventoryUI=ArmoryPrototypeDB.inventoryUI or {mode='category',scale=1}
@@ -1312,10 +1313,12 @@ function W:IsOpen()
  return win~=nil and win:IsShown()
 end
 function W:Open()
+ bagInteractionGeneration=bagInteractionGeneration+1
  self:Build()
  if not win:IsShown() then win:Show() end
 end
 function W:Close()
+ bagInteractionGeneration=bagInteractionGeneration+1
  self.openedByInteraction=nil
  if not win then return end
  if win:IsShown() then win:Hide() end
@@ -1323,6 +1326,7 @@ function W:Close()
  if bagPanel then bagPanel:Hide() end
 end
 function W:Toggle()
+ bagInteractionGeneration=bagInteractionGeneration+1
  self.openedByInteraction=nil
  self:Build()
  if win:IsShown() then
@@ -1399,29 +1403,34 @@ local function closeNativeBags()
  handlingBagToggle=false
  if not ok then print('Armory: Could not close Blizzard bags: '..tostring(err)) end
 end
-local function nativeBagToggle()
+local function toggleArmoryBags()
  if handlingBagToggle then return end
  if not replacementActive() then return end
+ bagInteractionGeneration=bagInteractionGeneration+1
  handlingBagToggle=true
- W:Toggle()
+ local ok,err=pcall(W.Toggle,W)
  handlingBagToggle=false
+ if not ok then error(err,0) end
  closeNativeBags()
 end
 -- Bank, vendor and other interactions open bags through OpenAllBags, not the toggles.
 local function nativeOpenAllBags(frame)
  if handlingBagToggle then return end
+ bagInteractionGeneration=bagInteractionGeneration+1
  if armoryBankOwnsBags() then closeNativeBags();return end
  if not replacementActive() then return end
  if not W:IsOpen() then
   W:Open()
   W.openedByInteraction=type(frame)=='table' and frame.GetName and frame:GetName() or true
  end
+ local generation=bagInteractionGeneration
  local function closeNatives()
-  if replacementActive() then closeNativeBags() end
+  if generation==bagInteractionGeneration and replacementActive() and W:IsOpen() then closeNativeBags() end
  end
  if C_Timer and C_Timer.After then C_Timer.After(0,closeNatives) else closeNatives() end
 end
 local function nativeCloseAllBags(frame)
+ if not handlingBagToggle then bagInteractionGeneration=bagInteractionGeneration+1 end
  if handlingBagToggle or not W.openedByInteraction then return end
  if frame~=nil and W.openedByInteraction~=(type(frame)=='table' and frame.GetName and frame:GetName()) then return end
  if InCombatLockdown and InCombatLockdown() then return end
@@ -1471,11 +1480,7 @@ local bindOwner=CreateFrame('Frame')
 local bindButton=CreateFrame('Button','ArmoryInventoryBindButton',UIParent)
 bindButton:RegisterForClicks('AnyUp')
 bindButton:SetScript('OnClick',function()
- if handlingBagToggle or not replacementActive() then return end
- handlingBagToggle=true
- W:Toggle()
- handlingBagToggle=false
- closeNativeBags()
+ toggleArmoryBags()
 end)
 local bindingsPending=false
 function W:SyncBindings()
@@ -1498,8 +1503,8 @@ bindEvents:SetScript('OnEvent',function(_,event)
  if event=='PLAYER_REGEN_ENABLED' and not bindingsPending then return end
  W:SyncBindings()
 end)
-if type(ToggleAllBags)=='function' then hooksecurefunc('ToggleAllBags',nativeBagToggle) end
-if type(ToggleBackpack)=='function' then hooksecurefunc('ToggleBackpack',nativeBagToggle) end
-if type(ToggleBag)=='function' then hooksecurefunc('ToggleBag',nativeBagToggle) end
+if type(ToggleAllBags)=='function' then hooksecurefunc('ToggleAllBags',toggleArmoryBags) end
+if type(ToggleBackpack)=='function' then hooksecurefunc('ToggleBackpack',toggleArmoryBags) end
+if type(ToggleBag)=='function' then hooksecurefunc('ToggleBag',toggleArmoryBags) end
 if type(OpenAllBags)=='function' then hooksecurefunc('OpenAllBags',nativeOpenAllBags) end
 if type(CloseAllBags)=='function' then hooksecurefunc('CloseAllBags',nativeCloseAllBags) end

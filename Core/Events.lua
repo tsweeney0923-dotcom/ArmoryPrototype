@@ -15,8 +15,10 @@ local addonName, ns = ...
 -- Does not hardcode the C key.
 -- ============================================================================
 
+local characterHotkeyInstalled = false
 function ns.InstallCharacterHotkeyHook()
 
+    if characterHotkeyInstalled then return end
     if type(ToggleCharacter) ~= 'function' then
 
         print(
@@ -33,6 +35,8 @@ function ns.InstallCharacterHotkeyHook()
         if frameName ~= 'PaperDollFrame' or not ns.panel then
             return
         end
+        if ns.ModuleManager and not ns.ModuleManager:IsEnabled('CharacterSheet') then return end
+        if type(InCombatLockdown) ~= 'function' or InCombatLockdown() then return end
 
         -- Hide Blizzard's character frame when safe.
         if CharacterFrame
@@ -79,6 +83,7 @@ function ns.InstallCharacterHotkeyHook()
         end
 
     end)
+    characterHotkeyInstalled = true
 
 end
 

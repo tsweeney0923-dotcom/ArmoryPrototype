@@ -691,7 +691,7 @@ function manager:ApplyProfile(name)
     if ns.ActionBars and ns.ActionBars.Refresh then ns.ActionBars:Refresh() end
     if ns.CastBars then
         if ns.CastBars.Initialize then ns.CastBars:Initialize() end
-        if ns.CastBars.SyncBlizzardOwnership then ns.CastBars:SyncBlizzardOwnership() end
+        if ns.CastBars.SyncBlizzardOwnership then ns.CastBars:SyncBlizzardOwnership('profile-apply') end
         if ns.CastBars.RefreshAll then ns.CastBars:RefreshAll() end
     end
     if self:GetActiveProfileName() == name
