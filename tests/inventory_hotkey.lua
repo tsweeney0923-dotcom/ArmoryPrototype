@@ -1,4 +1,4 @@
-local function setup(replace,initialBags)
+local function setup(replace,initialBags,asyncTimers)
  local frames,overrides,keys={},{},{
   OPENALLBAGS={'B','CTRL-X'},
   TOGGLEBACKPACK={'SHIFT-B'},
@@ -6,11 +6,13 @@ local function setup(replace,initialBags)
   TOGGLEREAGENTBAG1={'F9'}
  }
  local combat,bankOpen,nativeOpen,windowOpen=false,false,false,false
+ local timers={}
  local closedOverlays,clears=0,0
  local namespace={InventoryData={},InventoryCategories={}}
  ArmoryPrototypeDB={modules={Bags=initialBags},inventoryUI={replaceBlizzardBags=replace}}
  UIParent={}
  SlashCmdList={}
+ C_Timer=asyncTimers and {After=function(_,callback) timers[#timers+1]=callback end} or nil
  CreateFrame=function(_,name)
   local frame={name=name,events={},scripts={}}
   function frame:RegisterEvent(event) self.events[event]=true end
@@ -82,6 +84,11 @@ local function setup(replace,initialBags)
  function result:setBank(value) bankOpen=value end
  function result:closedOverlays() return closedOverlays end
  function result:clears() return clears end
+ function result:flushTimers()
+  local pending=timers
+  timers={}
+  for _,callback in ipairs(pending) do callback() end
+ end
  return result
 end
 
@@ -206,5 +213,30 @@ for _,legacy in ipairs({false,true}) do
  legacyTest.namespace.ModuleManager:ApplyProfilePreferences({Bags=false})
  assert(not legacyTest.namespace.BankWindow:ShouldSuppressNativeBags(), 'disabled Bags must not suppress bank bags')
 end
+
+local failures=setup(nil)
+failures.event('PLAYER_LOGIN')
+local originalToggle=failures.namespace.InventoryWindow.Toggle
+failures.namespace.InventoryWindow.Toggle=function() error('simulated inventory failure') end
+local ok,err=pcall(function() failures:press('B') end)
+assert(not ok and tostring(err):find('simulated inventory failure',1,true),
+ 'toggle errors must propagate')
+failures.namespace.InventoryWindow.Toggle=originalToggle
+failures:press('B')
+assert(failures:windowOpen(), 'a failed toggle must not permanently block later toggles')
+
+local race=setup(nil,nil,true)
+race.event('PLAYER_LOGIN')
+OpenAllBags()
+assert(race:windowOpen() and race:nativeOpen())
+race:press('B')
+race:press('B')
+assert(race:windowOpen())
+race:setCombat(true)
+ToggleAllBags()
+race:setCombat(false)
+assert(race:nativeOpen())
+race:flushTimers()
+assert(race:nativeOpen(), 'a stale interaction callback must not close newly opened native bags')
 
 print('Inventory hotkey tests passed.')

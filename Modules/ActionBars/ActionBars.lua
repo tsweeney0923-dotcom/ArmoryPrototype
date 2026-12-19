@@ -11,14 +11,37 @@ A.frames=A.frames or {}
 local BINDING_PREFIXES={'ACTIONBUTTON','MULTIACTIONBAR1BUTTON','MULTIACTIONBAR2BUTTON',
  'MULTIACTIONBAR3BUTTON','MULTIACTIONBAR4BUTTON','MULTIACTIONBAR5BUTTON',
  'MULTIACTIONBAR6BUTTON','MULTIACTIONBAR7BUTTON'}
-local BLIZZARD_BARS={'MainActionBar','MainMenuBar','MultiBarBottomLeft','MultiBarBottomRight',
- 'MultiBarRight','MultiBarLeft','MultiBar5','MultiBar6','MultiBar7','StanceBar'}
+local BLIZZARD_BARS={
+ {name='MainActionBar',index=1},
+ {name='MultiBarBottomLeft',index=2,page=6},{name='MultiBarBottomRight',index=3,page=5},
+ {name='MultiBarRight',index=4,page=3},{name='MultiBarLeft',index=5,page=4},
+ {name='MultiBar5',index=6,page=13},{name='MultiBar6',index=7,page=14},
+ {name='MultiBar7',index=8,page=15},
+ {name='StanceBar',stance=true},
+}
 local BLIZZARD_BAR_POSITIONS={'MainActionBar','MultiBarBottomLeft','MultiBarBottomRight',
  'MultiBarRight','MultiBarLeft','MultiBar5','MultiBar6','MultiBar7'}
-local hiddenByUs={}
+local nativeParents={}
+local nativeOwner
+local bindingOwner
+local ownershipWarning=false
+local mismatchWarnings={}
 local pendingBlizzUpdate=false
 local pendingBarRefresh=false
-local function combat() return InCombatLockdown and InCombatLockdown() end
+local NATIVE_VISIBILITY='[petbattle][vehicleui][overridebar][possessbar] show; hide'
+local CUSTOM_VISIBILITY='[petbattle][vehicleui][overridebar][possessbar] hide; show'
+local BINDING_MODE='[petbattle][vehicleui][overridebar][possessbar] native; custom'
+local BINDING_SNIPPET=[[
+ self:ClearBindings()
+ if self:GetAttribute('state-armorymode') ~= 'custom' then return end
+ local count = self:GetAttribute('armory-count') or 0
+ for i = 1, count do
+  local key = self:GetAttribute('armory-key-'..i)
+  local button = self:GetAttribute('armory-button-'..i)
+  if key and button then self:SetBindingClick(false, key, button, 'LeftButton') end
+ end
+]]
+local function combat() return type(InCombatLockdown)~='function' or InCombatLockdown() end
 local function moduleEnabled() return not ns.ModuleManager or ns.ModuleManager:IsEnabled('ActionBars') end
 local function DefaultBarConfig() return {enabled=false,buttons=12,perRow=12,spacing=4,scale=1} end
 local function DefaultStanceConfig() return {enabled=false,perRow=10,spacing=4,scale=1} end
@@ -73,57 +96,130 @@ function A:GetStanceConfig()
  if type(root.stanceBar)~='table' then root.stanceBar=DefaultStanceConfig() end
  return root.stanceBar
 end
+local function usableBar(self,index)
+ local cfg=self:GetBarConfig(index)
+ local frame=self.frames[index]
+ if not cfg.enabled or not frame or not frame.buttons or not frame._armoryVisibilityRegistered then return false end
+ for i=1,12 do
+  local button=frame.buttons[i]
+  if not button or not button:IsShown() or not button.GetAttribute then return false end
+  local kind=button:GetAttribute('type')
+  if type(issecretvalue)=='function' and issecretvalue(kind) then return false end
+  if kind~='action' then return false end
+ end
+ return true
+end
+local function usableStance(self)
+ local frame=self.stanceFrame
+ if not self:GetStanceConfig().enabled or not frame or not frame._armoryVisibilityRegistered then return false end
+ local found=false
+ for _,button in ipairs(frame.buttons or {}) do
+  if button:IsShown() then
+   local kind,spell=button:GetAttribute('type'),button:GetAttribute('spell')
+   if type(issecretvalue)=='function' and (issecretvalue(kind) or issecretvalue(spell)) then return false end
+   if kind~='spell' or type(spell)~='string' or spell=='' then return false end
+   found=true
+  end
+ end
+ return found
+end
+local function mappedSlot(self,index,buttonIndex)
+ local entry,frame=BLIZZARD_BARS[index],self.frames[index]
+ if not entry or not frame or not frame.buttons then return nil end
+ local page=entry.page
+ if not page then
+  if not frame._armoryPagingRegistered or not frame.GetAttribute then return nil end
+  page=frame:GetAttribute('state-page')
+  if type(issecretvalue)=='function' and issecretvalue(page) then return nil end
+  if type(page)~='number' or page<1 or page%1~=0 then return nil end
+ end
+ return (page-1)*12+buttonIndex
+end
+local function buttonMatchesSlot(self,index,buttonIndex)
+ local frame=self.frames[index]
+ local button=frame and frame.buttons and frame.buttons[buttonIndex]
+ local expected=mappedSlot(self,index,buttonIndex)
+ if not button or not button.GetAttribute or not expected then return false end
+ local slot,kind=button:GetAttribute('action'),button:GetAttribute('type')
+ if type(issecretvalue)=='function' and (issecretvalue(slot) or issecretvalue(kind)) then return false end
+ return kind=='action' and type(slot)=='number' and slot==expected
+end
+local function replacesNative(self,entry)
+ if not entry.index or not usableBar(self,entry.index) then return false end
+ for i=1,12 do
+  if not buttonMatchesSlot(self,entry.index,i) then return false end
+ end
+ return true
+end
 function A:HasUsableReplacement()
  if not moduleEnabled() then return false end
  for i=1,self.BAR_COUNT do
-  local cfg=self:GetBarConfig(i)
-  local frame=self.frames[i]
-  if cfg.enabled and frame and frame:IsShown() and frame.buttons then
-   for _,button in ipairs(frame.buttons) do
-    if button:IsShown() and button.GetAttribute and button:GetAttribute('type')=='action' then
-     return true
-    end
-   end
-  end
+  if usableBar(self,i) then return true end
  end
  return false
 end
 function A:ShouldHideBlizzardBars()
  if not moduleEnabled() then return false end
- if not self:HasUsableReplacement() then return false end
- return true
+ return self:HasUsableReplacement() or usableStance(self)
 end
 function A:ApplyBlizzardBarVisibility()
  if combat() then pendingBlizzUpdate=true return false end
- local hide=self:ShouldHideBlizzardBars()
- for _,name in ipairs(BLIZZARD_BARS) do
-  local bar=_G[name]
-  if bar then
-   if hide then
-    if bar:IsShown() then hiddenByUs[name]=true;bar:Hide() end
-    if not bar._armoryVisibilityHooked then
-     bar._armoryVisibilityHooked=true
-     local capturedName=name
-     local function Reapply()
-      if combat() then
-       pendingBlizzUpdate=true
-       return
-      end
-      if A:ShouldHideBlizzardBars() then
-       hiddenByUs[capturedName]=true
-       if bar.HideBase then bar:HideBase() elseif bar:IsShown() then bar:Hide() end
-      end
-     end
-     if type(hooksecurefunc)=='function' then
-      hooksecurefunc(bar,'Show',Reapply)
-      if type(bar.SetShown)=='function' then hooksecurefunc(bar,'SetShown',Reapply) end
-      if type(bar.UpdateVisibility)=='function' then hooksecurefunc(bar,'UpdateVisibility',Reapply) end
-     end
-    end
-   elseif hiddenByUs[name] then
-    hiddenByUs[name]=nil
-    if bar.ShowBase then bar:ShowBase() else bar:Show() end
+ if self:ShouldHideBlizzardBars() and not nativeOwner then
+  if type(RegisterStateDriver)~='function' or type(SecureHandlerExecute)~='function'
+   or not bindingOwner then
+   if not ownershipWarning then
+    print('Armory Action Bars: secure ownership is unavailable; Blizzard bars were retained.')
+    ownershipWarning=true
    end
+   return false
+  end
+  nativeOwner=CreateFrame('Frame','ArmoryPrototypeNativeActionBarOwner',UIParent,'SecureHandlerStateTemplate')
+  nativeOwner:SetAllPoints(UIParent)
+  nativeOwner:Hide()
+  RegisterStateDriver(nativeOwner,'visibility',NATIVE_VISIBILITY)
+  ownershipWarning=false
+ end
+ for _,entry in ipairs(BLIZZARD_BARS) do
+  local bar=_G[entry.name]
+  if bar then
+   local replacement=entry.index and usableBar(self,entry.index)
+   local custom=entry.index and self.frames[entry.index]
+   local partial=moduleEnabled() and custom and self:GetBarConfig(entry.index).enabled
+    and custom._armoryVisibilityRegistered and not replacement
+   local mismatch=entry.index and moduleEnabled() and replacement and not replacesNative(self,entry)
+   if (partial or mismatch) and not mismatchWarnings[entry.name] then
+    local reason=partial and 'Armory does not expose all 12 buttons' or 'its slot mapping cannot be verified'
+    print('Armory Action Bars: '..entry.name..' retained; '..reason..'.')
+    mismatchWarnings[entry.name]=true
+   elseif not partial and not mismatch then
+    mismatchWarnings[entry.name]=nil
+   end
+   local replace=moduleEnabled() and (entry.stance
+    and usableStance(self)
+    or replacesNative(self,entry))
+   local original=nativeParents[bar]
+   if replace and nativeOwner then
+    local parent=bar:GetParent()
+    if parent~=nativeOwner then
+     if not parent then error('Armory Action Bars: native bar parent unavailable: '..entry.name) end
+     nativeParents[bar]=parent
+     bar:SetParent(nativeOwner)
+    end
+   elseif original then
+    if bar:GetParent()==nativeOwner then bar:SetParent(original) end
+    nativeParents[bar]=nil
+   end
+  end
+ end
+ for bar,original in pairs(nativeParents) do
+  local current=bar:GetName()
+  local retained=false
+  for _,entry in ipairs(BLIZZARD_BARS) do
+   if entry.name==current and _G[entry.name]==bar then retained=true;break end
+  end
+  if not retained then
+   if bar:GetParent()==nativeOwner then bar:SetParent(original) end
+   nativeParents[bar]=nil
   end
  end
  return true
@@ -158,7 +254,16 @@ local function UpdateButtonHotkey(b)
 end
 local function ActiveSlot(b)
  local attr=b and b.GetAttribute and b:GetAttribute('action')
- return tonumber(attr) or (b and b.slotID) or 1
+ if (type(issecretvalue)=='function' and issecretvalue(attr))
+  or type(attr)~='number' or attr<1 or attr%1~=0 then
+  if b and not b._armoryInvalidSlot then
+   print('Armory Action Bars: Cannot determine the active action slot.')
+   b._armoryInvalidSlot=true
+  end
+  return nil
+ end
+ b._armoryInvalidSlot=nil
+ return attr
 end
 local function DragActionSlot(button)
  local slot=button:GetAttribute('action')
@@ -247,6 +352,12 @@ UpdateButtonVisual=function(b)
  if not b then return end
  local slot=ActiveSlot(b)
  UpdateButtonHotkey(b)
+ if not slot then
+  b.icon:SetTexture(nil);b.icon:Hide()
+  if b.cooldown then b.cooldown:Clear() end
+  if b.count then b.count:SetText('') end
+  return
+ end
  local tex=type(GetActionTexture)=='function' and GetActionTexture(slot) or nil
  if tex then
   b.icon:SetTexture(tex);b.icon:SetTexCoord(.07,.93,.07,.93);b.icon:Show()
@@ -350,58 +461,84 @@ local function MakeButtonVisuals(b,size,stance)
  AddPushedTexture(b,icon)
 end
 -- ============================================================
--- Existing Blizzard keybinding bridge (no saved bindings changed).
--- SetOverrideBindingClick is restricted in combat. All overrides belong
--- to one addon-owned frame so they can be cleared in a single operation.
+-- Blizzard keybinding bridge; special states securely return bindings to Blizzard.
 -- ============================================================
-local bindingOwner = CreateFrame('Frame', 'ArmoryPrototypeBindingOwner', UIParent)
 local pendingBindingRefresh = false
+local function setCustomVisibility(frame,enabled)
+ if enabled then
+  if not frame._armoryVisibilityRegistered then
+   if type(RegisterStateDriver)~='function' or type(UnregisterStateDriver)~='function' then
+    print('Armory Action Bars: secure visibility support is unavailable.')
+    return false
+   end
+   RegisterStateDriver(frame,'visibility',CUSTOM_VISIBILITY)
+   frame._armoryVisibilityRegistered=true
+  end
+ elseif frame._armoryVisibilityRegistered then
+  UnregisterStateDriver(frame,'visibility')
+  frame._armoryVisibilityRegistered=nil
+  frame:Hide()
+ else
+  frame:Hide()
+ end
+ return true
+end
 
 function A:RefreshKeybindingBridge()
  if combat() then
   pendingBindingRefresh = true
   return false
  end
- if type(ClearOverrideBindings) ~= 'function' or
-    type(SetOverrideBindingClick) ~= 'function' then
+ if type(RegisterStateDriver) ~= 'function' or type(SecureHandlerExecute) ~= 'function' then
+  if not ownershipWarning then
+   print('Armory Action Bars: secure keybinding support is unavailable; Blizzard bars were retained.')
+   ownershipWarning=true
+  end
   return false
  end
  pendingBindingRefresh = false
- ClearOverrideBindings(bindingOwner)
- if not moduleEnabled() then return true end
+ if not bindingOwner then
+  bindingOwner=CreateFrame('Frame','ArmoryPrototypeBindingOwner',UIParent,'SecureHandlerStateTemplate')
+  bindingOwner:SetAttribute('_onstate-armorymode',BINDING_SNIPPET)
+  bindingOwner:SetAttribute('armory-count',0)
+  RegisterStateDriver(bindingOwner,'armorymode',BINDING_MODE)
+ end
  local assigned = {}
+ local count = 0
  local function Bind(command, button)
   if not button or not button:IsShown() or not button:GetName() then return end
   if type(GetBindingKey) ~= 'function' then return end
   local key1, key2 = GetBindingKey(command)
   for _, key in pairs({primary=key1, secondary=key2}) do
-   if type(key) == 'string' and key ~= '' and
-      not (type(issecretvalue) == 'function' and issecretvalue(key)) and
+   if not (type(issecretvalue) == 'function' and issecretvalue(key)) and
+      type(key) == 'string' and key ~= '' and
       not assigned[key] then
-    -- Non-priority override still takes precedence over Blizzard's
-    -- original command, but does not alter the user's saved keybindings.
-    SetOverrideBindingClick(bindingOwner, false, key, button:GetName(), 'LeftButton')
+    count=count+1
+    bindingOwner:SetAttribute('armory-key-'..count,key)
+    bindingOwner:SetAttribute('armory-button-'..count,button:GetName())
     assigned[key] = true
    end
   end
  end
- for barIndex = 1, self.BAR_COUNT do
+ for barIndex = 1, moduleEnabled() and self.BAR_COUNT or 0 do
   local frame = self.frames[barIndex]
-  if frame and frame:IsShown() and self:GetBarConfig(barIndex).enabled then
+  if frame and self:GetBarConfig(barIndex).enabled then
    local prefix = BINDING_PREFIXES[barIndex]
    if prefix then
     for i, button in ipairs(frame.buttons or {}) do
-     Bind(prefix .. i, button)
+     if buttonMatchesSlot(self,barIndex,i) then Bind(prefix .. i, button) end
     end
    end
   end
  end
  local stance = self.stanceFrame
- if stance and stance:IsShown() and self:GetStanceConfig().enabled then
+ if moduleEnabled() and stance and self:GetStanceConfig().enabled then
   for i, button in ipairs(stance.buttons or {}) do
    Bind('SHAPESHIFTBUTTON' .. i, button)
   end
  end
+ bindingOwner:SetAttribute('armory-count',count)
+ SecureHandlerExecute(bindingOwner,BINDING_SNIPPET)
  return true
 end
 
@@ -481,7 +618,11 @@ function A:BuildStanceBar()
 end
 function A:RefreshStanceBar()
  local f=self.stanceFrame
- if not moduleEnabled() then if f and not combat() then f:Hide() end;return false end
+ if not moduleEnabled() then
+  if f and not combat() then setCustomVisibility(f,false) end
+  self:ApplyBlizzardBarVisibility()
+  return false
+ end
  if combat() then pendingBarRefresh=true;return false end
  if not f then return false end
  local s=self:GetStanceConfig()
@@ -498,35 +639,44 @@ function A:RefreshStanceBar()
   b:SetShown(i<=num)
  end
  self:UpdateStanceButtons()
- f:SetShown(s.enabled==true and num>0)
+ setCustomVisibility(f,s.enabled==true and num>0)
  self:RefreshKeybindingBridge()
+ self:ApplyBlizzardBarVisibility()
  if ns.LayoutEditor and ns.LayoutEditor.active then ns.LayoutEditor:Refresh() end
  return true
 end
 function A:SetStanceOption(key,value)
  if not moduleEnabled() then return false,'Enable Action Bars in Modules and reload first.' end
- if combat() then return false,'Unavailable in combat.' end
  local s=self:GetStanceConfig()
  if key=='enabled' then s.enabled=value==true
  elseif key=='perRow' or key=='spacing' or key=='scale' then
   if type(value)~='number' then return false end
   s[key]=value
  else return false end
+ if combat() then pendingBarRefresh=true;return true,'Queued until combat ends.' end
  if s.enabled then self:BuildStanceBar() end
  self:RefreshStanceBar();return true
 end
 function A:ResetStanceBar()
- if combat() then return false end
  local s=self:GetStanceConfig()
  for k,v in pairs(DefaultStanceConfig()) do s[k]=v end
+ if combat() then pendingBarRefresh=true;return true,'Queued until combat ends.' end
  self:RefreshStanceBar();return true
 end
 local function Bar1PageConditions()
- local vehicle=type(GetVehicleBarIndex)=='function' and GetVehicleBarIndex() or 12
- local override=type(GetOverrideBarIndex)=='function' and GetOverrideBarIndex() or 14
- local temp=type(GetTempShapeshiftBarIndex)=='function' and GetTempShapeshiftBarIndex() or 13
- return ('[overridebar] %d; [shapeshift] %d; [vehicleui] %d; [possessbar] %d; [bonusbar:5] 11; [bonusbar:4] 10; [bonusbar:3] 9; [bonusbar:2] 8; [bonusbar:1] 7; [bar:2] 2; [bar:3] 3; [bar:4] 4; [bar:5] 5; [bar:6] 6; 1')
-  :format(override,temp,vehicle,vehicle)
+ local function page(name,legacy,fallback)
+  local api=type(C_ActionBar)=='table' and C_ActionBar[name] or nil
+  local get=type(api)=='function' and api or legacy
+  local value=type(get)=='function' and get() or fallback
+  if type(issecretvalue)=='function' and issecretvalue(value) then return fallback end
+  if type(value)~='number' or value<1 or value%1~=0 then return fallback end
+  return value
+ end
+ local vehicle=page('GetVehicleBarIndex',GetVehicleBarIndex,12)
+ local override=page('GetOverrideBarIndex',GetOverrideBarIndex,14)
+ local temp=page('GetTempShapeshiftBarIndex',GetTempShapeshiftBarIndex,13)
+ return ('[overridebar] %d; [vehicleui] %d; [possessbar] %d; [shapeshift] %d; [bar:2] 2; [bar:3] 3; [bar:4] 4; [bar:5] 5; [bar:6] 6; [bonusbar:5] 11; [bonusbar:4] 10; [bonusbar:3] 9; [bonusbar:2] 8; [bonusbar:1] 7; 1')
+  :format(override,vehicle,vehicle,temp)
 end
 function A:BuildBar(index)
  index=math.max(1,math.min(self.BAR_COUNT,tonumber(index) or 1))
@@ -534,12 +684,11 @@ function A:BuildBar(index)
  if not moduleEnabled() or not s.enabled or combat() then return false end
  if self.frames[index] then return true end
  local defaultX,defaultY=BlizzardBarCenter(index)
- local template=index==1 and 'SecureHandlerStateTemplate' or nil
- local f=CreateFrame('Frame','ArmoryPrototypeActionBar'..index,UIParent,template)
+ local f=CreateFrame('Frame','ArmoryPrototypeActionBar'..index,UIParent,'SecureHandlerStateTemplate')
  f:SetPoint('BOTTOM',UIParent,'BOTTOM',0,140+(index-1)*46)
  f:SetFrameStrata('MEDIUM');f:SetMovable(true);f:SetClampedToScreen(true)
  f.barIndex=index;f.buttons={}
- local offset=(index-1)*12
+ local offset=((BLIZZARD_BARS[index].page or 1)-1)*12
  for i=1,12 do
   local slot=offset+i
   local b=CreateFrame('CheckButton','ArmoryPrototypeBar'..index..'Button'..i,f,'SecureActionButtonTemplate')
@@ -553,12 +702,21 @@ function A:BuildBar(index)
   InstallPressFeedback(b)
   if index==1 then f:SetFrameRef('button'..i,b) end
   b:SetScript('OnAttributeChanged',function(selfBtn,name)
-   if name=='action' then UpdateButtonVisual(selfBtn) end
+   if name=='action' then
+    UpdateButtonVisual(selfBtn)
+    if GameTooltip and GameTooltip.GetOwner and GameTooltip.IsShown and GameTooltip.SetAction
+     and GameTooltip:GetOwner()==selfBtn and GameTooltip:IsShown() then
+     local slot=ActiveSlot(selfBtn)
+     if slot then GameTooltip:SetAction(slot) else GameTooltip:Hide() end
+    end
+   end
   end)
   b:SetScript('OnEnter',function(selfBtn)
    if GameTooltip and GameTooltip.SetAction then
+    local slot=ActiveSlot(selfBtn)
+    if not slot then return end
     GameTooltip:SetOwner(selfBtn,'ANCHOR_RIGHT')
-    GameTooltip:SetAction(ActiveSlot(selfBtn));GameTooltip:Show()
+    GameTooltip:SetAction(slot);GameTooltip:Show()
    end
   end)
   b:SetScript('OnLeave',function()if GameTooltip then GameTooltip:Hide() end end)
@@ -573,6 +731,7 @@ function A:BuildBar(index)
    end
   ]])
   RegisterStateDriver(f,'page',Bar1PageConditions())
+  f._armoryPagingRegistered=true
  end
  self.frames[index]=f
  if index==1 then self.frame=f end
@@ -591,7 +750,7 @@ function A:RefreshBar(index)
  index=math.max(1,math.min(self.BAR_COUNT,tonumber(index) or 1))
  local f=self.frames[index]
  if not moduleEnabled() then
-  if f and not combat() then f:Hide() end
+  if f and not combat() then setCustomVisibility(f,false) end
   self:ApplyBlizzardBarVisibility()
   return false
  end
@@ -610,7 +769,7 @@ function A:RefreshBar(index)
   b:SetShown(i<=count)
   if i<=count then UpdateButtonVisual(b) end
  end
- f:SetShown(s.enabled==true)
+ setCustomVisibility(f,s.enabled==true)
  self:RefreshKeybindingBridge()
  self:ApplyBlizzardBarVisibility()
  if ns.LayoutEditor and ns.LayoutEditor.active then ns.LayoutEditor:Refresh() end
@@ -639,7 +798,6 @@ function A:Refresh()
 end
 function A:SetOption(index,key,value)
  if not moduleEnabled() then return false,'Enable Action Bars in Modules and reload first.' end
- if combat() then return false,'Unavailable in combat.' end
  if type(index)=='string' then value=key;key=index;index=1 end
  index=math.max(1,math.min(self.BAR_COUNT,tonumber(index) or 1))
  local s=self:GetBarConfig(index)
@@ -649,15 +807,16 @@ function A:SetOption(index,key,value)
   if type(value)~='number' then return false end
   s[key]=value
  else return false end
+ if combat() then pendingBarRefresh=true;return true,'Queued until combat ends.' end
  if s.enabled then self:BuildBar(index) end
  self:RefreshBar(index)
  return true
 end
 function A:ResetBar(index)
- if combat() then return false end
  index=math.max(1,math.min(self.BAR_COUNT,tonumber(index) or 1))
  local s=self:GetBarConfig(index)
  for k,v in pairs(DefaultBarConfig()) do s[k]=v end
+ if combat() then pendingBarRefresh=true;return true,'Queued until combat ends.' end
  self:RefreshBar(index);return true
 end
 local events=CreateFrame('Frame')

@@ -74,6 +74,7 @@ Modules\UnitFrames\UnitFramesLive.lua
 Modules\UnitFrames\PreviewGate.lua
 
 Modules\CastBars\CastBarEngine.lua
+Modules\CastBars\CastBarDiagnostics.lua
 Modules\CastBars\CastBarBlizzard.lua
 Modules\CastBars\CastBarManager.lua
 Modules\CastBars\CastBar.lua

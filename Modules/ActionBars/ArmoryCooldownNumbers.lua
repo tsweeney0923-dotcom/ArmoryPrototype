@@ -14,7 +14,7 @@ local function UpdateButton(button)
     if not (C_ActionBar and C_ActionBar.GetActionCooldownDuration
         and cd.SetCooldownFromDurationObject) then return end
 
-    local slot = button.GetAttribute and button:GetAttribute('action') or button.slotID
+    local slot = button.GetAttribute and button:GetAttribute('action')
     if type(issecretvalue) == 'function' and issecretvalue(slot) then return end
     if type(slot) ~= 'number' then return end
 

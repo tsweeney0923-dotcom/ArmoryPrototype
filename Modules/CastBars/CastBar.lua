@@ -1,7 +1,8 @@
--- Armory Prototype: visual player, target and focus cast bars.
+-- Armory Prototype: visual player cast bar.
 local _,ns=...
 local M=ns.CastBars
 if not M then return end
+local D=ns.CastBarDiagnostics
 M.frames=M.frames or {}
 local textures={
  smooth='Interface\\TargetingFrame\\UI-StatusBar',
@@ -32,7 +33,7 @@ end
 function M:BuildFrames()
  if self.built then return end
  self.built=true
- for index,unit in ipairs(self.units) do
+ for index,unit in ipairs({'player'}) do
   local f=CreateFrame('Frame','ArmoryPrototypeCastBar'..index,UIParent)
   f:SetPoint('CENTER',UIParent,'CENTER',0,-120-(index-1)*48)
   f:SetMovable(true)
@@ -53,16 +54,35 @@ function M:BuildFrames()
  end
 end
 function M:RefreshUnit(unit)
- local f=self.frames[unit];if not f then return end
+ if unit=='target' or unit=='focus' then
+  if D and D.enabled then D:Record('refresh',unit,'native','native') end
+  return
+ end
+ local f=self.frames[unit];if not f then
+  if D and D.enabled then D:Record('refresh',unit,nil,'no-frame') end
+  return
+ end
  local cfg=self:GetSettings(unit)
  if not self:IsEnabled() or not cfg.enabled then
-  f.cast=nil;f:Hide();self:UpdateBlizzard(unit,'disabled');return
+  f.cast=nil;f:Hide();self:UpdateBlizzard(unit,'disabled')
+  if D and D.enabled then D:Record('refresh',unit,nil,'disabled') end
+  return
  end
  local cast,reason=self:ReadCast(unit)
  if not cast then
-  if f.interrupted and reason=='idle' then return end
-  if f.lastCast and reason=='idle' then return end
-  f.cast=nil;f:Hide();self:UpdateBlizzard(unit,reason=='restricted' and 'restricted' or 'idle');return
+  local classification=reason
+  if D and D.enabled and reason=='idle' and (type(UnitCastingInfo)~='function' or type(UnitChannelInfo)~='function') then classification='unavailable' end
+  if f.interrupted and reason=='idle' then
+   if D and D.enabled then D:Record('refresh',unit,classification,'interrupted-feedback') end
+   return
+  end
+  if f.lastCast and reason=='idle' then
+   if D and D.enabled then D:Record('refresh',unit,classification,'stop-pending') end
+   return
+  end
+  f.cast=nil;f:Hide();self:UpdateBlizzard(unit,reason=='restricted' and 'restricted' or 'idle')
+  if D and D.enabled then D:Record('refresh',unit,classification,classification) end
+  return
  end
  -- ============================================================
 -- RESTORE NORMAL CAST APPEARANCE
@@ -85,6 +105,7 @@ f.cast = cast
  f.bar:SetMinMaxValues(0,cast.finish-cast.start)
  f:Show()
  self:UpdateBlizzard(unit,'custom')
+ if D and D.enabled then D:Record('refresh',unit,'custom') end
 end
 function M:RefreshAll()
  if not self.built then return end

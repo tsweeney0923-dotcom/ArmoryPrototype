@@ -1383,6 +1383,7 @@ local function Build()
             if not saved then info:SetText(saveMessage or 'Unable to save bar settings.');return end
           end
           Render('Action Bars',page)
+          if message then info:SetText(message) end
         end
         if name and pm:IsSharedProfile(name) then
           ns.OpenSettingsPage('General','Profiles')
@@ -1457,6 +1458,9 @@ local function Build()
           info:SetText('Cast Bars are not loaded.')
         else
           local unit=(subpage or 'Player'):lower()
+          if unit=='target' or unit=='focus' then
+            info:SetText('Target and focus use Blizzard cast bars. Armory appearance customization is unavailable.')
+          else
           local s=cb:GetSettings(unit)
           cb:BeginAppearancePreview()
           info:SetText('Drag sliders for live preview. Apply saves; Close discards pending changes.')
@@ -1522,6 +1526,7 @@ local function Build()
           local shape=RegisterWidget(Label(frame,
             'Shape: Rectangle (rounded corners require a dedicated mask asset)',11,.8,.75,.68))
           shape:SetPoint('TOPLEFT',450,-542)
+          end
         end
 elseif category == 'Whispers' then
       -- ============================================================

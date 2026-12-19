@@ -11,7 +11,7 @@ M.modules={
 
  -- Policy: every implemented module is enabled by default for new installations.
  -- Only missing saved values receive defaults (see Initialize); explicit choices are kept.
- CastBars={name='Cast Bars',description='Custom player, target and focus cast bars.',implemented=true,defaultEnabled=true},
+ CastBars={name='Cast Bars',description='Custom player cast bar; target and focus use Blizzard cast bars.',implemented=true,defaultEnabled=true},
 
  UnitFrames={name='Unit Frames',description='Player, target, party and raid frames.',implemented=false,defaultEnabled=false},
  Bags={name='Bags / Inventory',description='Unified inventory, bank, and sorting.',implemented=true,defaultEnabled=true},
@@ -65,7 +65,7 @@ function M:Reconcile()
  self.runtimeEnabled.CastBars=saved.CastBars==true
  if ns.ActionBars and ns.ActionBars.Refresh then ns.ActionBars:Refresh() end
  if ns.CastBars then
-  if ns.CastBars.SyncBlizzardOwnership then ns.CastBars:SyncBlizzardOwnership()
+  if ns.CastBars.SyncBlizzardOwnership then ns.CastBars:SyncBlizzardOwnership('module-reconcile')
   elseif ns.CastBars.RefreshAll then ns.CastBars:RefreshAll() end
  end
  if ns.BankWindow and ns.BankWindow.HideOverlay and not self:IsEnabled('Bags') then
