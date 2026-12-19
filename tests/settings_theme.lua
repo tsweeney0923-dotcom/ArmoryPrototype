@@ -176,6 +176,35 @@ assert(window.width * 1.5 < 1024 and window.height * 1.5 < 720,
     'display changes must re-fit Settings without changing the selected scale')
 UIParent:SetSize(1920, 1080)
 window:SetScale(1)
+local nestedParent = CreateFrame('Frame', nil, window.contentCanvas)
+nestedParent:SetSize(80, 40)
+nestedParent:SetPoint('TOPLEFT', 248, -180)
+local nested = CreateFrame('Frame', nil, nestedParent)
+nested.GetBottom = function() return -1100 end
+nested.GetRight = function() return 1500 end
+local nestedLabel = nested:CreateFontString()
+nestedLabel.GetBottom = function() return -1250 end
+nestedLabel.GetRight = function() return 1800 end
+window:SetSize(900, 700)
+assert(window.contentScroll.scrollChild.height >= 1196
+    and window.contentScroll.scrollChild.width >= 1594,
+    'content measurement must include visible nested controls and regions past parent bounds')
+local nestedScroll = CreateFrame('ScrollFrame', nil, nestedParent)
+nestedScroll:SetSize(80, 40)
+local nestedScrollChild = CreateFrame('Frame', nil, nestedScroll)
+nestedScrollChild.GetBottom = function() return -3000 end
+nestedScrollChild.GetRight = function() return 3000 end
+nestedScroll:SetScrollChild(nestedScrollChild)
+local nestedChrome = CreateFrame('Frame', nil, nestedScroll)
+nestedChrome.GetBottom = function() return -1400 end
+nestedChrome.GetRight = function() return 1900 end
+window:SetSize(900, 701)
+assert(window.contentScroll.scrollChild.height >= 1346
+    and window.contentScroll.scrollChild.width >= 1694
+    and window.contentScroll.scrollChild.height < 2000
+    and window.contentScroll.scrollChild.width < 2000,
+    'nested scroll chrome must count without inflating bounds from its scrolling content')
+nestedParent:Hide()
 ns.ModuleManager = nil
 window.resizeHandle.scripts.OnDragStart(window.resizeHandle)
 assert(window.sizing == 'BOTTOMRIGHT')

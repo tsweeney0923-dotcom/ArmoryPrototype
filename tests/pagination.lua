@@ -14,6 +14,7 @@ owner:SetScript('OnMouseWheel', function(self, delta)
     self:SetVerticalScroll(offset)
 end)
 owner:SetVerticalScroll(0)
+local originalHandler = owner:GetScript('OnMouseWheel')
 local function attach()
     ns.Pagination.Attach(owner, {
         getPage = function() return page end,
@@ -73,6 +74,30 @@ handler(owner, -1)
 assert(page == 2)
 IsShiftKeyDown = function() return false end
 ns.Pagination.Detach(owner)
+assert(owner:GetScript('OnMouseWheel') == originalHandler and not owner:IsMouseWheelEnabled(),
+    'detach must restore both the original handler and wheel-enabled state')
+ns.Pagination.Detach(owner)
 handler(owner, -1)
 assert(page == 2, 'non-paginated pages must not retain page callbacks')
+owner:EnableMouseWheel(true)
+attach()
+assert(owner:GetScript('OnMouseWheel') == handler)
+ns.Pagination.Detach(owner)
+assert(owner:IsMouseWheelEnabled(), 'original enabled wheels must remain enabled')
+attach()
+local newerCalls = 0
+local newerHandler = function() newerCalls = newerCalls + 1 end
+owner:SetScript('OnMouseWheel', newerHandler)
+owner:EnableMouseWheel(false)
+ns.Pagination.Detach(owner)
+assert(owner:GetScript('OnMouseWheel') == newerHandler and not owner:IsMouseWheelEnabled(),
+    'detach must not overwrite newer legitimate wheel ownership')
+attach()
+maximum, offset = 0, 0
+clock = 2
+owner:SetVerticalScroll(0)
+handler(owner, -1)
+assert(newerCalls == 1 and page == 3, 'reattach must delegate to the newer handler')
+ns.Pagination.Detach(owner)
+assert(owner:GetScript('OnMouseWheel') == newerHandler and not owner:IsMouseWheelEnabled())
 print('Shared pagination tests passed.')

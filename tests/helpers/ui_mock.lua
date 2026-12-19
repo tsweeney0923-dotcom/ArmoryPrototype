@@ -104,6 +104,7 @@ function methods:SetMinMaxValues(minimum, maximum) self.minimum, self.maximum = 
 function methods:GetMinMaxValues() return self.minimum or 0, self.maximum or 0 end
 function methods:SetValue(value) self.value = value; fire(self, 'OnValueChanged', value) end
 function methods:SetScrollChild(child) self.scrollChild = child end
+function methods:GetScrollChild() return self.scrollChild end
 function methods:SetVerticalScroll(value) self.verticalScroll = value end
 function methods:GetVerticalScroll() return self.verticalScroll or 0 end
 function methods:SetHorizontalScroll(value) self.horizontalScroll = value end
@@ -139,6 +140,8 @@ C_AddOns = {IsAddOnLoaded = function(name)
 end}
 
 function methods:GetScript(event) return self.scripts[event] end
+function methods:EnableMouseWheel(enabled) self.mouseWheelEnabled = enabled == true end
+function methods:IsMouseWheelEnabled() return self.mouseWheelEnabled == true end
 function methods:GetObjectType() return self.kind or 'Frame' end
 function methods:GetName() return self.name end
 function methods:GetText() return self.text or '' end

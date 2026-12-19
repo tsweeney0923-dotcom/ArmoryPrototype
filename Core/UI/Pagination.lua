@@ -20,10 +20,9 @@ function Pagination.Attach(owner, options)
     and type(options.onChange) == 'function', 'Armory: pagination requires page callbacks.')
   local state = owner.armoryPagination
   if not state then
-    state = {previous = owner:GetScript('OnMouseWheel')}
+    state = {}
     owner.armoryPagination = state
-    owner:EnableMouseWheel(true)
-    owner:SetScript('OnMouseWheel', function(self, delta)
+    state.handler = function(self, delta)
       local current = state.options
       if not self:IsShown() or (self.IsEnabled and not self:IsEnabled())
         or (current and current.enabled and not current.enabled()) then return end
@@ -47,11 +46,23 @@ function Pagination.Attach(owner, options)
       if state.lastTurn and now - state.lastTurn < .15 then return end
       state.lastTurn = now
       current.onChange(target)
-    end)
+    end
+  end
+  if owner:GetScript('OnMouseWheel') ~= state.handler then
+    state.previous = owner:GetScript('OnMouseWheel')
+    state.wheelEnabled = owner:IsMouseWheelEnabled()
+    owner:EnableMouseWheel(true)
+    owner:SetScript('OnMouseWheel', state.handler)
   end
   state.options = options
 end
 
 function Pagination.Detach(owner)
-  if owner.armoryPagination then owner.armoryPagination.options = nil end
+  local state = owner.armoryPagination
+  if not state then return end
+  state.options = nil
+  if owner:GetScript('OnMouseWheel') == state.handler then
+    owner:SetScript('OnMouseWheel', state.previous)
+    owner:EnableMouseWheel(state.wheelEnabled)
+  end
 end

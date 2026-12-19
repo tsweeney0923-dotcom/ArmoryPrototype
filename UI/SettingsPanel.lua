@@ -254,6 +254,13 @@ local function Build()
         local bottom, right = widget:GetBottom(), widget:GetRight()
         if bottom then height = math.max(height, top - bottom - 74 + 20) end
         if right then width = math.max(width, right - left - 226 + 20) end
+        if widget.GetChildren then
+          local scrollChild = widget:GetObjectType() == 'ScrollFrame' and widget:GetScrollChild()
+          for _, child in ipairs({widget:GetChildren()}) do
+            if child ~= scrollChild then measure(child) end
+          end
+          for _, region in ipairs({widget:GetRegions()}) do measure(region) end
+        end
       end
     end
     for _, child in ipairs({content:GetChildren()}) do measure(child) end

@@ -52,6 +52,34 @@ assert(panel.cpuButton.label.text == 'Disable CPU (Reload)')
 assert(panel.resourceText.text:find('Cumulative CPU time', 1, true)
     and panel.resourceText.text:find('Refresh sampling count: 12', 1, true))
 assert(panel.cpuButton:GetParent() == panel and panel.gcButton:GetParent() == panel)
+local memoryAPI, cpuAPI = GetAddOnMemoryUsage, GetAddOnCPUUsage
+local secretValue = {}
+issecretvalue = function(value) return value == secretValue end
+clock = 200
+for _, case in ipairs({
+    {name = 'zero', value = 0, text = '0.0 KB', cpu = '0.00 ms total'},
+    {name = 'valid', value = 17, text = '17.0 KB', cpu = '17.00 ms total'},
+    {name = 'nil'}, {name = 'string', value = 'bad'}, {name = 'table', value = {}},
+    {name = 'secret', value = secretValue}, {name = 'NaN', value = 0 / 0},
+    {name = 'infinite', value = math.huge}, {name = 'negative', value = -1},
+}) do
+    GetAddOnMemoryUsage = function() return case.value end
+    GetAddOnCPUUsage = function() return case.value end
+    ui.fire(panel, 'OnUpdate', 1)
+    assert(panel.resourceText.text:find('Addon memory: |cff66ccff' .. (case.text or 'N/A'), 1, true),
+        'memory must safely display ' .. case.name)
+    assert(panel.resourceText.text:find(case.cpu or 'Cumulative CPU time: N/A', 1, true),
+        'CPU must safely display ' .. case.name)
+    assert(collections == 3, 'invalid/low measurements must not authorize GC')
+end
+GetAddOnMemoryUsage, GetAddOnCPUUsage = nil, nil
+ns.lastRefreshMs, ns.maxRefreshMs, ns.refreshCount = nil, 'invalid', secretValue
+GetFramerate = function() return secretValue end
+ui.fire(panel, 'OnUpdate', 1)
+assert(panel.resourceText.text:find('Refresh/update: N/A', 1, true)
+    and panel.resourceText.text:find('Refresh sampling count: N/A', 1, true)
+    and panel.resourceText.text:find('Client: N/A FPS', 1, true) and collections == 3)
+GetAddOnMemoryUsage, GetAddOnCPUUsage = memoryAPI, cpuAPI
 UIParent:SetSize(800, 600)
 panel:SetScale(1.5)
 assert(panel:GetWidth() * panel:GetScale() < UIParent:GetWidth()
@@ -59,7 +87,7 @@ assert(panel:GetWidth() * panel:GetScale() < UIParent:GetWidth()
 enabled = false
 panel:Show()
 assert(not panel:IsShown() and ArmoryPrototypeDB.settings.autoGCEnabled)
-clock = 130
+clock = 260
 ui.fire(panel, 'OnUpdate', 1)
 assert(collections == 3 and ArmoryPrototypeDB.settings.legacy == 'kept')
 collectgarbage = originalGC

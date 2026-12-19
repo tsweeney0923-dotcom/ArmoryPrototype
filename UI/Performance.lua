@@ -21,6 +21,13 @@ local lastAutoGC = 0
 local lastAutoGCText = 'Never'
 local autoGCStatus = 'Idle'
 
+local function measurement(value)
+  if type(issecretvalue) == 'function' and issecretvalue(value) then return nil end
+  if type(value) == 'number' and value == value and value >= 0 and value < math.huge then
+    return value
+  end
+end
+
 local function AutoGCEnabled()
   if not DeveloperToolsEnabled() then return false end
   ArmoryPrototypeDB = ArmoryPrototypeDB or {}
@@ -192,39 +199,51 @@ function ns.BuildPerfMonitor()
     if elapsedTotal < 1.0 then return end
     elapsedTotal = 0
 
-    UpdateAddOnMemoryUsage()
-    local memKB = GetAddOnMemoryUsage(addonName)
-    CheckAutoGC(memKB)
+    local memKB
+    if type(UpdateAddOnMemoryUsage) == 'function' and type(GetAddOnMemoryUsage) == 'function' then
+      UpdateAddOnMemoryUsage()
+      memKB = measurement(GetAddOnMemoryUsage(addonName))
+    end
+    if memKB then
+      CheckAutoGC(memKB)
+    else
+      autoGCStatus = AutoGCEnabled() and 'Unavailable (memory N/A)' or 'Off'
+    end
 
     autoGCBtn:SetSelected(AutoGCEnabled())
-    local memText = memKB >= 1024
-      and ('%.2f MB'):format(memKB / 1024)
-      or ('%.1f KB'):format(memKB)
+    local memText = 'N/A'
+    if memKB then
+      memText = memKB >= 1024 and ('%.2f MB'):format(memKB / 1024) or ('%.1f KB'):format(memKB)
+    end
 
     local cpuEnabled = GetCVarBool('scriptProfile')
     local cpuText = '|cff888888Disabled (enable below; reload required)|r'
     if cpuEnabled then
-      UpdateAddOnCPUUsage()
-      local cpuMs = GetAddOnCPUUsage(addonName)
-      cpuText = ('|cff1eff00%.2f ms total|r'):format(cpuMs)
+      local cpuMs
+      if type(UpdateAddOnCPUUsage) == 'function' and type(GetAddOnCPUUsage) == 'function' then
+        UpdateAddOnCPUUsage()
+        cpuMs = measurement(GetAddOnCPUUsage(addonName))
+      end
+      cpuText = cpuMs and ('|cff1eff00%.2f ms total|r'):format(cpuMs) or 'N/A'
     end
 
-    local fps = GetFramerate() or 0
+    local fps = type(GetFramerate) == 'function' and measurement(GetFramerate()) or nil
+    local refresh, maximum, count = measurement(ns.lastRefreshMs), measurement(ns.maxRefreshMs),
+      measurement(ns.refreshCount)
     body:SetText(
       ('Addon:   |cffffd100%s|r\n' ..
        'Addon memory: |cff66ccff%s|r\n' ..
        'Cumulative CPU time: %s\n' ..
-       'Refresh/update: |cff1eff00%.3f ms|r (%.0f us)  [Max: %.3f]\n' ..
-       'Refresh sampling count: %d   |   Client: %.0f FPS\n' ..
+       'Refresh/update: %s  [Max: %s]\n' ..
+       'Refresh sampling count: %s   |   Client: %s FPS\n' ..
        'Automatic GC / cooldown: %s'):format(
          addonName,
          memText,
          cpuText,
-         ns.lastRefreshMs,
-         ns.lastRefreshMs * 1000,
-         ns.maxRefreshMs,
-         ns.refreshCount,
-         fps,
+         refresh and ('|cff1eff00%.3f ms|r (%.0f us)'):format(refresh, refresh * 1000) or 'N/A',
+         maximum and ('%.3f'):format(maximum) or 'N/A',
+         count and count % 1 == 0 and tostring(count) or 'N/A',
+         fps and ('%.0f'):format(fps) or 'N/A',
          autoGCStatus
        )
     )

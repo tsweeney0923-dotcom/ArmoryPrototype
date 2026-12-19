@@ -18,6 +18,8 @@ are intentionally retired; the remaining public API contract is validated.
   sliders, action styling and shared theme refresh. It owns no preferences.
 - `Core/UI/Pagination.lua` wraps existing wheel handlers and page callbacks, giving
   normal and nested scrolling priority without adding persisted page state.
+  Detach restores captured handler/enabled state only while owning the script;
+  reattachment retains debounce identity and captures newer external ownership.
 
 ## Compatibility
 
@@ -30,11 +32,18 @@ Automatic grey selling is **blocked** after removing its former Triage safety
 authority. It fails closed, the misleading toggle is removed, and Settings
 explains the pause. Auto Repair remains. This branch is not merge/deployment-ready:
 restoring safe selling or authorizing its retirement requires a separate decision.
+The focused PR #20 investigation did not establish complete collection-safety
+evidence; no speculative ItemSafety service or transaction loop was introduced.
+See [PR20_STABILIZATION_REPORT.md](PR20_STABILIZATION_REPORT.md) for the safety
+stop condition, pinned API evidence and acceptance requirements.
 
 ## Deferred extraction
 
 SettingsPanel owns navigation, page composition and Apply; SettingsControls owns
 widgets; modules and ProfileManager retain preference and profile ownership.
+Settings measures visible nested descendants and scroll chrome while excluding
+nested scroll children. Resource Monitor validates finite non-secret measurements;
+unavailable data displays N/A and cannot authorize automatic GC.
 Inventory and Bank presentation remain in their existing owners. See
 `SHARED_UI_INTEGRATION_REPORT.md` for contracts, evidence and Retail acceptance.
 

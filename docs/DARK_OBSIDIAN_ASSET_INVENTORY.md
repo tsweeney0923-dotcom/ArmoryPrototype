@@ -33,7 +33,7 @@ interface `120001`; the pack depends on `ArmoryPrototype` and loads
 `UI/Theme.lua` and `UI/SettingsPanel.lua`. Pack registration is at
 `ThemeRegistration.lua:12,96-106`. `RegisterLegacyArtwork` and
 `GetTextureForRole` are at `Core/ThemeManager.lua:277,434`; Settings calls
-`GetTexture` at `UI/Theme.lua:29` and `UI/SettingsPanel.lua:318`, while
+`GetTexture` at `UI/Theme.lua:29` and `UI/SettingsPanel.lua:325`, while
 minimap calls `GetTextureFor` at `Modules/Minimap/Minimap.lua:94`. Legacy paths are
 also synthesized centrally for older packs in `GetTextureForRole`; those
 fallbacks are not evidence of registration or actual file loading.

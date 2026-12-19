@@ -2,6 +2,10 @@
 
 ## Delivery status
 
+The focused PR #20 follow-up is recorded in
+[PR20_STABILIZATION_REPORT.md](PR20_STABILIZATION_REPORT.md), including API
+evidence, exact local validation and the still-unresolved selling stop condition.
+
 **BLOCKED / DRAFT ONLY.** Independently safe UI, pagination, documentation and
 validation work is complete. Triage retirement removes the safety authority
 formerly required by automatic grey selling. No verified replacement establishes
@@ -106,6 +110,8 @@ handling preserve position preferences. Navigation/header/footer are outside
 the scrolling content viewport. Narrow/short categories scroll horizontally/
 vertically rather than shrink text or buttons. Reset Page, Apply and Close
 remain anchored and accessible; Reset to Defaults uses a separate footer row.
+Content bounds include visible nested controls/regions and nested scroll chrome,
+but exclude nested scroll children owned by their inner viewport.
 
 The former Personal Notes/Tooltip Detail overlap is obsolete because Triage
 Settings are retired. Categories retain numeric-row spacing and shared-profile
@@ -127,6 +133,9 @@ No separate page state or SavedVariables are introduced.
 - Shift-horizontal scrolling, sidebar scrolling and disabled/hidden panels
   retain priority.
 - Reattachment replaces callbacks without stacking wheel handlers.
+- Detach restores the previous handler and wheel-enabled state only while its
+  wrapper owns the script, preserving newer external ownership. The reusable
+  wrapper/debounce state survives synchronous Settings rerenders.
 - Previous/Next and wheel navigation use the same existing page callbacks.
 
 Integrated actual paginated content: General > Modules and General > Scaling,
@@ -214,6 +223,8 @@ Labels distinguish addon memory, cumulative CPU time, measured refresh/update
 time, refresh sampling count, client FPS and automatic-GC cooldown. Cumulative
 CPU time is not per-frame overhead. Existing GC threshold (1024 KB), cooldown
 (60 seconds), combat behavior and algorithm are unchanged.
+Missing/invalid/secret measurements display N/A, while valid zero remains zero.
+Invalid memory never authorizes automatic GC or enters its arithmetic.
 
 ## O. Regression test results
 
