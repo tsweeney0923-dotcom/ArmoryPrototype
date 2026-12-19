@@ -38,7 +38,7 @@ minimap calls `GetTextureFor` at `Modules/Minimap/Minimap.lua:94`. Legacy paths 
 also synthesized centrally for older packs in `GetTextureForRole`; those
 fallbacks are not evidence of registration or actual file loading.
 `Core/Events.lua:148` forwards late addon loads to
-`Core/ThemeManager.lua:648` (`OnAddonLoaded`).
+`Core/ThemeManager.lua:647` (`OnAddonLoaded`).
 `docs/ART_PACK_API.md` documents the existing loading and API contract.
 
 **UNVERIFIED:** all WoW texture loading, PNG decoding by Retail, alpha,
