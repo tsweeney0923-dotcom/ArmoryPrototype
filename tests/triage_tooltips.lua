@@ -84,6 +84,7 @@ end
 local function makeTooltip(name)
     local tooltip = {name = name, lines = {}, shown = true, refreshCount = 0}
     function tooltip:GetName() return self.name end
+    function tooltip:GetOwner() return self.owner end
     function tooltip:AddLine(text) self.lines[#self.lines + 1] = text end
     function tooltip:IsShown() return self.shown end
     function tooltip:Show() self.shown = true end
@@ -159,6 +160,52 @@ local function countLineContaining(tooltip, fragment)
     end
     return count
 end
+for _, location in ipairs({'armory', 'blizzard', 'both', 'off'}) do
+    T:SetPreference('tooltipLocation', location)
+    for _, context in ipairs({'inventory', 'bank', 'blizzard'}) do
+        for _, order in ipairs({'post-first', 'armory-first'}) do
+            local tooltip = makeTooltip('GameTooltip')
+            local owner = {}
+            if context ~= 'blizzard' then owner._armoryTriageTooltipOwner = true end
+            tooltip.owner = owner
+            local item = {id = 500, link = 'item:500', quality = 2}
+            owner.item = item
+            local data = {id = 500, hyperlink = item.link}
+            tooltip.lastData = data
+            tooltip.lines = {'Native item content'}
+            local function appendArmory()
+                if context ~= 'blizzard' then
+                    namespace.ItemTooltipPresenter:AppendArmory(tooltip, item)
+                end
+            end
+            if order == 'post-first' then
+                processTooltipPostCalls(tooltip, data)
+                appendArmory()
+            else
+                appendArmory()
+                processTooltipPostCalls(tooltip, data)
+            end
+            local expected = (context == 'blizzard' and (location == 'blizzard' or location == 'both'))
+                or (context ~= 'blizzard' and (location == 'armory' or location == 'both'))
+            assert(countLine(tooltip, 'OBSIDIAN TRIAGE') == (expected and 1 or 0),
+                context .. ' / ' .. location .. ' / ' .. order .. ' tooltip location mismatch')
+            assert(countLine(tooltip, 'Other addon content') == 1,
+                'other tooltip post-calls must be preserved')
+            tooltip:RefreshData()
+            assert(countLine(tooltip, 'OBSIDIAN TRIAGE') == (expected and 1 or 0),
+                context .. ' / ' .. location .. ' / ' .. order .. ' refresh mismatch')
+            tooltip:Hide()
+            tooltip:Show()
+            tooltip.owner = {}
+            displayItem(tooltip, 500)
+            local blizzardExpected = location == 'blizzard' or location == 'both'
+            assert(countLine(tooltip, 'OBSIDIAN TRIAGE') == (blizzardExpected and 1 or 0),
+                'reused tooltip must honor its new Blizzard owner')
+            namespace.ItemTooltipPresenter:ResetTooltip(tooltip)
+        end
+    end
+end
+T:SetPreference('tooltipLocation', 'both')
 T:SetProtected({id = 502, quality = 2}, true)
 T:SetManual({id = 502, quality = 2}, 'VENDOR CANDIDATES')
 local protected = explanation:GetExplanation({id = 502, quality = 2, count = 1})

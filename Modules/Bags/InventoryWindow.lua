@@ -199,6 +199,7 @@ local function makeSlot(live,item)
  else
   b=CreateFrame('Button',nil,content)
  end
+ b._armoryTriageTooltipOwner=true
  b:SetSize(SIZE,SIZE)
  local bg=b:CreateTexture(nil,'BACKGROUND');bg:SetAllPoints();bg:SetColorTexture(.08,.09,.11,.96)
  local icon=b.icon

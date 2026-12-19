@@ -152,6 +152,7 @@ local count=0
 for _,frame in ipairs(frames) do
  if frame.item and frame.shown then
   count=count+1
+  assert(frame._armoryTriageTooltipOwner, 'inventory item buttons must identify their tooltip context')
   assert(frame.width==36 and frame.height==36, 'packing must not stretch icons')
  end
 end

@@ -169,9 +169,16 @@ end
 
 local function postCall(tooltip, tooltipData)
     if isComparisonTooltip(tooltip) then return end
+    local owner = tooltip and tooltip.GetOwner and tooltip:GetOwner()
+    local active = Presenter.activeTooltips[tooltip]
+    if owner and owner._armoryTriageTooltipOwner then
+        if owner.item then
+            Presenter:AppendArmory(tooltip, owner.item, active and active.armory and active.armory.refresh)
+        end
+        return
+    end
     local item = itemFromTooltip(tooltip, tooltipData)
     if not item or (not item.id and not item.link) then return end
-    local active = Presenter.activeTooltips[tooltip]
     if active and active.armory then
         Presenter:AppendArmory(tooltip, item, active.armory.refresh)
     else

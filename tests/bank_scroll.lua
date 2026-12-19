@@ -88,6 +88,31 @@ for _,frame in ipairs(frames) do
  if frame.scripts.OnEvent then event=frame end
 end
 assert(scroll and search and event and scroll.ScrollBar.shown)
+local bankItems, cachedButton=0
+for _,item in ipairs(frames) do
+ if item.item and item.shown then
+  bankItems=bankItems+1
+  cachedButton=item
+  assert(item._armoryTriageTooltipOwner, 'bank item buttons must identify their tooltip context')
+ end
+end
+assert(bankItems>0)
+local tooltipLines, presented = {}, nil
+GameTooltip={}
+function GameTooltip:SetOwner(owner) self.owner=owner end
+function GameTooltip:SetText(value) tooltipLines[#tooltipLines+1]=value end
+function GameTooltip:AddLine(value) tooltipLines[#tooltipLines+1]=value end
+function GameTooltip:Show() end
+function GameTooltip:RefreshData() tooltipLines={} end
+ns.ItemTooltipPresenter={
+ CanRefresh=function() return true end,
+ AppendArmory=function(_,tooltip,item,refresh) presented={item=item,refresh=refresh} end,
+}
+cachedButton.scripts.OnEnter(cachedButton)
+assert(presented and presented.item==cachedButton.item)
+assert(tooltipLines[#tooltipLines]=='Cached bank item - may be outdated')
+presented.refresh()
+assert(tooltipLines[#tooltipLines]=='Cached bank item - may be outdated')
 search:SetText('no match')
 search.scripts.OnTextChanged(search)
 assert(not scroll.ScrollBar.shown, 'filtered bank content should not reserve empty slots')
@@ -103,4 +128,24 @@ assert(scroll.updates==updates, 'bank layout must defer during combat')
 combat=false
 event.scripts.OnEvent(event,'PLAYER_REGEN_ENABLED')
 assert(not scroll.ScrollBar.shown and scroll.offset==0)
+search:SetText('')
+search.scripts.OnTextChanged(search)
+ns.BankWindow:Toggle()
+snapshot.tabIDs={1,2}
+snapshot.tabs[2]={name='Other tab',size=1,slots={{id=42,name='Cached other tab item'}}}
+BankFrame={IsShown=function() return true end, GetActiveBankType=function() return 1 end}
+C_Bank={FetchPurchasedBankTabIDs=function() return {1,2} end}
+C_Container={GetContainerNumSlots=function() return 1 end, GetContainerItemInfo=function() return nil end}
+ns.BankWindow:Toggle()
+local otherTabButton
+for _,item in ipairs(frames) do
+ if item.item and item.item.id==42 and item.shown then otherTabButton=item end
+end
+assert(otherTabButton, 'non-selected cached bank tab must be displayed')
+tooltipLines,presented={},nil
+otherTabButton.scripts.OnEnter(otherTabButton)
+assert(presented and presented.item==otherTabButton.item, 'non-selected tab must use Armory tooltip context')
+assert(tooltipLines[#tooltipLines]=='Select this tab to use this item')
+presented.refresh()
+assert(tooltipLines[#tooltipLines]=='Select this tab to use this item')
 print('Bank scroll layout tests passed.')

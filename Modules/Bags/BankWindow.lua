@@ -172,6 +172,7 @@ end
 
 local function makeButton(parent)
     local button = CreateFrame('Button', nil, parent)
+    button._armoryTriageTooltipOwner = true
     button:SetSize(BANK_ICON_SIZE, BANK_ICON_SIZE)
     local icon = button:CreateTexture(nil, 'ARTWORK')
     icon:SetPoint('TOPLEFT', 2, -2)
@@ -206,6 +207,20 @@ local function addItemLocations(button)
     end)
 end
 
+local function addTriageTooltip(button, message)
+    if not ns.ItemTooltipPresenter or not button.item then return end
+    local refresh
+    if ns.ItemTooltipPresenter:CanRefresh(GameTooltip) then
+        refresh = function()
+            local result = GameTooltip:RefreshData()
+            if message then GameTooltip:AddLine(message, 1, .7, .3) end
+            addItemLocations(button)
+            return result
+        end
+    end
+    ns.ItemTooltipPresenter:AppendArmory(GameTooltip, button.item, refresh)
+end
+
 local function configureLiveButton(button)
     button:RegisterForClicks('LeftButtonUp', 'RightButtonUp')
     button:RegisterForDrag('LeftButton')
@@ -223,6 +238,7 @@ local function configureLiveButton(button)
             end
             GameTooltip:AddLine('Select this tab to use this item', 1, .7, .3)
             addItemLocations(self)
+            addTriageTooltip(self, 'Select this tab to use this item')
             GameTooltip:Show()
             return
         end
@@ -238,17 +254,7 @@ local function configureLiveButton(button)
             end
         end
         addItemLocations(self)
-        if ns.ItemTooltipPresenter and self.item then
-            local refresh
-            if ns.ItemTooltipPresenter:CanRefresh(GameTooltip) then
-                refresh = function()
-                    local result = GameTooltip:RefreshData()
-                    addItemLocations(self)
-                    return result
-                end
-            end
-            ns.ItemTooltipPresenter:AppendArmory(GameTooltip, self.item, refresh)
-        end
+        addTriageTooltip(self)
         GameTooltip:Show()
     end)
     button:SetScript('OnClick', function(self, mouseButton)
@@ -343,18 +349,7 @@ local function configureCachedButton(button)
         end
         GameTooltip:AddLine('Cached bank item - may be outdated', 1, .7, .3)
         addItemLocations(self)
-        if ns.ItemTooltipPresenter and self.item then
-            local refresh
-            if ns.ItemTooltipPresenter:CanRefresh(GameTooltip) then
-                refresh = function()
-                    local result = GameTooltip:RefreshData()
-                    GameTooltip:AddLine('Cached bank item - may be outdated', 1, .7, .3)
-                    addItemLocations(self)
-                    return result
-                end
-            end
-            ns.ItemTooltipPresenter:AppendArmory(GameTooltip, self.item, refresh)
-        end
+        addTriageTooltip(self, 'Cached bank item - may be outdated')
         GameTooltip:Show()
     end)
     button:SetScript('OnClick', nil)
