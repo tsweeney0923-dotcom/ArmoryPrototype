@@ -87,6 +87,10 @@ local function moneyText(value)
  return ('%dg %ds %dc'):format(math.floor(value/10000),math.floor((value%10000)/100),value%100)
 end
 local function getVendorPrice(item)
+ if ns.ItemValue and ns.ItemValue.GetVendorPrice then
+  local value=ns.ItemValue:GetVendorPrice(item)
+  if value~=nil then return value end
+ end
  if not item then return nil end
  local itemID=item.id
  local itemInfo=item.link or itemID
@@ -129,57 +133,23 @@ local function addTriageTooltipDetails(button)
  local item=button.item
  if not item or not ns.Triage then return end
  getVendorPrice(item)
- local evaluation=ns.Triage:Evaluate(item)
- local recommendation=evaluation.state
- local protected=ns.Triage:IsProtected(item)
- local manual=ns.Triage:GetManual(item)
- GameTooltip:AddLine(' ')
- GameTooltip:AddLine('Armory Triage: '..recommendation,1,.67,.32)
- GameTooltip:AddLine('Binding: '..(item.bindStatus or 'Unknown'),.75,.75,.75)
- addVendorTooltipDetails(item,evaluation.vendorPrice)
- if evaluation.auction then
-  local valueText=type(GetMoneyString)=='function' and GetMoneyString(evaluation.auction.price) or tostring(evaluation.auction.price)
-  GameTooltip:AddLine('Auction estimate: '..valueText..' ('..evaluation.auction.source..')',.75,.75,.75)
- else
-  GameTooltip:AddLine('Auction estimate: '..(evaluation.auctionEligible and 'No provider data' or 'Unknown eligibility'),.75,.75,.75)
- end
- if ns.Triage.IsPossibleDisenchant then
-  GameTooltip:AddLine('Disenchant: '..(ns.Triage:IsPossibleDisenchant(item) and 'Possible' or 'Not identified'),.75,.75,.75)
- end
- GameTooltip:AddLine('Protection: '..(protected and 'Protected' or 'Not protected'),.75,.75,.75)
- GameTooltip:AddLine('Manual: '..(manual or 'Automatic'),.75,.75,.75)
- if evaluation.activeQuest then
-  GameTooltip:AddLine('Quest: Active requirement',1,.78,.42)
- elseif #evaluation.questAssociations>0 then
-  GameTooltip:AddLine('Quest: '..#evaluation.questAssociations..' known association(s)',1,.78,.42)
- else
-  GameTooltip:AddLine('Quest: No verified association',.75,.75,.75)
- end
- if evaluation.reservation then
-  GameTooltip:AddLine('Crafting reservation: '..evaluation.reservation,.75,.75,.75)
- end
- if #evaluation.professionUses>0 then
-  GameTooltip:AddLine('Profession: Used by '..evaluation.professionUses[1].profession,.75,.75,.75)
- end
- if evaluation.collection.status~='UNKNOWN' then
-  GameTooltip:AddLine('Collection: '..evaluation.collection.status..' '..(evaluation.collection.kind or ''),.75,.75,.75)
- end
- if evaluation.counts and evaluation.counts.total>0 then
-  GameTooltip:AddLine('Account copies: '..evaluation.counts.total..' ('..evaluation.counts.live..' live, '..evaluation.counts.cached..' cached)',.75,.75,.75)
- end
- if evaluation.note then
-  GameTooltip:AddLine('Personal note: '..evaluation.note,.86,.79,.62)
- end
- local shown=0
- for _,reason in ipairs(evaluation.reasons) do
-  if reason.code~='personal-note' and reason.code~='vendor-value' and reason.code~='account-count' then
-   GameTooltip:AddLine('Reason: '..reason.text,.78,.77,.70)
-   shown=shown+1
-   if shown>=4 then break end
+ if ns.ItemTooltipPresenter then
+  local refresh
+  if ns.ItemTooltipPresenter:CanRefresh(GameTooltip) then
+   refresh=function()
+    local result=GameTooltip:RefreshData()
+    if button.item and button.item.offline then
+     GameTooltip:AddLine('Cached inventory - may be outdated',1,.7,.3)
+    end
+    if button.armoryIndicatorDetails and button.armoryIndicatorDetails~='' then
+     GameTooltip:AddLine('Indicators: '..button.armoryIndicatorDetails,.85,.85,.85)
+    end
+    return result
+   end
   end
- end
- if item.offline then
-  GameTooltip:AddLine('Cached item - may be outdated',1,.7,.3)
+  ns.ItemTooltipPresenter:AppendArmory(GameTooltip,item,refresh)
+ else
+  ns.TriageExplanation:Append(GameTooltip,item)
  end
 end
 local function refreshTriageTooltip(itemID)
@@ -196,7 +166,7 @@ local function refreshTriageTooltip(itemID)
  else
   GameTooltip:SetText(button.item.name or 'Item')
  end
- if mode=='triage' then
+ if ns.Triage then
   addTriageTooltipDetails(button)
  elseif not (issecretvalue and issecretvalue(button.item.quality)) and button.item.quality==0 then
   addVendorTooltipDetails(button.item,getVendorPrice(button.item))
@@ -229,6 +199,7 @@ local function makeSlot(live,item)
  else
   b=CreateFrame('Button',nil,content)
  end
+ b._armoryTriageTooltipOwner=true
  b:SetSize(SIZE,SIZE)
  local bg=b:CreateTexture(nil,'BACKGROUND');bg:SetAllPoints();bg:SetColorTexture(.08,.09,.11,.96)
  local icon=b.icon
@@ -270,11 +241,11 @@ local function makeSlot(live,item)
   b:HookScript('OnEnter',function(self)
    if not self.item then return end
    selectedTriageButton=self
-   if mode=='triage' and ns.Triage then
-    selectedTriageItem=self.item
-    addTriageTooltipDetails(self)
-   elseif not (issecretvalue and issecretvalue(self.item.quality)) and self.item.quality==0 then
-    addVendorTooltipDetails(self.item,getVendorPrice(self.item))
+    if ns.Triage then
+     selectedTriageItem=self.item
+     addTriageTooltipDetails(self)
+    elseif not (issecretvalue and issecretvalue(self.item.quality)) and self.item.quality==0 then
+     addVendorTooltipDetails(self.item,getVendorPrice(self.item))
    end
    if self.armoryIndicatorDetails and self.armoryIndicatorDetails~='' then
     GameTooltip:AddLine('Indicators: '..self.armoryIndicatorDetails,.85,.85,.85)

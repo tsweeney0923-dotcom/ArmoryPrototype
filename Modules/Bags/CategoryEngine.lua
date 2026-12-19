@@ -15,6 +15,17 @@ local EXPORT_HEADER='ARMORYCATEGORIES1'
 local QUALITY_NAMES={poor=0,junk=0,common=1,uncommon=2,rare=3,epic=4,legendary=5,artifact=6,heirloom=7}
 
 local function secret(v) return type(issecretvalue)=='function' and issecretvalue(v)==true end
+function C:InvalidateSearchMetadata(reference)
+ if ns.ItemClassification then
+  return ns.ItemClassification:Invalidate(reference)
+ end
+end
+local metadataEvents=CreateFrame('Frame')
+metadataEvents:RegisterEvent('BAG_UPDATE_DELAYED')
+metadataEvents:RegisterEvent('BANK_TABS_CHANGED')
+metadataEvents:RegisterEvent('PLAYERBANKSLOTS_CHANGED')
+metadataEvents:RegisterEvent('PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED')
+metadataEvents:SetScript('OnEvent',function() C:InvalidateSearchMetadata() end)
 local function isBuiltin(name)
  if C.legacyAliases and C.legacyAliases[name] then return true end
  for _,builtin in ipairs(C.builtinOrder) do if builtin==name then return true end end
@@ -97,6 +108,9 @@ function C:SetViewMode(mode)
 end
 
 function C:PackCategoryBlocks(blocks,viewportWidth,horizontalSpacing,verticalSpacing)
+ if ns.CategoryPacking and ns.CategoryPacking.Pack then
+  return ns.CategoryPacking:Pack(blocks,viewportWidth,horizontalSpacing,verticalSpacing)
+ end
  local placed,totalHeight={},0
  for index,block in ipairs(blocks) do
   local bestX,bestY=0,math.huge
@@ -317,20 +331,6 @@ function C:ValidateRule(rule)
  return true
 end
 
-local metadataCache,metadataCacheSize={},0
-function C:InvalidateSearchMetadata()
- metadataCache={}
- metadataCacheSize=0
-end
-local metadataEvents=CreateFrame('Frame')
-metadataEvents:RegisterEvent('GET_ITEM_INFO_RECEIVED')
-metadataEvents:RegisterEvent('ITEM_DATA_LOAD_RESULT')
-metadataEvents:RegisterEvent('BAG_UPDATE_DELAYED')
-metadataEvents:RegisterEvent('BANK_TABS_CHANGED')
-metadataEvents:RegisterEvent('PLAYERBANKSLOTS_CHANGED')
-metadataEvents:RegisterEvent('PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED')
-metadataEvents:SetScript('OnEvent',function() C:InvalidateSearchMetadata() end)
-
 local function itemFields(item)
  local fields={}
  local name=item.name
@@ -339,42 +339,24 @@ local function itemFields(item)
  if type(quality)=='number' and not secret(quality) then fields.quality=quality end
  local id=item.id
  if type(id)=='number' and not secret(id) then
-  local fn=(C_Item and C_Item.GetItemInfo) or GetItemInfo
-  if type(fn)=='function' then
-   local infoKey=not secret(item.link) and type(item.link)=='string' and item.link~='' and item.link or id
-   local info=metadataCache[infoKey]
-   if not info then
-    local ok,infoName,_,infoQuality,level,_,class,subclass,_,equipLoc,_,_,classID,subclassID,bindType,expansionID,_,crafting=pcall(fn,infoKey)
-    if ok then
-     info={infoName,infoQuality,level,class,subclass,equipLoc,classID,subclassID,bindType,expansionID,crafting}
-     if not secret(infoName) and type(infoName)=='string' and infoName~=''
-      and not secret(classID) and type(classID)=='number' then
-      if metadataCacheSize>=2048 then C:InvalidateSearchMetadata() end
-      metadataCache[infoKey]=info
-      metadataCacheSize=metadataCacheSize+1
-     end
-
-    end
+  local facts=ns.ItemClassification and ns.ItemClassification:GetItemFacts(item)
+  if facts then
+   if not fields.name and type(facts.itemName)=='string' then fields.name=facts.itemName:lower() end
+   if fields.quality==nil and type(facts.quality)=='number' then fields.quality=facts.quality end
+   if type(facts.itemLevel)=='number' then fields.ilvl=facts.itemLevel end
+   if type(facts.itemType)=='string' then fields.type=facts.itemType:lower() end
+   if type(facts.itemSubType)=='string' then fields.subtype=facts.itemSubType:lower() end
+   if type(facts.equipSlot)=='string' then
+    local localized=_G[facts.equipSlot]
+    fields.slot=facts.equipSlot:lower()..' '..(type(localized)=='string' and localized:lower() or '')
    end
-   if info then
-    local infoName,infoQuality,level,class,subclass,equipLoc,classID,subclassID,bindType,expansionID,crafting=unpack(info,1,11)
-    if not fields.name and type(infoName)=='string' and not secret(infoName) then fields.name=infoName:lower() end
-    if fields.quality==nil and type(infoQuality)=='number' and not secret(infoQuality) then fields.quality=infoQuality end
-    if type(level)=='number' and not secret(level) then fields.ilvl=level end
-    if type(class)=='string' and not secret(class) then fields.type=class:lower() end
-    if type(subclass)=='string' and not secret(subclass) then fields.subtype=subclass:lower() end
-    if type(equipLoc)=='string' and not secret(equipLoc) and equipLoc~='' then
-     local localized=_G[equipLoc]
-     fields.slot=equipLoc:lower()..' '..(type(localized)=='string' and localized:lower() or '')
-    end
-    if type(classID)=='number' and not secret(classID) then fields.classID=classID end
-    if type(subclassID)=='number' and not secret(subclassID) then fields.subclassID=subclassID end
-    if type(bindType)=='number' and not secret(bindType) then fields.bindType=bindType end
-    if type(crafting)=='boolean' and not secret(crafting) then fields.crafting=crafting end
-    if type(expansionID)=='number' and not secret(expansionID) then
-     local expansion=_G['EXPANSION_NAME'..expansionID]
-     if type(expansion)=='string' and not secret(expansion) then fields.expansion=expansion:lower() end
-    end
+   if type(facts.classID)=='number' then fields.classID=facts.classID end
+   if type(facts.subclassID)=='number' then fields.subclassID=facts.subclassID end
+   if type(facts.bindType)=='number' then fields.bindType=facts.bindType end
+   if type(facts.isCraftingReagent)=='boolean' then fields.crafting=facts.isCraftingReagent end
+   if type(facts.expansionID)=='number' then
+    local expansion=_G['EXPANSION_NAME'..facts.expansionID]
+    if type(expansion)=='string' and not secret(expansion) then fields.expansion=expansion:lower() end
    end
   end
  end

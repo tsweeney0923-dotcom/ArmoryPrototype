@@ -182,6 +182,8 @@ namespace.MinimapModule = {
     RefreshAppearance = function() end,
 }
 
+local schemaChunk = assert(loadfile('Core/Profiles/ProfileSchema.lua'))
+schemaChunk('ArmoryPrototype', namespace)
 loadAddonFile('Core/ProfileManager.lua')
 local manager = namespace.ProfileManager
 local defaultSettingsBefore = manager:Initialize().profiles.Default.settings

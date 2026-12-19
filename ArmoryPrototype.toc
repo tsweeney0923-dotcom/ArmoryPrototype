@@ -7,6 +7,13 @@
 Character\SpecPresets.lua
 
 Core\Shared.lua
+Core\Compatibility\ItemAPI.lua
+Core\Profiles\ProfileSchema.lua
+Core\Values\ItemValue.lua
+Core\UI\WindowBounds.lua
+Core\UI\WindowDrag.lua
+Core\UI\WindowResize.lua
+Core\UI\WindowFocus.lua
 Core\Settings.lua
 Core\EnhancedQoL.lua
 Core\EnhancedQoLPlus.lua
@@ -20,11 +27,19 @@ Core\QuestTrackerController.lua
 
 UI\Theme.lua
 UI\PanelTemplate.lua
+Core\Items\ItemClassification.lua
+Modules\Bags\Inventory\ItemIdentity.lua
 Modules\Bags\InventoryData.lua
 Modules\Bags\BankData.lua
 Modules\Bags\InventoryCategories.lua
+Modules\Bags\Categories\CategoryPacking.lua
 Modules\Bags\CategoryEngine.lua
+Modules\Bags\Bank\BankSnapshotSafety.lua
+Modules\Bags\Triage\TriagePersistence.lua
 Modules\Bags\Triage.lua
+Modules\Bags\Triage\TriageValuation.lua
+Modules\Bags\Triage\TriageExplanation.lua
+Core\UI\ItemTooltipPresenter.lua
 Modules\Bags\ItemLocations.lua
 Modules\Bags\InventoryWindow.lua
 Modules\Bags\BankWindow.lua

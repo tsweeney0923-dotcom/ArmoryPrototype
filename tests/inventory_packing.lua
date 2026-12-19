@@ -94,7 +94,11 @@ C_Item={
   if type(id)=='string' then id=tonumber(id:match('%d+')) end
   local expansion=({[1]=8,[2]=9,[3]=10})[id]
   local subtype=({[4]='Herb',[5]='Cloth'})[id] or 'Plate'
-  return 'Item '..id,'item:'..id,2,id*10,1,'Armor',subtype,1,'INVTYPE_CHEST',1,0,4,1,2,expansion
+  local classID=({[4]=7,[5]=7})[id] or 4
+  local subclassID=({[4]=9,[5]=5})[id] or 1
+  local className=classID==7 and 'Trade Goods' or 'Armor'
+  local equipLoc=classID==7 and '' or 'INVTYPE_CHEST'
+  return 'Item '..id,'item:'..id,2,id*10,1,className,subtype,1,equipLoc,1,0,classID,subclassID,0,expansion
  end
 }
 ArmoryPrototypeDB={inventoryUI={
@@ -116,6 +120,7 @@ function ns.InventoryData:GetCharacters() return {['Current-Realm']={}} end
 function ns.InventoryData:GetNewItems() return {} end
 function ns.InventoryData:Capture() return captureSuccess,'not available' end
 local function load(path) assert(loadfile(path))('ArmoryPrototype',ns) end
+load('Core/Items/ItemClassification.lua')
 load('Modules/Bags/InventoryCategories.lua')
 load('Modules/Bags/CategoryEngine.lua')
 assert(type(ns.InventoryCategories.AllItemsGroupKey)=='function'
@@ -147,6 +152,7 @@ local count=0
 for _,frame in ipairs(frames) do
  if frame.item and frame.shown then
   count=count+1
+  assert(frame._armoryTriageTooltipOwner, 'inventory item buttons must identify their tooltip context')
   assert(frame.width==36 and frame.height==36, 'packing must not stretch icons')
  end
 end
