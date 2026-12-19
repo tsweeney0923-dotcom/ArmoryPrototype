@@ -2,21 +2,21 @@
 
 ## Delivery status
 
-The focused PR #20 follow-up is recorded in
-[PR20_STABILIZATION_REPORT.md](PR20_STABILIZATION_REPORT.md), including API
-evidence, exact local validation and the still-unresolved selling stop condition.
+The historical focused PR #20 follow-up is recorded in
+[PR20_STABILIZATION_REPORT.md](PR20_STABILIZATION_REPORT.md). Its selling blocker
+is superseded by the explicit policy decision and native implementation in
+[PR20_NATIVE_JUNK_SELLING.md](PR20_NATIVE_JUNK_SELLING.md).
 
-**BLOCKED / DRAFT ONLY.** Independently safe UI, pagination, documentation and
-validation work is complete. Triage retirement removes the safety authority
-formerly required by automatic grey selling. No verified replacement establishes
-quest associations, equipment-set membership, collectible status, reservations
-and historical item identity. Selling fails closed; its misleading switch is
-removed and Settings explains the pause. This is a functionality-loss blocker,
-not an approved replacement. Do not merge or deploy this branch.
+**DRAFT / RETAIL ACCEPTANCE PENDING.** The user explicitly removed historical
+Triage protection requirements from automatic junk selling. Auto Sell Junk is
+restored using the existing opt-in `sellGrey` preference and Blizzard's native
+API, with merchant-session and combat guards. Historical data is retained and
+is not selling authority. No ItemSafety service or per-item seller is introduced.
+Do not merge or deploy this branch.
 
 **VERIFIED** means inspected source or completed local tests. **INFERRED** means
 a conclusion from that evidence. **UNVERIFIED** includes all Retail rendering and
-runtime behavior. **PROPOSED** includes resolving the selling blocker and any
+runtime behavior. **PROPOSED** includes any
 future artwork consumers. Mocked tests are not in-game verification.
 
 ## A. Starting repository state
@@ -99,8 +99,8 @@ Other owned interfaces converted:
 
 Two-choice preferences use segments; multi-choice preferences use dropdowns;
 numeric preferences use sliders. Existing Apply/Reset/profile behavior remains.
-Triage controls and the nonfunctional Sell Grey switch are removed, not hidden
-behind a new enablement flag. Secure Action Bar `CheckButton` frames are gameplay
+Triage controls remain removed. The restored Auto Sell Junk toggle uses the
+existing `sellGrey` key, with no secondary enablement flag. Secure Action Bar `CheckButton` frames are gameplay
 buttons, not boolean configuration, and remain untouched.
 
 ## G. Settings layout corrections
@@ -155,12 +155,11 @@ and item-location append/refresh remain. Legacy Triage view selections fall
 back to Categories without rewriting stored layout fields. The obsolete
 presenter's invalid Retail hook is no longer an active initialization path.
 
-**BLOCKER:** automatic grey selling depended on `Triage:CanAutoVendor`.
-Its merchant invocation and algorithm are removed rather than bypassing
-protection. The existing saved preference/setter is retained for compatibility;
-there is no active selling control or unsafe fallback. Auto Repair remains.
-This retirement is not accepted as functionality-preserving until the blocker
-is resolved or the loss is explicitly authorized.
+Automatic grey selling formerly depended on `Triage:CanAutoVendor`.
+The user explicitly removed that policy from this feature. Its replacement is
+a single native request per valid merchant session, controlled only by the
+existing `sellGrey` preference. There is no custom eligibility authority or
+manual fallback. Historical Triage records remain unchanged. Auto Repair remains.
 
 ## J. Shared services preserved
 
@@ -308,13 +307,14 @@ Do not modify live SavedVariables or auto-reload the client.
 - [ ] General: module ON/OFF and Blizzard restoration, existing profiles,
   Action Bar positions/keybindings, Whispers, optional-art independence and
   no Lua errors.
-- [ ] Resolve/authorize the automatic-grey-selling blocker before release;
-  confirm Auto Repair remains safe. No automatic sales are expected in this draft.
+- [ ] Test opt-in native junk selling, OFF/missing behavior, session closure,
+  repeated events and combat; confirm Auto Repair remains independent.
 
 ## R. Remaining risks
 
-Automatic grey selling is a genuine unresolved functionality blocker. No
-speculative sale algorithm or replacement Triage system was added.
+The historical selling-policy blocker is resolved by the user's explicit
+decision, not by proving a new Triage safety authority. Native selling runtime
+acceptance is pending; no replacement Triage system was added.
 All Retail visuals, textures, event timing, secret-value behavior, combat/taint,
 client restore behavior and real reload persistence remain **UNVERIFIED**.
 Unused images are reserved, not missing implemented consumers. Backup recovery
@@ -325,7 +325,7 @@ was not tested. Broad audits or unrelated fixes were not performed.
 Published one consolidated **draft** PR targeting main:
 [PR #20](https://github.com/tsweeney0923-dotcom/ArmoryPrototype/pull/20).
 The feature branch was pushed successfully; the initial stalled transport was
-stopped and the bounded HTTP/1.1 retry succeeded. The selling blocker remains
-explicit in the PR body; this is not merge-ready.
+stopped and the bounded HTTP/1.1 retry succeeded. The native selling correction
+is documented separately; this is not merge-ready until Retail acceptance.
 No merge, automatic merge, live deployment, SavedVariables change or backup
 deletion is permitted or performed.

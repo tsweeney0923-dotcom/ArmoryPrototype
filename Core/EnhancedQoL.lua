@@ -1,9 +1,10 @@
--- Armory Enhanced QoL: presentation-only conveniences, not a ModuleManager module.
+-- Armory Enhanced QoL: merchant automation and status, not a ModuleManager module.
 local _, ns = ...
 ns.EnhancedQoL = ns.EnhancedQoL or {}
 local Q = ns.EnhancedQoL
 local panel, label
 local atMerchant = false
+local merchantSession, junkSaleScheduled = 0, false
 -- Merchant automation preferences are opt-in and stored alongside existing QoL settings.
 local function prefs()
     ArmoryPrototypeDB = ArmoryPrototypeDB or {}
@@ -19,6 +20,41 @@ end
 local function safeNumber(v)
     if isSecret(v) then return nil end
     if type(v) == 'number' and v == v and v ~= math.huge and v ~= -math.huge then return v end
+end
+local function scheduleJunkSale()
+    local selected = prefs().sellGrey
+    if junkSaleScheduled or isSecret(selected) or selected ~= true then return end
+    junkSaleScheduled = true
+    if not C_Timer or type(C_Timer.After) ~= 'function' then
+        print('Armory QoL: junk selling timer unavailable; sale skipped.')
+        return
+    end
+    local session = merchantSession
+    C_Timer.After(0, function()
+        if session ~= merchantSession or not atMerchant then return end
+        local current = prefs().sellGrey
+        if isSecret(current) or current ~= true then return end
+        if type(InCombatLockdown) ~= 'function' then
+            print('Armory QoL: combat state unavailable; junk sale skipped.')
+            return
+        end
+        if InCombatLockdown() then return end
+        if not MerchantFrame or type(MerchantFrame.IsShown) ~= 'function' then
+            print('Armory QoL: merchant state unavailable; junk sale skipped.')
+            return
+        end
+        local shown = MerchantFrame:IsShown()
+        if isSecret(shown) or type(shown) ~= 'boolean' then
+            print('Armory QoL: merchant visibility unavailable; junk sale skipped.')
+            return
+        end
+        if not shown then return end
+        if type(C_MerchantFrame) ~= 'table' or type(C_MerchantFrame.SellAllJunkItems) ~= 'function' then
+            print('Armory QoL: native junk selling API unavailable; sale skipped.')
+            return
+        end
+        C_MerchantFrame.SellAllJunkItems()
+    end)
 end
 local function autoRepair()
     local mode = prefs().repairMode
@@ -292,8 +328,19 @@ events:SetScript('OnEvent', function(_, event, itemID)
         end
         return
     end
-    if event == 'MERCHANT_SHOW' then atMerchant = true; autoRepair()
-    elseif event == 'MERCHANT_CLOSED' then atMerchant = false end
+    if event == 'MERCHANT_SHOW' then
+        if not atMerchant then
+            merchantSession = merchantSession + 1
+            junkSaleScheduled = false
+            atMerchant = true
+        end
+        autoRepair()
+        scheduleJunkSale()
+    elseif event == 'MERCHANT_CLOSED' then
+        atMerchant = false
+        merchantSession = merchantSession + 1
+        junkSaleScheduled = false
+    end
     if not panel then build() end
     Q:Refresh()
 end)

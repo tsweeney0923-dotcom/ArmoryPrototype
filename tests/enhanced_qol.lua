@@ -152,6 +152,161 @@ end
 
 print = originalPrint
 
+local function merchantCase(preference)
+  local state = {visible = true, combat = false, sales = 0, repairs = 0, pending = {}, messages = {}}
+  local historical = {protected = {['id:123'] = true}, reservations = {['123'] = 7},
+    manual = {['id:123'] = 'KEEP'}, unknown = {retained = true}}
+  local savedDB = {enhancedQoL = {sellGrey = preference, repairMode = 'personal', retained = 'keep'},
+    triage = historical, profiles = {Archive = {triage = historical}}}
+  print = function(message) state.messages[#state.messages + 1] = message end
+  InCombatLockdown = function() return state.combat end
+  MerchantFrame = {IsShown = function() return state.visible end}
+  C_MerchantFrame = {SellAllJunkItems = function(...)
+    assert(select('#', ...) == 0, 'native junk selling takes no arguments')
+    state.sales = state.sales + 1
+  end}
+  CanMerchantRepair = function() return true end
+  GetRepairAllCost = function() return 500, true end
+  GetMoney = function() return 500 end
+  RepairAllItems = function() state.repairs = state.repairs + 1 end
+  C_Container = {UseContainerItem = function() error('manual item selling is forbidden') end}
+  local namespace, eventFrames = loadModule('Core/EnhancedQoL.lua', {}, savedDB)
+  C_Timer = {After = function(seconds, callback)
+    assert(seconds == 0, 'selling must wait only until the next timer update')
+    state.pending[#state.pending + 1] = callback
+  end}
+  state.q = namespace.EnhancedQoL
+  state.fire = function(event) eventFrames[1].OnEvent(eventFrames[1], event) end
+  state.flush = function()
+    local pending = state.pending
+    state.pending = {}
+    for _, callback in ipairs(pending) do callback() end
+  end
+  state.assertHistory = function()
+    assert(savedDB.triage == historical and savedDB.profiles.Archive.triage == historical
+      and historical.protected['id:123'] and historical.reservations['123'] == 7
+      and historical.manual['id:123'] == 'KEEP' and historical.unknown.retained
+      and savedDB.enhancedQoL.retained == 'keep',
+      'native automation must not rewrite historical or unknown SavedVariables')
+  end
+  return state
+end
+
+local merchant = merchantCase(true)
+merchant.fire('MERCHANT_SHOW')
+merchant.fire('MERCHANT_SHOW')
+assert(#merchant.pending == 1 and merchant.sales == 0,
+  'ON must schedule exactly one deferred native request per merchant session')
+merchant.flush()
+assert(merchant.sales == 1, 'ON must invoke native selling despite historical protections')
+merchant.fire('MERCHANT_SHOW')
+assert(#merchant.pending == 0, 'a completed session must not queue another sale')
+merchant.flush()
+assert(merchant.sales == 1, 'repeated merchant events must not repeat a native request')
+merchant.assertHistory()
+merchant.fire('MERCHANT_CLOSED')
+merchant.fire('MERCHANT_SHOW')
+merchant.flush()
+assert(merchant.sales == 2, 'reopening must create a fresh merchant session')
+
+for _, preference in ipairs({false, 'true', 1, 'secret'}) do
+  merchant = merchantCase(preference)
+  merchant.fire('MERCHANT_SHOW')
+  assert(#merchant.pending == 0, 'OFF/invalid preferences must not queue any selling work')
+  merchant.flush()
+  assert(merchant.sales == 0 and #merchant.pending == 0 and merchant.repairs == 1,
+    'only explicit true may schedule selling; Auto Repair remains independent')
+  merchant.assertHistory()
+end
+merchant = merchantCase(nil)
+assert(merchant.q:GetMerchantPreferences().sellGrey == false, 'missing preference defaults OFF')
+merchant.fire('MERCHANT_SHOW')
+assert(#merchant.pending == 0 and merchant.sales == 0 and merchant.repairs == 1)
+
+merchant = merchantCase(true)
+merchant.fire('MERCHANT_SHOW')
+merchant.fire('MERCHANT_CLOSED')
+merchant.flush()
+assert(merchant.sales == 0, 'closing must invalidate pending execution')
+merchant = merchantCase(true)
+merchant.fire('MERCHANT_SHOW')
+local stale = merchant.pending[1]
+merchant.fire('MERCHANT_CLOSED')
+merchant.fire('MERCHANT_SHOW')
+stale()
+assert(merchant.sales == 0, 'an old callback must not act in a reopened merchant session')
+merchant.pending[2]()
+assert(merchant.sales == 1)
+
+for _, case in ipairs({
+  {function(state) state.visible = false end},
+  {function(state) state.visible = 'secret' end, 'merchant visibility unavailable'},
+  {function(state) state.visible = nil end, 'merchant visibility unavailable'},
+  {function(state) state.combat = true end},
+  {function() MerchantFrame = nil end, 'merchant state unavailable'},
+  {function() InCombatLockdown = nil end, 'combat state unavailable'},
+  {function() C_MerchantFrame = nil end, 'native junk selling API unavailable'},
+  {function() C_MerchantFrame.SellAllJunkItems = nil end, 'native junk selling API unavailable'},
+}) do
+  merchant = merchantCase(true)
+  merchant.fire('MERCHANT_SHOW')
+  case[1](merchant)
+  merchant.flush()
+  assert(merchant.sales == 0, 'invalid runtime state/API must prevent selling')
+  assert(merchant.repairs == 1, 'queued selling failure must not prevent Auto Repair')
+  if case[2] then
+    assert(#merchant.messages == 1 and merchant.messages[1]:find(case[2], 1, true),
+      'unavailable APIs/state must be reported explicitly')
+  end
+end
+merchant = merchantCase(true)
+merchant.combat = true
+merchant.fire('MERCHANT_SHOW')
+merchant.flush()
+merchant.combat = false
+merchant.fire('PLAYER_REGEN_ENABLED')
+assert(merchant.sales == 0 and merchant.repairs == 0 and #merchant.pending == 0,
+  'combat must block both actions and must not trigger a later unsolicited sale')
+merchant = merchantCase(true)
+C_Timer = nil
+merchant.fire('MERCHANT_SHOW')
+assert(merchant.sales == 0 and merchant.repairs == 1 and #merchant.messages == 1,
+  'missing timer must be reported without blocking repair')
+
+merchant = merchantCase(true)
+merchant.fire('MERCHANT_SHOW')
+merchant.q:SetSellGrey(false)
+merchant.flush()
+assert(merchant.sales == 0, 'execution must re-read the effective preference')
+merchant = merchantCase(true)
+merchant.fire('MERCHANT_SHOW')
+ArmoryPrototypeDB.enhancedQoL = {sellGrey = false, repairMode = 'off'}
+merchant.flush()
+assert(merchant.sales == 0, 'a replacement preference store must not use a captured old value')
+
+merchant = merchantCase(true)
+C_MerchantFrame.SellAllJunkItems = function()
+  merchant.sales = merchant.sales + 1
+  error('native sale failure')
+end
+merchant.fire('MERCHANT_SHOW')
+local nativeOK, nativeError = pcall(merchant.flush)
+assert(not nativeOK and nativeError:find('native sale failure', 1, true),
+  'native errors must surface, not be suppressed as successful sales')
+merchant.fire('MERCHANT_SHOW')
+assert(merchant.sales == 1 and #merchant.pending == 0, 'a failed native request must not be retried')
+
+local sellingSourceFile = assert(io.open('Core/EnhancedQoL.lua', 'r'))
+local sellingSource = sellingSourceFile:read('*a')
+sellingSourceFile:close()
+local sellingFunction = assert(sellingSource:match('local function scheduleJunkSale%(%)(.-)local function autoRepair'))
+assert(not sellingSource:find('Triage', 1, true) and not sellingSource:find('ItemSafety', 1, true)
+  and not sellingSource:find('UseContainerItem', 1, true)
+  and not sellingFunction:find('C_Container', 1, true),
+  'automatic native selling must not depend on retired authorities or iterate bags')
+print = originalPrint
+C_MerchantFrame, MerchantFrame, C_Container = nil, nil, nil
+
 local ns = {GetSetting = function() return false end}
 frames = {}
 CreateFrame = makeFrame
@@ -199,7 +354,7 @@ C_Container.UseContainerItem = function() sold = sold + 1 end
 qol.EnhancedQoL:SetSellGrey(true)
 qolFrames[1].OnEvent(qolFrames[1], 'MERCHANT_SHOW')
 assert(sold == 0 and ArmoryPrototypeDB.enhancedQoL.sellGrey == true,
-  'retired selling must fail closed without erasing the saved preference')
+  'unavailable scheduling must not fall back to manual selling or erase the preference')
 qolFrames[1].OnEvent(qolFrames[1], 'MERCHANT_CLOSED')
 local scheduled = {}
 C_Timer = {After = function(_, callback) scheduled[#scheduled + 1] = callback end}

@@ -1,5 +1,11 @@
 # PR #20 focused stabilization
 
+This is the historical report for `38131c3ed7868f06c0166023953efb66de015793`.
+The later user-authorized native selling correction supersedes its selling
+blocker and protection requirements; see
+[PR20_NATIVE_JUNK_SELLING.md](PR20_NATIVE_JUNK_SELLING.md).
+The original evidence below is retained, not presented as the current seller state.
+
 **BLOCKED / DRAFT ONLY.** The independent Resource Monitor, pagination and
 Settings corrections are locally validated. Automatic grey selling is **not
 restored**: the required complete collection-safety evidence was not established.

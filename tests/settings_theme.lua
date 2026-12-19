@@ -441,6 +441,40 @@ assert(window.contentScroll:GetVerticalScroll() == 0
     and window.contentScroll:GetHorizontalScroll() == 0,
     'changing categories must reset content scrolling')
 
+local historical = {protected = {['id:123'] = true}, reservations = {['123'] = 3}, retained = true}
+ArmoryPrototypeDB.triage = historical
+ArmoryPrototypeDB.enhancedQoL = {repairMode = 'off', retained = true}
+assert(loadfile('Core/EnhancedQoL.lua'))('ArmoryPrototype', ns)
+ns.ProfileManager = initialProfileManager
+assert(ns.OpenSettingsPage('Enhanced QoL', 'Inventory'))
+local sellJunk = assert(buttonStartingWith('Auto Sell Junk'))
+assert(sellJunk.controlKind == 'toggle' and not sellJunk.checked
+    and ArmoryPrototypeDB.enhancedQoL.sellGrey == false, 'missing selling preference must render OFF')
+sellJunk.scripts.OnClick(sellJunk)
+apply.scripts.OnClick(apply)
+assert(ArmoryPrototypeDB.enhancedQoL.sellGrey == true and buttonStartingWith('Auto Sell Junk').checked,
+    'the existing toggle and Apply must preserve the actual sellGrey preference')
+initialProfileManager:ApplyProfile('Layout B')
+assert(ArmoryPrototypeDB.enhancedQoL.sellGrey == true and buttonStartingWith('Auto Sell Junk').checked,
+    'profile switching must retain account-wide selling ownership')
+ns.EnhancedQoL:SetSellGrey(false)
+initialProfileManager:ApplyProfile('Layout A')
+assert(not buttonStartingWith('Auto Sell Junk').checked,
+    'profile switching must refresh controls from the effective preference')
+buttonStartingWith('Auto Sell Junk').scripts.OnClick(buttonStartingWith('Auto Sell Junk'))
+assert(loadfile('Core/EnhancedQoL.lua'))('ArmoryPrototype', ns)
+assert(ns.EnhancedQoL:GetMerchantPreferences().sellGrey == true,
+    'module reload must retain the explicit saved choice')
+assert(ArmoryPrototypeDB.triage == historical and historical.protected['id:123']
+    and historical.reservations['123'] == 3 and ArmoryPrototypeDB.enhancedQoL.retained,
+    'Settings integration must preserve historical and unknown fields')
+sellJunk = assert(buttonStartingWith('Auto Sell Junk'))
+local repairControl = assert(buttonStartingWith('Auto Repair'))
+local capacityControl = assert(buttonStartingWith('Inventory Capacity'))
+assert(repairControl.points.TOPLEFT[5] - repairControl.height - sellJunk.points.TOPLEFT[5] >= 7
+    and sellJunk.points.TOPLEFT[4] - capacityControl.points.TOPLEFT[4] - capacityControl.width >= 16,
+    'the restored toggle must have clear vertical and horizontal gaps from adjacent controls')
+
 ns.ModuleManager, ns.ProfileManager, ns.MinimapModule, ns.QuestTrackerController = nil, nil, nil, nil
 GetSpecialization = function() return nil end
 ns.DefaultOrder = function() return {'Haste', 'Crit', 'Mastery', 'Versatility'} end

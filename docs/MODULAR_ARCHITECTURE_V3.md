@@ -28,14 +28,17 @@ ItemClassification, ItemValue, InventoryIdentity and BankSnapshotSafety remain.
 CategoryEngine extends `ns.InventoryCategories`; it is not a separate namespace.
 Historical Triage saved records are neither migrated nor deleted.
 
-Automatic grey selling is **blocked** after removing its former Triage safety
-authority. It fails closed, the misleading toggle is removed, and Settings
-explains the pause. Auto Repair remains. This branch is not merge/deployment-ready:
-restoring safe selling or authorizing its retirement requires a separate decision.
-The focused PR #20 investigation did not establish complete collection-safety
-evidence; no speculative ItemSafety service or transaction loop was introduced.
-See [PR20_STABILIZATION_REPORT.md](PR20_STABILIZATION_REPORT.md) for the safety
-stop condition, pinned API evidence and acceptance requirements.
+The user explicitly retired historical Triage protection requirements from
+automatic junk selling. The existing account-wide `enhancedQoL.sellGrey` toggle
+alone opts into `C_MerchantFrame.SellAllJunkItems()` on `MERCHANT_SHOW`; a missing
+preference defaults OFF and explicit saved choices are retained across profiles.
+Native selling runs at most once per merchant session, outside combat, after
+rechecking the current preference and visible merchant. Closure invalidates
+pending callbacks. Blizzard owns junk classification; historical records are
+preserved but not consulted. No ItemSafety service or manual selling loop exists.
+Auto Repair remains independent. See
+[PR20_NATIVE_JUNK_SELLING.md](PR20_NATIVE_JUNK_SELLING.md) for pinned API evidence
+and pending Retail acceptance. PR #20 remains draft; no merge or deployment.
 
 ## Deferred extraction
 
