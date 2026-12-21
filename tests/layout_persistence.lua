@@ -87,12 +87,25 @@ function methods:SetClampedToScreen() end
 function methods:EnableMouse() end
 function methods:RegisterForDrag() end
 function methods:RegisterForClicks() end
+function methods:SetTexture(texture) self.texture = texture end
+function methods:SetAttribute(key, value)
+    assert(not (inCombat and self.protected), 'protected attribute changed during combat')
+    self.attributes = self.attributes or {}; self.attributes[key] = value
+end
+function methods:GetAttribute(key) return self.attributes and self.attributes[key] end
 
 UIParent = widget()
 UIParent.root = true
 UIParent.scale = .8
 UIParent:SetSize(1200, 800)
-CreateFrame = function(_, _, parent) return widget(parent) end
+CreateFrame = function(_, _, parent, template)
+    local frame = widget(parent)
+    if template == 'SecureActionButtonTemplate' then
+        frame.protected = true
+        parent.protected = true
+    end
+    return frame
+end
 
 local function load(path)
     local chunk, err = loadfile(path)
@@ -124,6 +137,14 @@ load('Core/ThemeManager.lua')
 load('Core/UI/SettingsControls.lua')
 load('UI/LayoutEditor.lua')
 local manager, profiles, editor = namespace.LayoutManager, namespace.ProfileManager, namespace.LayoutEditor
+load('Modules/UtilityBar/ClassificationData.lua')
+load('Modules/UtilityBar/Classification.lua')
+load('Modules/UtilityBar/UtilityBar.lua')
+namespace.UtilityBar:Discover()
+namespace.UtilityBar:GetConfig().showEmpty=true
+assert(namespace.UtilityBar:Refresh())
+local utility = manager.frames.UtilityBar
+assert(utility and utility.protected, 'the real Utility Bar root must be registered with LayoutManager')
 
 local function bar(id, scale, x, y)
     local frame = widget(UIParent)
@@ -176,9 +197,15 @@ overlay.scripts.OnDragStart(overlay)
 overlay:ClearAllPoints()
 overlay:SetPoint('CENTER', UIParent, 'CENTER', 250, -120)
 overlay.scripts.OnDragStop(overlay)
+overlay = editor.overlays.UtilityBar
+overlay.scripts.OnDragStart(overlay)
+overlay:ClearAllPoints()
+overlay:SetPoint('CENTER', UIParent, 'CENTER', 135, -95)
+overlay.scripts.OnDragStop(overlay)
 local selectedX, selectedY = center(first)
 local secondX, secondY = center(second)
 local microX, microY = center(micro)
+local utilityX, utilityY = center(utility)
 editor:Close(true)
 assert(not editor.active)
 near(ArmoryPrototypeDB.layouts.ActionBar1[4], 220)
@@ -189,12 +216,18 @@ near(ArmoryPrototypeDB.layouts.ActionBar2[4], -90)
 near(ArmoryPrototypeDB.layouts.ActionBar2[5], 35)
 near(ArmoryPrototypeDB.layouts.BlizzardMicroMenu[4], 250)
 near(ArmoryPrototypeDB.layouts.BlizzardMicroMenu[5], -120)
+near(profiles:GetProfileSettings('Layout A').layouts.UtilityBar[4], 135)
+near(profiles:GetProfileSettings('Layout A').layouts.UtilityBar[5], -95)
 
 -- A frame registered after Apply must use the newly committed positions.
 local late = bar('ActionBar1', .75, 12, 24)
 local x, y = center(late)
 near(x, selectedX); near(y, selectedY)
 manager:Register('ActionBar1', first)
+local reloadedUtility = bar('UtilityBar', 1, 0, -190)
+x, y = center(reloadedUtility)
+near(x, utilityX); near(y, utilityY)
+manager:Register('UtilityBar', utility)
 
 assert(profiles:SelectAndApplyCharacterProfile('Layout B'))
 assert(profiles:SelectAndApplyCharacterProfile('Layout A'))
@@ -204,6 +237,8 @@ x, y = center(second)
 near(x, secondX); near(y, secondY)
 x, y = center(micro)
 near(x, microX); near(y, microY)
+x, y = center(utility)
+near(x, utilityX); near(y, utilityY)
 near(first:GetScale(), .75); near(second:GetScale(), 1.25)
 assert(first:IsShown() and second:IsShown())
 assert(profiles:SelectAndApplyCharacterProfile('Default'))
@@ -223,10 +258,17 @@ overlay.scripts.OnDragStart(overlay)
 overlay:ClearAllPoints()
 overlay:SetPoint('CENTER', UIParent, 'CENTER', -25, 50)
 overlay.scripts.OnDragStop(overlay)
+overlay = editor.overlays.UtilityBar
+overlay.scripts.OnDragStart(overlay)
+overlay:ClearAllPoints()
+overlay:SetPoint('CENTER', UIParent, 'CENTER', 30, 70)
+overlay.scripts.OnDragStop(overlay)
 editor:Close(false)
 x, y = center(first)
 near(x, selectedX); near(y, selectedY)
 near(ArmoryPrototypeDB.layouts.ActionBar1[4], 220)
+x, y = center(utility)
+near(x, utilityX); near(y, utilityY)
 
 -- Exercise the real Edit Mode integration, including a combat-delayed exit.
 EditModeManagerFrame = widget(UIParent)

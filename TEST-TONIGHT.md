@@ -11,6 +11,7 @@
 - [ ] Select All Items; test grouping in Bags > Inventory, search, collapsing groups, resizing, and profile switching. Confirm Categories and Triage still work.
 - [ ] Check minimap menu Settings / Layout Editor / Whispers and character-name conversation list.
 - [ ] Verify Action Bar abilities, cooldowns, hotkeys and secure buttons during combat.
+- [ ] With Blizzard bars locked, hold the configured pickup modifier and drag an Armory action without activating it. Verify mouse clicks activate on release and modified/unmodified keybinds honor the key-down setting, including in combat.
 - [ ] Confirm original Blizzard UI restores when Armory modules are disabled.
 
 ## Enhanced QoL Settings

@@ -73,11 +73,11 @@ function methods:SetFrameRef(key,value) self.refs[key]=value end
 function methods:GetFrameRef(key) return self.refs[key] end
 function methods:ClearBindings()
  assert(not combat or secure,'insecure binding clear during combat')
- self.bindings={}
+ self.bindings={};self.bindingClicks={}
 end
-function methods:SetBindingClick(_,key,name)
+function methods:SetBindingClick(_,key,name,click)
  assert(not combat or secure,'insecure binding change during combat')
- self.bindings[key]=name
+ self.bindings[key]=name;self.bindingClicks[key]=click
 end
 function methods:RegisterForClicks() end
 function methods:RegisterForDrag() end
@@ -149,6 +149,10 @@ SecureHandlerExecute=function(f,body)
  assert(not combat,'insecure secure-handler execution in combat')
  runSnippet(f,body)
 end
+SecureHandlerWrapScript=function(button,script,header,body)
+ assert(not combat and script=='OnClick' and header.template=='SecureHandlerStateTemplate')
+ button.clickWrapper=body
+end
 local function changeSpecial(value)
  special=value
  for _,f in ipairs(frames) do
@@ -172,6 +176,9 @@ assert(not MainActionBar:IsVisible() and MainActionBar:GetParent()==nativeOwner)
 assert(MultiBarBottomLeft:IsVisible(),'an unowned native bar must remain available')
 assert(bindingOwner.bindings['1']=='ArmoryPrototypeBar1Button1'
  and bindingOwner.bindings['SHIFT-1']=='ArmoryPrototypeBar1Button1')
+assert(bindingOwner.bindingClicks['1']=='ArmoryKeybind'
+ and bindingOwner.bindingClicks['SHIFT-1']=='ArmoryKeybind',
+ 'ordinary and modified action keybinds must use the secure keybind click route')
 assert(custom.buttons[1].template=='SecureActionButtonTemplate'
  and custom.buttons[1]:GetAttribute('type')=='action'
  and custom.buttons[1]:GetAttribute('action')==1)
@@ -207,7 +214,17 @@ assert(registrations.visibility==initialVisibility and registrations.page==1,
 forms=1
 assert(bars:SetStanceOption('enabled',true))
 assert(bars.stanceFrame.buttons[1]:GetAttribute('type')=='spell' and not StanceBar:IsVisible())
+assert(bindingOwner.bindingClicks['KEY-SHAPESHIFTBUTTON1']=='LeftButton',
+ 'stance bindings must keep their existing click route')
 combat=true
+local secureClick=assert(loadstring('return function(self,button,down)\n'
+ ..custom.buttons[1].clickWrapper..'\nend'))()
+secure=true
+assert(secureClick(custom.buttons[1],'LeftButton',true)==nil
+ and custom.buttons[1]:GetAttribute('useOnKeyDown')==false)
+assert(secureClick(custom.buttons[1],'ArmoryKeybind',true)=='LeftButton'
+ and custom.buttons[1]:GetAttribute('useOnKeyDown')==nil)
+secure=false
 secure=true
 MainActionBar:Show()
 secure=false
@@ -271,6 +288,7 @@ for index=1,8 do
  assert(nativeBars[index]:GetParent()==nativeOwner and not nativeBars[index]:IsVisible())
  for i=1,12 do
   local button=bar.buttons[i]
+  assert(button.clickWrapper,'every action button must install the secure mouse-timing wrapper')
   local slot=(pages[index]-1)*12+i
   assert(button:GetAttribute('type')=='action' and button:GetAttribute('action')==slot)
   assert(button.icon.texture=='texture-'..slot)

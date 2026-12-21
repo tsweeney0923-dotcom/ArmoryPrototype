@@ -8,6 +8,7 @@ local nav = {
   {'Minimap',{'General','Button Drawer'}},
   {'Action Bars',{'Bar 1','Bar 2','Bar 3','Bar 4','Bar 5','Bar 6','Bar 7','Bar 8','Stance Bar','Hotkeys'}},
   {'Cast Bars',{'Player','Target','Focus'}},
+  {'Utility Bar',{'General','Categories','Layout','Buttons','Popups','Appearance','Entries'}},
   {'Unit Frames',{'Player Frame','Target Frame','Party Frames','Raid Frames'}},
   {'Enhanced QoL',{'General','Dungeon','Inventory','Layout','Mythic+'}},
   {'Bags',{'Inventory','Recent Items','Item Locations','Item Indicators','Character Bank','Warband Bank','Bank','Sorting','Categories'}},
@@ -164,8 +165,11 @@ local function Build()
   local frame = CreateFrame('Frame', 'ArmoryPrototypeSettingsWindow', UIParent)
   table.insert(UISpecialFrames, 'ArmoryPrototypeSettingsWindow')
   ns.settingsWindow = frame
-  local footer
+  local footer, resetButton, closeFooter, resetPageFooter, applyFooter
+  local navScroll, navChild, navPool, close
   local preferredWidth, preferredHeight = 1120, 820
+  local artOverhang = 6
+  local canvasLeft, canvasTop = 248, 92
   -- Register Settings with the Universal Scale Manager.
   if ns.ScaleManager then
     ns.ScaleManager:RegisterFrame('Settings', frame)
@@ -217,7 +221,7 @@ local function Build()
   contentScroll:SetScrollChild(contentChild)
   -- Keep existing page coordinates while the viewport excludes navigation and chrome.
   local content = CreateFrame('Frame', nil, contentChild)
-  content:SetPoint('TOPLEFT', -226, 74)
+  content:SetPoint('TOPLEFT', -canvasLeft, canvasTop)
   content:SetSize(1040, 760)
   frame.contentScroll, frame.contentCanvas = contentScroll, content
 
@@ -252,8 +256,8 @@ local function Build()
     local function measure(widget)
       if widget:IsShown() then
         local bottom, right = widget:GetBottom(), widget:GetRight()
-        if bottom then height = math.max(height, top - bottom - 74 + 20) end
-        if right then width = math.max(width, right - left - 226 + 20) end
+        if bottom then height = math.max(height, top - bottom - canvasTop + 20) end
+        if right then width = math.max(width, right - left - canvasLeft + 20) end
         if widget.GetChildren then
           local scrollChild = widget:GetObjectType() == 'ScrollFrame' and widget:GetScrollChild()
           for _, child in ipairs({widget:GetChildren()}) do
@@ -285,6 +289,83 @@ local function Build()
     end
   end)
 
+  local function UpdateChrome(width, height)
+    -- The supplied Settings artwork contains dividers at these relative positions.
+    local sidebarWidth = (width + artOverhang * 2) * (371 / 1536) - artOverhang
+    local headerHeight = (height + artOverhang * 2) * (127 / 1024) - artOverhang
+    local footerHeight = (height + artOverhang * 2) * (104 / 1024) - artOverhang
+    local bodyHeight = math.max(1, height - headerHeight - footerHeight)
+    background:SetSize(width, height)
+    header:SetSize(width - 2, headerHeight - 1)
+    frame.accentLine:ClearAllPoints()
+    frame.accentLine:SetPoint('TOPLEFT', 1, -headerHeight)
+    frame.accentLine:SetWidth(width - 2)
+    sidebar:ClearAllPoints()
+    sidebar:SetPoint('TOPLEFT', 1, -headerHeight)
+    sidebar:SetSize(sidebarWidth - 1, bodyHeight)
+    sidebarDivider:ClearAllPoints()
+    sidebarDivider:SetPoint('TOPLEFT', sidebarWidth, -headerHeight)
+    sidebarDivider:SetHeight(bodyHeight)
+    contentBackground:ClearAllPoints()
+    contentBackground:SetPoint('TOPLEFT', sidebarWidth + 1, -headerHeight)
+    contentBackground:SetSize(width - sidebarWidth - 2, bodyHeight)
+    footerDivider:ClearAllPoints()
+    footerDivider:SetPoint('BOTTOMLEFT', 1, footerHeight)
+    footerDivider:SetWidth(width - 2)
+    footerBackground:ClearAllPoints()
+    footerBackground:SetPoint('BOTTOMLEFT', 1, 1)
+    footerBackground:SetSize(width - 2, footerHeight - 1)
+    contentScroll:ClearAllPoints()
+    contentScroll:SetPoint('TOPLEFT', sidebarWidth + 16, -headerHeight - 14)
+    contentScroll:SetPoint('BOTTOMRIGHT', -32, footerHeight + 20)
+
+    if frame.title then
+      frame.title:ClearAllPoints()
+      frame.title:SetPoint('TOP', frame, 'TOP', 0, -math.max(4, (headerHeight - 20) / 2))
+    end
+    if close then
+      close:ClearAllPoints()
+      close:SetPoint('TOPRIGHT', -18, -math.max(2, (headerHeight - 26) / 2))
+    end
+    if navScroll and navChild then
+      local navWidth = math.max(1, sidebarWidth - 40)
+      local childWidth = math.max(1, navWidth - 22)
+      navScroll:ClearAllPoints()
+      navScroll:SetPoint('TOPLEFT', 20, -headerHeight - 12)
+      navScroll:SetPoint('BOTTOMLEFT', 20, footerHeight + 10)
+      navScroll:SetWidth(navWidth)
+      navChild:SetWidth(childWidth)
+      for _, item in pairs(navPool or {}) do
+        local itemWidth = math.max(1, childWidth - (item.navKind == 'sub' and 18 or 0))
+        item:SetWidth(itemWidth)
+        item.caption:SetWidth(math.max(1, itemWidth - (item.navKind == 'sub' and 12 or 26)))
+      end
+      navScroll:UpdateScrollChildRect()
+      local maxScroll = math.max(0, navChild:GetHeight() - navScroll:GetHeight())
+      navScroll:SetVerticalScroll(math.min(navScroll:GetVerticalScroll(), maxScroll))
+    end
+    if resetButton and closeFooter and applyFooter and resetPageFooter then
+      local inset = math.max(18, (width + artOverhang * 2) * (110 / 1536) - artOverhang + 8)
+      local factor = math.min(1, math.max(0, (width - inset * 2 - 26) / 485))
+      local bottom = math.max(2, math.min(13, footerHeight - 32))
+      resetButton:SetWidth(190 * factor)
+      resetPageFooter:SetWidth(105 * factor)
+      applyFooter:SetWidth(95 * factor)
+      closeFooter:SetWidth(95 * factor)
+      resetButton:ClearAllPoints()
+      resetButton:SetPoint('BOTTOMLEFT', frame, 'BOTTOMLEFT', inset, bottom)
+      closeFooter:ClearAllPoints()
+      closeFooter:SetPoint('BOTTOMRIGHT', -inset, bottom)
+      if footer then
+        local available = width - inset - resetButton:GetWidth() - 12 - inset
+          - closeFooter:GetWidth() - applyFooter:GetWidth() - resetPageFooter:GetWidth() - 28
+        footer:SetShown(available >= 80)
+        if available >= 80 then footer:SetWidth(math.min(430, available)) end
+      end
+    end
+    UpdateContentLayout(false)
+  end
+
   local function FitWindow()
     local scale = frame:GetScale()
     local maxWidth, maxHeight = UIParent:GetWidth() / scale - 16, UIParent:GetHeight() / scale - 16
@@ -292,23 +373,10 @@ local function Build()
     local height = math.min(preferredHeight, maxHeight)
     frame:SetResizeBounds(math.min(540, maxWidth), math.min(400, maxHeight), maxWidth, maxHeight)
     frame:SetSize(width, height)
-    if footer then footer:SetWidth(math.min(430, width - 237)) end
-    UpdateContentLayout(false)
+    UpdateChrome(width, height)
   end
   frame:HookScript('OnSizeChanged', function(_, width, height)
-    background:SetSize(width, height)
-    header:SetWidth(width - 2)
-    frame.accentLine:SetWidth(width - 2)
-    sidebar:SetHeight(height - 158)
-    sidebarDivider:SetHeight(height - 158)
-    contentBackground:SetSize(width - 227, height - 158)
-    footerDivider:ClearAllPoints()
-    footerDivider:SetPoint('BOTTOMLEFT', 1, 83)
-    footerDivider:SetWidth(width - 2)
-    footerBackground:ClearAllPoints()
-    footerBackground:SetPoint('BOTTOMLEFT', 1, 1)
-    footerBackground:SetWidth(width - 2)
-    UpdateContentLayout(false)
+    UpdateChrome(width, height)
   end)
   frame:RegisterEvent('DISPLAY_SIZE_CHANGED')
   frame:RegisterEvent('UI_SCALE_CHANGED')
@@ -320,7 +388,8 @@ local function Build()
   -- Theme art overlays the existing flat background blocks, not interactive controls.
   -- It is created once and its texture path is updated on Apply.
   frame.themeBackground = frame:CreateTexture(nil, 'BACKGROUND', nil, 7)
-  frame.themeBackground:SetAllPoints(frame)
+  frame.themeBackground:SetPoint('TOPLEFT', frame, 'TOPLEFT', -artOverhang, artOverhang)
+  frame.themeBackground:SetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', artOverhang, -artOverhang)
   if ns.ThemeManager then
     frame.themeBackground:SetTexture(ns.ThemeManager:GetTexture('Settings'))
   end
@@ -332,11 +401,11 @@ local function Build()
   local subtitle = Label(frame, 'Armory Prototype', 11, 0.78, 0.76, 0.72)
   subtitle:Hide() -- Keep the ornamental header uncluttered.
 
-  local close = StyledButton(frame, 'X', 30, 26, false, function() frame:Hide() end)
+  close = StyledButton(frame, 'X', 30, 26, false, function() frame:Hide() end)
   close:SetPoint('TOPRIGHT', -18, -22)
 
   -- Explicit, confirmed reset. Never deletes profiles, caches or history.
-  local resetButton = StyledButton(frame, 'Reset to Defaults', 190, 28, false, function()
+  resetButton = StyledButton(frame, 'Reset to Defaults', 190, 28, false, function()
     if InCombatLockdown and InCombatLockdown() then
       print('Armory: reset unavailable during combat.')
       return
@@ -479,6 +548,7 @@ local function Build()
   local controls = ns.SettingsControls.CreateFactory(content, RegisterWidget)
   local AddButton, AddToggle = controls.CreateAction, controls.CreateToggle
   local AddMenu, AddChoice, AddNumber = controls.CreateMenu, controls.CreateChoice, controls.CreateSlider
+  local AddDropdown = controls.CreateDropdown
   local function ClearControls()
     for _, widget in ipairs(dynamicWidgets) do widget:Hide(); widget:SetParent(nil) end
     wipe(dynamicWidgets)
@@ -667,13 +737,75 @@ local function Build()
 
   local activeCategory = ns.GetSetting('settingsPage') or 'Stat Priority'
   local activeSubpage = nil
-  local applyFooter
   local RefreshFooter
   local castPreview
+  local utilityIndex, utilityKind, utilitySelectedKey = 1, 'item', nil
+  local utilityCategoryKey, utilityCategoryEntryKey, utilityAssignmentCategory
+
+  function frame:ShowSharedProfilePrompt(name, onConfirmed)
+    if not self.sharedProfileDialog then
+      local dialog = CreateFrame('Frame', nil, self)
+      dialog:SetSize(510, 205)
+      dialog:SetPoint('CENTER', self, 'CENTER')
+      dialog:SetFrameStrata('FULLSCREEN_DIALOG')
+      dialog:SetFrameLevel(self:GetFrameLevel() + 40)
+      dialog:EnableMouse(true)
+      local bg = dialog:CreateTexture(nil, 'BACKGROUND')
+      bg:SetAllPoints()
+      bg:SetColorTexture(.07, .08, .10, .99)
+      ns.ApplyBorder(dialog, .86, .67, .32, 1)
+      local title = Label(dialog, 'SHARED PROFILE', 16, 1, .76, .42)
+      title:SetPoint('TOPLEFT', 18, -17)
+      local warning = Label(dialog, '', 12, .92, .88, .80)
+      warning:SetPoint('TOPLEFT', 18, -55)
+      warning:SetWidth(470)
+      warning:SetJustifyH('LEFT')
+      dialog.warning = warning
+      local edit = StyledButton(dialog, 'Edit Shared', 143, 30, true, function()
+        local profileName, confirmed = dialog.profileName, dialog.onConfirmed
+        dialog.onConfirmed = nil
+        dialog:Hide()
+        if confirmed then confirmed(profileName); return end
+        local pm = ns.ProfileManager
+        local ok, message = pm:SaveCurrentToProfile(profileName, true)
+        info:SetText(ok and ('Saved shared profile: ' .. profileName)
+          or (message or 'Unable to save shared profile.'))
+      end)
+      edit:SetPoint('BOTTOMLEFT', 18, 20)
+      local copy = StyledButton(dialog, 'Create Duplicate', 143, 30, false, function()
+        local profileName = dialog.profileName
+        dialog.onConfirmed = nil
+        dialog:Hide()
+        frame.profileCreateAssign = nil
+        ns.OpenSettingsPage('General', 'Profiles')
+        frame:ShowProfileNamePrompt('Duplicate', profileName)
+      end)
+      copy:SetPoint('LEFT', edit, 'RIGHT', 8, 0)
+      local cancel = StyledButton(dialog, 'Cancel', 143, 30, false, function()
+        dialog.onConfirmed = nil
+        dialog:Hide()
+      end)
+      cancel:SetPoint('LEFT', copy, 'RIGHT', 8, 0)
+      dialog:Hide()
+      self.sharedProfileDialog = dialog
+    end
+    local dialog = self.sharedProfileDialog
+    local usage = ns.ProfileManager:GetProfileUsage(name)
+    dialog.profileName, dialog.onConfirmed = name, onConfirmed
+    dialog.originActiveProfile = ns.ProfileManager:GetActiveProfileName()
+    dialog.warning:SetText(('"%s" has %d character/spec assignment(s). Saving changes affects all users of this profile.'):format(name, #usage))
+    dialog:Show()
+  end
 
   local function Render(category, subpage)
     ns.Pagination.Detach(contentScroll)
     local pageChanged = category ~= activeCategory or subpage ~= activeSubpage
+    if frame.sharedProfileDialog and frame.sharedProfileDialog:IsShown()
+      and (pageChanged or (ns.ProfileManager and ns.ProfileManager:GetActiveProfileName()
+        ~= frame.sharedProfileDialog.originActiveProfile)) then
+      frame.sharedProfileDialog.onConfirmed = nil
+      frame.sharedProfileDialog:Hide()
+    end
     activeCategory = category
     activeSubpage = subpage
     frame.SyncInventoryLayoutDimensions = nil
@@ -1386,7 +1518,6 @@ local function Build()
           if message then info:SetText(message) end
         end
         if name and pm:IsSharedProfile(name) then
-          ns.OpenSettingsPage('General','Profiles')
           frame:ShowSharedProfilePrompt(name,applyChange)
         else
           applyChange()
@@ -1451,6 +1582,352 @@ local function Build()
       end
 
 
+          elseif category == 'Utility Bar' then
+        frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
+        local utility=ns.UtilityBar
+        if not utility then info:SetText('Utility Bar is not loaded.')
+        else
+          local config=utility:GetConfig()
+          local function changeUtility(action,page)
+            local pm=ns.ProfileManager
+            local name=pm and pm:GetActiveProfileName()
+            if name=='Default' then
+              info:SetText('Default is read-only. Duplicate it to change Utility Bar settings.')
+              return
+            end
+            local function applyChange()
+              if pm and pm:GetActiveProfileName()~=name then
+                info:SetText('Active profile changed; Utility Bar settings were not changed.')
+                return
+              end
+              local ok,message=action()
+              if not ok then info:SetText(message or 'Unable to change Utility Bar settings.');return end
+              Render('Utility Bar',page)
+            end
+            if name and pm:IsSharedProfile(name) then
+              frame:ShowSharedProfilePrompt(name,applyChange)
+            else applyChange() end
+          end
+          info:SetText('Protected button changes wait until combat ends. Enable the module under General > Modules.')
+          if subpage=='General' then
+            AddToggle('Automatic discovery',config.auto,248,-175,220,function()
+              changeUtility(function() return utility:SetOption('auto',not config.auto) end,'General')
+            end)
+            AddToggle('Discover inventory items',config.items,248,-215,220,function()
+              changeUtility(function() return utility:SetOption('items',not config.items) end,'General')
+            end)
+            AddToggle('Discover mounts',config.mounts,248,-255,220,function()
+              changeUtility(function() return utility:SetOption('mounts',not config.mounts) end,'General')
+            end)
+            AddToggle('Discover toys',config.toys,248,-295,220,function()
+              changeUtility(function() return utility:SetOption('toys',not config.toys) end,'General')
+            end)
+            AddButton('Refresh discovery',248,-345,220,function() utility:Discover();utility:Refresh() end)
+            AddToggle('Show empty categories',config.showEmpty==true,510,-175,220,function()
+              changeUtility(function() return utility:SetDisplayOption('showEmpty',not config.showEmpty) end,'General')
+            end)
+            AddButton('Module settings',510,-215,220,function() ns.OpenSettingsPage('General','Modules') end)
+          elseif subpage=='Categories' or subpage=='Popups' then
+            local categories=utility:GetCategories()
+            local selectedCategory
+            local categoryChoices={}
+            for _,candidate in ipairs(categories) do
+              categoryChoices[#categoryChoices+1]={candidate.id,candidate.name}
+              if candidate.id==utilityCategoryKey then selectedCategory=candidate end
+            end
+            selectedCategory=selectedCategory or categories[1]
+            utilityCategoryKey=selectedCategory.id
+            local settings=selectedCategory.settings
+            local members=utility:GetCategoryChoices(selectedCategory.id,true)
+            local state=utility:GetCategoryState(selectedCategory.id)
+            local categoryIcon=content:CreateTexture(nil,'ARTWORK')
+            categoryIcon:SetSize(28,28);categoryIcon:SetPoint('TOPLEFT',content,'TOPLEFT',900,-175)
+            categoryIcon:SetTexture(utility:GetCategoryIcon(selectedCategory.id,state.icon));RegisterWidget(categoryIcon)
+            info:SetText(('%s | %d discovered | %d eligible | %d usable | %s'):format(
+              selectedCategory.name,state.discoveredCount,state.eligibleCount,state.usableCount,
+              settings.enabled==false and 'disabled' or 'enabled'))
+            if selectedCategory.id=='toys' and utility.ToyCache and utility.ToyCache.completeness=='partial' then
+              info:SetText(info:GetText()..' | Partial: Toy Box filters may hide toys.')
+            end
+            AddDropdown('Category',selectedCategory.id,categoryChoices,248,-175,300,function(value)
+              utilityCategoryKey=value;utilityCategoryEntryKey=nil;Render('Utility Bar',subpage)
+            end)
+            if subpage=='Popups' then
+              AddToggle('Enable popup',settings.popup~=false,248,-225,220,function()
+                changeUtility(function() return utility:SetCategoryOption(selectedCategory.id,'popup',settings.popup==false) end,subpage)
+              end)
+              AddDropdown('Direction',settings.direction or 'UP',
+                {{'UP','Up'},{'DOWN','Down'},{'LEFT','Left'},{'RIGHT','Right'}},248,-275,220,function(value)
+                changeUtility(function() return utility:SetCategoryOption(selectedCategory.id,'direction',value) end,subpage)
+              end)
+              AddToggle('Automatic priority',settings.automatic~=false,248,-325,220,function()
+                changeUtility(function() return utility:SetCategoryOption(selectedCategory.id,'automatic',settings.automatic==false) end,subpage)
+              end)
+            else
+              AddToggle('Category enabled',settings.enabled~=false,570,-175,260,function()
+                changeUtility(function() return utility:SetCategoryOption(selectedCategory.id,'enabled',settings.enabled==false) end,subpage)
+              end)
+              local entries=members
+              local entryChoices,entry={},nil
+              local entryLabels={}
+              local function entryLabel(candidate)
+                local k=candidate.kind..':'..candidate.id
+                if not entryLabels[k] then
+                  entryLabels[k]=('|T%s:16:16:0:0|t %s%s'):format(
+                    tostring(utility:GetCategoryIcon(selectedCategory.id,candidate)),utility:GetEntryName(candidate),
+                    candidate.usable and '' or ' (unavailable)')
+                end
+                return entryLabels[k]
+              end
+              for _,candidate in ipairs(entries) do
+                local k=candidate.kind..':'..candidate.id
+                entryChoices[#entryChoices+1]={k,entryLabel(candidate)}
+                if k==utilityCategoryEntryKey then entry=candidate end
+              end
+              entry=entry or entries[1]
+              utilityCategoryEntryKey=entry and (entry.kind..':'..entry.id) or nil
+              if not entry then entryChoices={{'none','No eligible entries'}} end
+              local entryDropdown=AddDropdown('Entry',utilityCategoryEntryKey or 'none',entryChoices,248,-220,300,function(value)
+                utilityCategoryEntryKey=value;Render('Utility Bar',subpage)
+              end)
+              if not entry then entryDropdown:SetDisabledState(true) end
+              local function changeEntry(action)
+                if not entry then info:SetText('Add or discover an entry first.');return end
+                changeUtility(function() return action(entry) end,subpage)
+              end
+              local entryKey=entry and (entry.kind..':'..entry.id)
+              local exclude=AddToggle('Exclude entry',entryKey and settings.excluded[entryKey]==true,570,-220,260,function()
+                changeEntry(function(e) return utility:SetCategoryExclusion(selectedCategory.id,e.kind,e.id,not settings.excluded[entryKey]) end)
+              end)
+              if not entry then exclude:SetDisabledState(true) end
+              local preferenceChoices={{'auto','Automatic'}}
+              for _,candidate in ipairs(entries) do
+                local k=candidate.kind..':'..candidate.id
+                if not settings.excluded[k] then preferenceChoices[#preferenceChoices+1]={k,entryLabel(candidate)} end
+              end
+              local function preference(label,option,y)
+                local value=settings[option] or 'auto'
+                local valid=value=='auto'
+                for _,choice in ipairs(preferenceChoices) do if choice[1]==value then valid=true;break end end
+                local dropdown=AddDropdown(label,value,preferenceChoices,248,y,300,function(chosen)
+                  changeUtility(function()
+                    local ok,message=utility:SetCategoryOption(selectedCategory.id,option,chosen~='auto' and chosen or nil)
+                    if not ok then return ok,message end
+                    if option=='preferred' and chosen=='auto' and settings.automatic==false then
+                      return utility:SetCategoryOption(selectedCategory.id,'automatic',true)
+                    end
+                    return true
+                  end,subpage)
+                end)
+                if not valid then dropdown.label:SetText(label..': Unavailable (saved)') end
+              end
+              preference('Preferred icon (no action)','preferredIcon',-265)
+              preference('Preferred action','preferred',-310)
+              if selectedCategory.id=='mounts' then
+                AddToggle('Keep last used mount',settings.keepLastUsed==true,570,-265,260,function()
+                  changeUtility(function() return utility:SetCategoryOption('mounts','keepLastUsed',settings.keepLastUsed~=true) end,subpage)
+                end)
+                AddDropdown('Mount source',settings.source or 'favorites',
+                  {{'favorites','Favorites Only'},{'all','All Collected'}},570,-400,260,function(value)
+                  changeUtility(function() return utility:SetCategoryOption('mounts','source',value) end,subpage)
+                end)
+              elseif selectedCategory.id=='toys' then
+                AddDropdown('Toy source',settings.source or 'favorites',
+                  {{'favorites','Favorites Only'},{'all','All Collected (partial)'}},570,-400,260,function(value)
+                  changeUtility(function() return utility:SetCategoryOption('toys','source',value) end,subpage)
+                end)
+              end
+              AddToggle('Strongest first',settings.strongestFirst~=false,570,-310,260,function()
+                changeUtility(function() return utility:SetCategoryOption(selectedCategory.id,'strongestFirst',settings.strongestFirst==false) end,subpage)
+              end)
+              local only=AddToggle('Use only in this category',entryKey and config.classificationOverrides[entryKey]==selectedCategory.id,
+                248,-355,300,function()
+                changeEntry(function(e)
+                  local target
+                  if config.classificationOverrides[entryKey]~=selectedCategory.id then target=selectedCategory.id end
+                  return utility:SetClassificationOverride(target,e.kind,e.id)
+                end)
+              end)
+              if not entry then only:SetDisabledState(true) end
+              AddToggle('Show empty category',settings.showEmpty==true,570,-355,260,function()
+                changeUtility(function() return utility:SetCategoryOption(selectedCategory.id,'showEmpty',not settings.showEmpty) end,subpage)
+              end)
+              AddButton('Remove assignment',248,-400,200,function()
+                changeEntry(function(e) return utility:SetCategoryEntry(selectedCategory.id,e.kind,e.id,false) end)
+              end)
+              local input=CreateFrame('EditBox',nil,content,'InputBoxTemplate')
+              input:SetSize(200,24);input:SetPoint('TOPLEFT',content,'TOPLEFT',260,-450)
+              input:SetAutoFocus(false);RegisterWidget(input)
+              AddButton('Create category',480,-445,170,function()
+                changeUtility(function() return utility:CreateCategory(input:GetText()) end,subpage)
+              end)
+            end
+          elseif subpage=='Layout' then
+            info:SetText('Drag enabled categories to reorder. Protected bar changes wait until combat ends.')
+            local categories={}
+            for _,entry in ipairs(utility:GetCategories()) do
+              if entry.settings.enabled~=false then categories[#categories+1]=entry end
+            end
+            local scroll=CreateFrame('ScrollFrame',nil,content)
+            scroll:SetSize(490,90);scroll:SetPoint('TOPLEFT',content,'TOPLEFT',248,-175);RegisterWidget(scroll)
+            local holder=CreateFrame('Frame',nil,scroll)
+            holder:SetSize(math.max(490,#categories*110),90);scroll:SetScrollChild(holder)
+            local markerFrame=CreateFrame('Frame',nil,holder)
+            markerFrame:SetSize(3,68);markerFrame:SetFrameLevel(holder:GetFrameLevel()+20)
+            local marker=markerFrame:CreateTexture(nil,'OVERLAY')
+            marker:SetAllPoints();marker:SetColorTexture(1,.8,.2,1);markerFrame:Hide()
+            local maxOffset=math.max(0,#categories*110-490)
+            scroll:SetHorizontalScroll(0)
+            AddButton('Scroll left',248,-280,120,function()
+              scroll:SetHorizontalScroll(math.max(0,scroll:GetHorizontalScroll()-220))
+            end)
+            AddButton('Scroll right',378,-280,120,function()
+              scroll:SetHorizontalScroll(math.min(maxOffset,scroll:GetHorizontalScroll()+220))
+            end)
+            for index,entry in ipairs(categories) do
+              local card=CreateFrame('Button',nil,holder,'UIPanelButtonTemplate')
+              card.utilityCategoryID=entry.id
+              card:SetSize(104,68);card:SetPoint('TOPLEFT',holder,'TOPLEFT',(index-1)*110,0)
+              local icon=card:CreateTexture(nil,'ARTWORK');icon:SetSize(26,26);icon:SetPoint('TOP',card,'TOP',0,-4)
+              local state=utility:GetCategoryState(entry.id)
+              icon:SetTexture(utility:GetCategoryIcon(entry.id,state.icon))
+              local label=Label(card,entry.name,10,1,1,1);label:SetPoint('TOP',icon,'BOTTOM',0,-3)
+              label:SetSize(100,24);label:SetWordWrap(false)
+              card:SetScript('OnEnter',function(self)
+                if GameTooltip then GameTooltip:SetOwner(self,'ANCHOR_RIGHT');GameTooltip:SetText(entry.name);GameTooltip:Show() end
+              end)
+              card:SetScript('OnLeave',function() if GameTooltip then GameTooltip:Hide() end end)
+              card:SetMovable(true);card:EnableMouse(true);card:RegisterForDrag('LeftButton')
+              local dragProfile,slot
+              card:SetScript('OnDragStart',function(self)
+                dragProfile=ns.ProfileManager and ns.ProfileManager:GetActiveProfileName()
+                if dragProfile=='Default' then dragProfile=nil;info:SetText('Default is read-only. Duplicate it to change Utility Bar settings.');return end
+                slot=nil;self:StartMoving()
+                self:SetScript('OnUpdate',function(_,elapsed)
+                  local x=GetCursorPosition()
+                  local scale=scroll:GetEffectiveScale()
+                  local left=scroll:GetLeft()
+                  if not x or not left or not scale or scale<=0 then return end
+                  x=x/scale-left
+                  local offset=scroll:GetHorizontalScroll()
+                  if x<20 then offset=math.max(0,offset-300*elapsed)
+                  elseif x>470 then offset=math.min(maxOffset,offset+300*elapsed) end
+                  scroll:SetHorizontalScroll(offset)
+                  slot=math.max(1,math.min(#categories+1,math.floor((x+offset-52)/110)+2))
+                  markerFrame:ClearAllPoints()
+                  markerFrame:SetPoint('TOPLEFT',holder,'TOPLEFT',math.max(0,(slot-1)*110-3),0)
+                  markerFrame:Show()
+                end)
+              end)
+              card:SetScript('OnDragStop',function(self)
+                if not dragProfile then return end
+                local startedProfile=dragProfile
+                dragProfile=nil
+                self:StopMovingOrSizing();self:SetScript('OnUpdate',nil);markerFrame:Hide()
+                if not ns.ProfileManager or ns.ProfileManager:GetActiveProfileName()~=startedProfile then
+                  info:SetText('Active profile changed; Utility Bar settings were not changed.')
+                  Render('Utility Bar','Layout');return
+                end
+                if slot then
+                  local before=categories[slot] and categories[slot].id or nil
+                  changeUtility(function() return utility:MoveCategoryBefore(entry.id,before) end,'Layout')
+                else Render('Utility Bar','Layout') end
+              end)
+              card:SetScript('OnHide',function(self)
+                if dragProfile then self:StopMovingOrSizing();self:SetScript('OnUpdate',nil);dragProfile=nil;markerFrame:Hide() end
+              end)
+            end
+          elseif subpage=='Buttons' then
+            AddNumber('Button size',config.buttonSize or 30,20,64,1,248,-175,260,function(value)
+              changeUtility(function() return utility:SetDisplayOption('buttonSize',value) end,subpage)
+            end)
+            AddNumber('Spacing',config.spacing or 6,0,20,1,248,-225,260,function(value)
+              changeUtility(function() return utility:SetDisplayOption('spacing',value) end,subpage)
+            end)
+            AddButton('Category visibility',248,-275,220,function() Render('Utility Bar','Categories') end)
+          elseif subpage=='Appearance' then
+            info:SetText('Category icons use game item and spell textures. Button size and spacing are under Buttons; additional theming is deferred.')
+          else
+            local entries=utility:GetEntries(true)
+            if utilitySelectedKey then
+              for index,entry in ipairs(entries) do
+                if entry.kind..':'..entry.id==utilitySelectedKey then utilityIndex=index;break end
+              end
+            end
+            utilityIndex=math.max(1,math.min(utilityIndex,#entries))
+            local selected=entries[utilityIndex]
+            utilitySelectedKey=selected and selected.kind..':'..selected.id or nil
+            local summary=selected and
+              ('%d/%d: %s | %s%s%s'):format(utilityIndex,#entries,utility:GetEntryName(selected),
+                selected.placement,selected.favorite and ' | favorite' or '',selected.excluded and ' | excluded' or '')
+              or 'No entries discovered or added.'
+            info:SetText(summary)
+            local choices={}
+            for _,entry in ipairs(entries) do
+              choices[#choices+1]={entry.kind..':'..entry.id,
+                ('|T%s:16:16:0:0|t %s'):format(tostring(utility:GetCategoryIcon('custom',entry)),utility:GetEntryName(entry))}
+            end
+            if not selected then choices={{'none','No entries'}} end
+            local entrySelect=AddDropdown('Entry',utilitySelectedKey or 'none',choices,248,-175,300,function(value)
+              utilitySelectedKey=value;Render('Utility Bar','Entries')
+            end)
+            if not selected then entrySelect:SetDisabledState(true) end
+            AddDropdown('Type',utilityKind,{{'item','Item'},{'toy','Toy'},{'mount','Mount'},{'spell','Spell'}},570,-175,220,function(value)
+              utilityKind=value;Render('Utility Bar','Entries')
+            end)
+            local input=CreateFrame('EditBox',nil,content,'InputBoxTemplate')
+            input:SetSize(125,24);input:SetPoint('TOPLEFT',content,'TOPLEFT',260,-225)
+            input:SetAutoFocus(false);input:SetNumeric(true);RegisterWidget(input)
+            AddButton('Add typed ID',410,-225,160,function()
+              local id=tonumber(input:GetText())
+              changeUtility(function() return utility:Add(utilityKind,id) end,'Entries')
+            end)
+            local assignChoices={}
+            local assignmentFound=false
+            for _,candidate in ipairs(utility:GetCategories()) do
+              assignChoices[#assignChoices+1]={candidate.id,candidate.name}
+              if candidate.id==utilityAssignmentCategory then assignmentFound=true end
+            end
+            if not assignmentFound then utilityAssignmentCategory=assignChoices[1][1] end
+            AddDropdown('Assign to',utilityAssignmentCategory,assignChoices,585,-225,300,function(value)
+              utilityAssignmentCategory=value;Render('Utility Bar','Entries')
+            end)
+            local function selectedChange(action)
+              if not selected then info:SetText('Select an entry first.');return end
+              changeUtility(action,'Entries')
+            end
+            AddButton('Remove manual',248,-275,160,function()
+              selectedChange(function() return utility:Remove(selected.kind,selected.id) end)
+            end)
+            local favorite=AddToggle('Favorite',selected and selected.favorite==true,418,-275,200,function()
+              selectedChange(function() return utility:Favorite(selected.kind,selected.id,not selected.favorite) end)
+            end)
+            local excluded=AddToggle('Exclude entry',selected and selected.excluded==true,650,-275,220,function()
+              selectedChange(function() return utility:Exclude(selected.kind,selected.id,not selected.excluded) end)
+            end)
+            if not selected then favorite:SetDisabledState(true);excluded:SetDisabledState(true) end
+            AddButton('Move earlier',248,-325,160,function()
+              selectedChange(function()
+                local ok,message=utility:Move(selected.kind,selected.id,-1)
+                if ok then utilityIndex=utilityIndex-1 end
+                return ok,message
+              end)
+            end)
+            AddButton('Move later',418,-325,160,function()
+              selectedChange(function()
+                local ok,message=utility:Move(selected.kind,selected.id,1)
+                if ok then utilityIndex=utilityIndex+1 end
+                return ok,message
+              end)
+            end)
+            AddButton('Assign to category',588,-325,200,function()
+              selectedChange(function() return utility:SetCategoryEntry(utilityAssignmentCategory,selected.kind,selected.id,true) end)
+            end)
+            AddButton('Clear exclusions',248,-375,220,function()
+              changeUtility(function() return utility:ClearExclusions() end,'Entries')
+            end)
+          end
+        end
           elseif category == 'Cast Bars' then
         frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
         local cb=ns.CastBars
@@ -2112,58 +2589,6 @@ elseif category == 'Whispers' then
           dialog:Hide()
         end
 
-        if not frame.sharedProfileDialog then
-          local dialog = CreateFrame('Frame', nil, frame)
-          dialog:SetSize(510, 205)
-          dialog:SetPoint('CENTER', frame, 'CENTER')
-          dialog:SetFrameStrata('FULLSCREEN_DIALOG')
-          dialog:SetFrameLevel(frame:GetFrameLevel() + 40)
-          dialog:EnableMouse(true)
-          local bg = dialog:CreateTexture(nil, 'BACKGROUND')
-          bg:SetAllPoints()
-          bg:SetColorTexture(.07, .08, .10, .99)
-          ns.ApplyBorder(dialog, .86, .67, .32, 1)
-          local title = Label(dialog, 'SHARED PROFILE', 16, 1, .76, .42)
-          title:SetPoint('TOPLEFT', 18, -17)
-          local warning = Label(dialog, '', 12, .92, .88, .80)
-          warning:SetPoint('TOPLEFT', 18, -55)
-          warning:SetWidth(470)
-          warning:SetJustifyH('LEFT')
-          local edit = StyledButton(dialog, 'Edit Shared', 143, 30, true, function()
-          local name = dialog.profileName
-          local onConfirmed = dialog.onConfirmed
-          dialog.onConfirmed = nil
-          dialog:Hide()
-          if onConfirmed then
-            onConfirmed(name)
-            return
-          end
-          local ok, message = pm:SaveCurrentToProfile(name, true)
-info:SetText(ok and ('Saved shared profile: ' .. name)
-or (message or 'Unable to save shared profile.'))
-end)
-edit:SetPoint('BOTTOMLEFT', 18, 20)
-local copy = StyledButton(dialog, 'Create Duplicate', 143, 30, false, function()
-local name = dialog.profileName
-dialog:Hide()
-dialog.onConfirmed = nil
-frame.profileCreateAssign = nil
-frame:ShowProfileNamePrompt('Duplicate', name)
-end)
-copy:SetPoint('LEFT', edit, 'RIGHT', 8, 0)
-local cancel = StyledButton(dialog, 'Cancel', 143, 30, false,
-function() dialog.onConfirmed = nil;dialog:Hide() end)
-cancel:SetPoint('LEFT', copy, 'RIGHT', 8, 0)
-frame.sharedProfileDialog = dialog
-frame.ShowSharedProfilePrompt = function(_, name, onConfirmed)
-dialog.profileName = name
-dialog.onConfirmed = onConfirmed
-local usage = pm:GetProfileUsage(name)
-warning:SetText(('"%s" has %d character/spec assignment(s). Saving changes affects all users of this profile.'):format(name, #usage))
-dialog:Show()
-end
-dialog:Hide()
-end
 AddButton('New Profile' , 248, -310, 145, function()
 frame.profileCreateAssign = nil
 frame:ShowProfileNamePrompt('Create', 'Default')
@@ -2536,7 +2961,7 @@ end
 -- ============================================================
 -- LEFT SIDEBAR NAVIGATION WITH TREE CONNECTORS
 -- ============================================================
-local navScroll = CreateFrame('ScrollFrame', nil, frame, 'UIPanelScrollFrameTemplate')
+navScroll = CreateFrame('ScrollFrame', nil, frame, 'UIPanelScrollFrameTemplate')
 navScroll:SetPoint('TOPLEFT', 22, -88)
 navScroll:SetPoint('BOTTOMLEFT', 22, 96)
 navScroll:SetWidth(206)
@@ -2547,7 +2972,7 @@ if navScroll.ScrollBar then
   navScroll.ScrollBar:SetPoint('BOTTOMRIGHT', navScroll, 'BOTTOMRIGHT', -2, 16)
 end
 
-local navChild = CreateFrame('Frame', nil, navScroll)
+navChild = CreateFrame('Frame', nil, navScroll)
 navChild:SetSize(184, 1)
 navScroll:SetScrollChild(navChild)
 
@@ -2563,7 +2988,7 @@ end)
 
 local expanded = {}
 local navItems = {}
-local navPool = {}
+navPool = {}
 local function ClearNav()
   for _, item in ipairs(navItems) do item:Hide() end
   wipe(navItems)
@@ -2572,6 +2997,7 @@ local function NavItem(key, kind)
   local item = navPool[key]
   if item then return item end
   item = CreateFrame('Button', nil, navChild)
+  item.navKind = kind
   if kind == 'category' then
     item:SetSize(180, 28)
     item.activeBg = item:CreateTexture(nil, 'BACKGROUND')
@@ -2608,7 +3034,20 @@ local function NavItem(key, kind)
     item.caption:SetPoint('LEFT', 8, 0)
     ns.ApplyBorder(item, 0.65, 0.50, 0.24, 0.90)
   end
+  item.caption:SetJustifyH('LEFT')
+  item.caption:SetWordWrap(false)
+  item:SetScript('OnEnter', function(self)
+    if GameTooltip then
+      GameTooltip:SetOwner(self, 'ANCHOR_RIGHT')
+      GameTooltip:SetText(self.caption:GetText())
+      GameTooltip:Show()
+    end
+  end)
+  item:SetScript('OnLeave', function() if GameTooltip then GameTooltip:Hide() end end)
   navPool[key] = item
+  local itemWidth = math.max(1, navChild:GetWidth() - (kind == 'sub' and 18 or 0))
+  item:SetWidth(itemWidth)
+  item.caption:SetWidth(math.max(1, itemWidth - (kind == 'sub' and 12 or 26)))
   return item
 end
 local navSpine = CreateFrame('Frame', nil, navChild)
@@ -2700,7 +3139,7 @@ RebuildNav()
 -- FOOTER ACTION BAR (Reset Page | Apply | Close)
 -- ============================================================
 footer = Label(frame, '', 10, .70, .70, .72)
-footer:SetPoint('BOTTOMLEFT', frame, 'BOTTOMLEFT', 220, 55)
+footer:SetPoint('LEFT', resetButton, 'RIGHT', 12, 0)
 footer:SetWidth(430)
 footer:SetJustifyH('LEFT')
 footer:SetWordWrap(false)
@@ -2768,13 +3207,12 @@ local function ApplyProfileSetting(action)
     Render(category,subpage)
   end
   if name and pm:IsSharedProfile(name) then
-    ns.OpenSettingsPage('General','Profiles')
     frame:ShowSharedProfilePrompt(name,applyChange)
   else
     applyChange()
   end
 end
-local closeFooter = StyledButton(frame, 'Close', 95, 28, false, function() frame:Hide() end)
+closeFooter = StyledButton(frame, 'Close', 95, 28, false, function() frame:Hide() end)
 closeFooter:SetPoint('BOTTOMRIGHT', -18, 13)
 applyFooter = StyledButton(frame, 'Apply', 95, 28, true, function()
 if activeCategory == 'General' and activeSubpage == 'Modules' and ns.ModuleManager then
@@ -2794,7 +3232,6 @@ local function applyModules(confirmed)
   end
 end
 if name and pm:IsSharedProfile(name) then
-  ns.OpenSettingsPage('General','Profiles')
   frame:ShowSharedProfilePrompt(name,function()
     if pm:GetActiveProfileName()==name then applyModules(true)
     else info:SetText('Active profile changed; module changes were not applied.') end
@@ -2819,7 +3256,7 @@ if RefreshFooter then RefreshFooter() end
 Render(activeCategory, activeSubpage)
 end)
 applyFooter:SetPoint('RIGHT', closeFooter, 'LEFT', -8, 0)
-local resetPageFooter = StyledButton(frame, 'Reset Page', 105, 28, false, function()
+resetPageFooter = StyledButton(frame, 'Reset Page', 105, 28, false, function()
 if activeCategory == 'Stat Priority' then
 local specIndex = GetSpecialization()
 local specID = specIndex and GetSpecializationInfo(specIndex) or 0
@@ -2937,7 +3374,7 @@ end
 frame:HookScript('OnHide', function()
 if ns.ModuleManager then ns.ModuleManager:DiscardPending() end
 if frame.profileNameDialog then frame.profileNameDialog:Hide() end
-if frame.sharedProfileDialog then frame.sharedProfileDialog:Hide() end
+if frame.sharedProfileDialog then frame.sharedProfileDialog.onConfirmed=nil;frame.sharedProfileDialog:Hide() end
   if ns.CastBars then ns.CastBars:DiscardAppearancePreview() end
   if castPreview then castPreview:Hide() end
 if ns.ScaleManager then ns.ScaleManager:DiscardPreview() end

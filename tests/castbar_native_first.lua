@@ -98,7 +98,7 @@ ns.CastBarDiagnostics:Start()
 bridgeEvents.scripts.OnEvent(bridgeEvents,'PLAYER_LOGIN')
 managerEvents.scripts.OnEvent(managerEvents,'PLAYER_LOGIN')
 assert(m.frames.player and not m.frames.target and not m.frames.focus)
-assert(not PlayerCastingBarFrame.events.UNIT_SPELLCAST_START)
+assert(PlayerCastingBarFrame.events.UNIT_SPELLCAST_START and PlayerCastingBarFrame.alpha==0)
 local playerFrame=m.frames.player
 m:Initialize()
 assert(m.frames.player==playerFrame, 'repeated initialization created another player bar')
@@ -158,9 +158,10 @@ assert(not ns.ModuleManager:IsEnabled('CastBars') and not playerFrame:IsShown())
 assert(signature(TargetFrameSpellBar)==targetEvents and signature(FocusFrameSpellBar)==focusEvents)
 
 assert(PlayerCastingBarFrame.events.UNIT_SPELLCAST_START)
+assert(PlayerCastingBarFrame.alpha==1)
 ns.ModuleManager:ApplyProfilePreferences({CastBars=true})
 assert(ns.ModuleManager:IsEnabled('CastBars') and playerFrame:IsShown())
-assert(not PlayerCastingBarFrame.events.UNIT_SPELLCAST_START)
+assert(PlayerCastingBarFrame.events.UNIT_SPELLCAST_START and PlayerCastingBarFrame.alpha==0)
 assert(signature(TargetFrameSpellBar)==targetEvents and signature(FocusFrameSpellBar)==focusEvents)
 
 UnitGUID=function() return 'test-character' end
@@ -173,6 +174,72 @@ assert(not ns.ModuleManager:IsEnabled('CastBars') and not playerFrame:IsShown())
 assert(ns.ProfileManager:ApplyProfile('NativeOn'))
 assert(ns.ModuleManager:IsEnabled('CastBars') and playerFrame:IsShown())
 assert(signature(TargetFrameSpellBar)==targetEvents and signature(FocusFrameSpellBar)==focusEvents)
+
+assert(m:SetOption('player','enabled',false))
+assert(PlayerCastingBarFrame.alpha==1 and not playerFrame:IsShown(),
+    'disabling the player bar must immediately restore Blizzard')
+assert(m:SetOption('player','enabled',true))
+assert(PlayerCastingBarFrame.alpha==0 and playerFrame:IsShown(),
+    'enabling the player bar must immediately restore Armory ownership')
+local setAlpha=PlayerCastingBarFrame.SetAlpha
+PlayerCastingBarFrame.SetAlpha=function() error('simulated alpha failure') end
+assert(not m:RestoreBlizzard('player') and m.BlizzardBridge.owned,
+    'failed restoration must remain owned and report failure')
+assert(not m:Initialize(),'initialization must report ownership failure')
+PlayerCastingBarFrame.SetAlpha=setAlpha
+assert(m:RestoreBlizzard('player') and PlayerCastingBarFrame.alpha==1)
+PlayerCastingBarFrame.SetAlpha=function(self,value)
+    self.alpha=value
+    error('simulated partial suppression failure')
+end
+assert(not m.BlizzardBridge:Acquire() and m.BlizzardBridge.owned,
+    'a failed acquisition must retain the original alpha for restoration')
+PlayerCastingBarFrame.SetAlpha=setAlpha
+assert(m:RestoreBlizzard('player') and PlayerCastingBarFrame.alpha==1)
+assert(m:SyncBlizzardOwnership('retry') and PlayerCastingBarFrame.alpha==0)
+
+PlayerCastingBarFrame.SetAlpha=function() end
+assert(not m:RestoreBlizzard('player') and m.BlizzardBridge.owned and PlayerCastingBarFrame.alpha==0,
+    'a successful setter that does not restore alpha must not release ownership')
+PlayerCastingBarFrame.SetAlpha=setAlpha
+assert(m:RestoreBlizzard('player') and PlayerCastingBarFrame.alpha==1)
+PlayerCastingBarFrame.SetAlpha=function() end
+assert(not m.BlizzardBridge:Acquire() and m.BlizzardBridge.owned and PlayerCastingBarFrame.alpha==1,
+    'a successful setter that does not suppress alpha must not report acquisition')
+PlayerCastingBarFrame.SetAlpha=setAlpha
+assert(m:RestoreBlizzard('player') and m:SyncBlizzardOwnership('retry-silent-setter'))
+
+local originalCastingInfo=UnitCastingInfo
+local restricted={}
+issecretvalue=function(value) return value==restricted end
+UnitCastingInfo=function() return restricted end
+locked=true
+managerEvents.scripts.OnEvent(managerEvents,'UNIT_SPELLCAST_START','player')
+assert(PlayerCastingBarFrame.alpha==0 and ns.CastBarDiagnostics.getPending(),
+    'restricted combat fallback must defer native restoration')
+assert(playerFrame:IsShown() and playerFrame.cast==nil,
+    'restricted combat data should retain the last safe presentation without advancing progress')
+local requested,deferred=false,false
+for _,entry in ipairs(ns.CastBarDiagnostics.entries) do
+    requested=requested or entry.kind=='restore-request'
+    deferred=deferred or entry.kind=='restore-deferred'
+end
+assert(requested and deferred, 'diagnostics must distinguish requested and deferred restoration')
+locked=false
+managerEvents.scripts.OnEvent(managerEvents,'PLAYER_REGEN_ENABLED')
+assert(PlayerCastingBarFrame.alpha==1 and not playerFrame:IsShown(),
+    'restricted data must restore the native bar after combat')
+assert(not ns.CastBarDiagnostics.getPending(), 'verified restoration must clear stale pending state')
+issecretvalue=function() return false end
+UnitCastingInfo=originalCastingInfo
+assert(m:SyncBlizzardOwnership('restricted-cleared') and PlayerCastingBarFrame.alpha==0)
+local originalSecret=issecretvalue
+issecretvalue=nil
+assert(not m:RefreshUnit('player') and m.BlizzardBridge.owned and not playerFrame:IsShown(),
+    'missing secret-value detection must not claim verified native restoration')
+issecretvalue=originalSecret
+assert(m:RestoreBlizzard('player') and PlayerCastingBarFrame.alpha==1)
+assert(m:SyncBlizzardOwnership('secret-check-restored') and PlayerCastingBarFrame.alpha==0)
 
 local off,_,offBridge,offManager=start(false)
 offBridge.scripts.OnEvent(offBridge,'PLAYER_LOGIN')

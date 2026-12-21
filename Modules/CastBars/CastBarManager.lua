@@ -53,6 +53,7 @@ function M:SetOption(unit,key,value)
  elseif key=='customColor' and type(value)=='table' then s.customColor={value[1],value[2],value[3]}
  else return false end
  if self.RefreshAppearance then self:RefreshAppearance(unit) end
+ if key=='enabled' and self.RefreshUnit then self:RefreshUnit(unit) end
  if D and D.enabled then D:Record('settings',unit,nil,nil,key,true) end
  return true
 end
@@ -60,6 +61,8 @@ end
 -- become guessed timings or fake progress bars.
 function M:ReadCast(unit)
  if unit=='target' or unit=='focus' then return nil,'native' end
+ if type(issecretvalue)~='function' or type(UnitCastingInfo)~='function'
+  or type(UnitChannelInfo)~='function' then return nil,'unavailable' end
  local name,_,icon,startMs,endMs,_,_,notInterruptible
  local channel=false
  if type(UnitCastingInfo)=='function' then
@@ -72,6 +75,7 @@ function M:ReadCast(unit)
  end
  if secret(name) or secret(icon) or secret(notInterruptible) then return nil,'restricted' end
  if not name then return nil,'idle' end
+ if type(name)~='string' then return nil,'restricted' end
  startMs,endMs=safeNumber(startMs),safeNumber(endMs)
  if not startMs or not endMs or endMs<=startMs then return nil,'restricted' end
  return {name=name,icon=icon,start=startMs/1000,finish=endMs/1000,
@@ -83,16 +87,25 @@ end
 local originalAlpha={}
 function M:RestoreBlizzard(unit)
  if unit=='target' or unit=='focus' then return end
+ if D and D.enabled then D:Record('restore-request',unit,nil,nil,'restore') end
  if combat() then
   pendingOwnership=true
+  if D and D.enabled then D:Record('restore-deferred',unit,nil,nil,'restore',false) end
   if D and D.enabled then D:Record('restore-result',unit,nil,nil,'restore',false) end
   return false
  end
  local bar=blizzardBar(unit)
  if unit=='player' and self.BlizzardBridge and self.BlizzardBridge.Release then
-  self.BlizzardBridge:Release()
+  if not self.BlizzardBridge:Release() then
+   pendingOwnership=true
+   if D and D.enabled then D:Record('restore-failed',unit,nil,nil,'restore',false) end
+   if D and D.enabled then D:Record('restore-result',unit,nil,nil,'restore',false) end
+   return false
+  end
  end
   if bar and originalAlpha[unit]~=nil then bar:SetAlpha(originalAlpha[unit]);originalAlpha[unit]=nil end
+ pendingOwnership=false
+ if D and D.enabled then D:Record('restore-completed',unit,nil,nil,'restore',true) end
  if D and D.enabled then D:Record('restore-result',unit,nil,nil,'restore',true) end
  return true
 end
@@ -104,10 +117,17 @@ function M:UpdateBlizzard(unit,reason)
  if D and D.enabled then D:Record('ownership-request',unit,nil,nil,reason) end
  if combat() then
   pendingOwnership=true
+  if D and D.enabled and (reason=='restricted' or reason=='disabled') then
+   D:Record('restore-request',unit,nil,nil,'restore')
+   D:Record('restore-deferred',unit,nil,nil,'restore',false)
+  end
+  if D and D.enabled then D:Record('ownership-deferred',unit,nil,nil,reason,false) end
   if D and D.enabled then D:Record('ownership-result',unit,nil,nil,reason,false) end
   return false
  end
  local bar=blizzardBar(unit);if not bar then
+  pendingOwnership=true
+  if D and D.enabled then D:Record('ownership-failed',unit,nil,nil,reason,false) end
   if D and D.enabled then D:Record('ownership-result',unit,nil,nil,reason,false) end
   return false
  end
@@ -119,13 +139,16 @@ function M:UpdateBlizzard(unit,reason)
  end
   if unit=='player' and self.BlizzardBridge and self.BlizzardBridge.Acquire then
    local result=self.BlizzardBridge:Acquire()
+   pendingOwnership=not result
+   if D and D.enabled then D:Record(result and 'ownership-completed' or 'ownership-failed',unit,nil,nil,reason,result) end
    if D and D.enabled then D:Record('ownership-result',unit,nil,nil,reason,result) end
    return result
   end
-  if originalAlpha[unit]==nil then originalAlpha[unit]=bar:GetAlpha() end
-  bar:SetAlpha(0)
-  if D and D.enabled then D:Record('ownership-result',unit,nil,nil,reason,true) end
-  return true
+  -- Player ownership is exclusively the BlizzardBridge; fail closed otherwise.
+  pendingOwnership=true
+  if D and D.enabled then D:Record('ownership-failed',unit,nil,nil,reason,false) end
+  if D and D.enabled then D:Record('ownership-result',unit,nil,nil,reason,false) end
+  return false
 end
 -- Interrupt feedback: retain the previous spell for a brief STOP/INTERRUPTED
 -- event-order window. New casts invalidate older hide callbacks.
@@ -198,16 +221,18 @@ function M:Initialize()
    if D and D.enabled then D:Record('initialize-result',nil,nil,nil,'initialize',false) end
    return false
   end
-  if self.SyncBlizzardOwnership then self:SyncBlizzardOwnership('initialize') end
-  if D and D.enabled then D:Record('initialize-result',nil,nil,nil,'initialize',true) end
-  return true
+  local synchronized=true
+  if self.SyncBlizzardOwnership then synchronized=self:SyncBlizzardOwnership('initialize')~=false end
+  if D and D.enabled then D:Record('initialize-result',nil,nil,nil,'initialize',synchronized) end
+  return synchronized
  end
  self.initialized=true
  if self.BuildFrames then self:BuildFrames() end
- if self.SyncBlizzardOwnership then self:SyncBlizzardOwnership('initialize') end
- if self.RefreshAll then self:RefreshAll() end
- if D and D.enabled then D:Record('initialize-result',nil,nil,nil,'initialize',true) end
- return true
+ local synchronized=true
+ if self.SyncBlizzardOwnership then synchronized=self:SyncBlizzardOwnership('initialize')~=false end
+ if self.RefreshAll and self:RefreshAll()==false then synchronized=false end
+ if D and D.enabled then D:Record('initialize-result',nil,nil,nil,'initialize',synchronized) end
+ return synchronized
 end
 function M:SyncBlizzardOwnership(source)
  if D and D.enabled then D:Record('sync-request',nil,nil,nil,source) end
@@ -218,7 +243,7 @@ function M:SyncBlizzardOwnership(source)
  end
  pendingOwnership=false
  if not enabled() then
-  if self.BlizzardBridge and self.BlizzardBridge.Release then self.BlizzardBridge:Release() end
+  local restored=self:RestoreBlizzard('player')
   for _,unit in ipairs(self.units) do
    local bar=blizzardBar(unit)
    if bar and originalAlpha[unit]~=nil then bar:SetAlpha(originalAlpha[unit]);originalAlpha[unit]=nil end
@@ -229,14 +254,15 @@ function M:SyncBlizzardOwnership(source)
     else D:Record('refresh',unit,'native','native') end
    end
   end
-  if D and D.enabled then D:Record('sync-result',nil,nil,nil,source,true) end
-  return true
+  if D and D.enabled then D:Record('sync-result',nil,nil,nil,source,restored) end
+  return restored
  end
  if self.BuildFrames then self:BuildFrames() end
- if self.BlizzardBridge and self.BlizzardBridge.Acquire then self.BlizzardBridge:Acquire() end
- if self.RefreshAll then self:RefreshAll() end
- if D and D.enabled then D:Record('sync-result',nil,nil,nil,source,true) end
- return true
+ local refreshed=true
+ if self.RefreshAll then refreshed=self:RefreshAll()~=false end
+ if not refreshed then pendingOwnership=true end
+ if D and D.enabled then D:Record('sync-result',nil,nil,nil,source,refreshed) end
+ return refreshed
 end
 local events=CreateFrame('Frame')
 for _,event in ipairs({'PLAYER_LOGIN','PLAYER_ENTERING_WORLD','PLAYER_REGEN_ENABLED',

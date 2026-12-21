@@ -60,6 +60,21 @@ dependencies = [
     ("Core/UI/SettingsControls.lua", "UI/LayoutEditor.lua"),
     ("Core/UI/SettingsControls.lua", "UI/Performance.lua"),
     ("Core/UI/Pagination.lua", "UI/SettingsPanel.lua"),
+    ("Core/Shared4/Dependencies.lua", "Modules/UtilityBar/UtilityBar.lua"),
+    ("Core/Shared4/Combat.lua", "Modules/UtilityBar/UtilityBar.lua"),
+    ("Core/Shared4/Scheduler.lua", "Modules/UtilityBar/UtilityBar.lua"),
+    ("Core/Shared4/Profiles.lua", "Modules/UtilityBar/UtilityBar.lua"),
+    ("Services/Gameplay/Items.lua", "Modules/UtilityBar/UtilityBar.lua"),
+    ("Services/Gameplay/Mounts.lua", "Modules/UtilityBar/UtilityBar.lua"),
+    ("Core/Profiles/ProfileSchema.lua", "Modules/UtilityBar/UtilityBar.lua"),
+    ("Core/ProfileManager.lua", "Modules/UtilityBar/UtilityBar.lua"),
+    ("Core/ModuleManager.lua", "Modules/UtilityBar/UtilityBar.lua"),
+    ("Core/LayoutManager.lua", "Modules/UtilityBar/UtilityBar.lua"),
+    ("Modules/UtilityBar/ClassificationData.lua", "Modules/UtilityBar/Classification.lua"),
+    ("Modules/UtilityBar/Classification.lua", "Modules/UtilityBar/UtilityBar.lua"),
+    ("Modules/CastBars/CastBarDiagnostics.lua", "Modules/CastBars/CastBarManager.lua"),
+    ("Modules/CastBars/CastBarBlizzard.lua", "Modules/CastBars/CastBarManager.lua"),
+    ("Modules/CastBars/CastBarManager.lua", "Modules/CastBars/CastBar.lua"),
 ]
 for before, after in dependencies:
     if before not in seen_order or after not in seen_order:

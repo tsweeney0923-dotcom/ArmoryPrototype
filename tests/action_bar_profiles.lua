@@ -37,7 +37,13 @@ local function frame(parent, name)
 end
 function methods:RegisterEvent(event) self.events[event] = true end
 function methods:SetScript(name, callback) self.scripts[name] = callback end
-function methods:HookScript() end
+function methods:HookScript(name, callback)
+    local previous = self.scripts[name]
+    self.scripts[name] = function(...)
+        if previous then previous(...) end
+        callback(...)
+    end
+end
 function methods:GetName() return self.name end
 function methods:GetParent() return self.parent end
 function methods:SetParent(parent)
@@ -118,6 +124,10 @@ RegisterStateDriver = function(f, state, conditions)
 end
 UnregisterStateDriver = function(f, state) f.drivers[state] = nil end
 SecureHandlerExecute = function(f, body) return executeSecure(f, body) end
+SecureHandlerWrapScript = function(button, script, header, body)
+    assert(script == 'OnClick' and header.template == 'SecureHandlerStateTemplate')
+    button.clickWrapper = body
+end
 MainActionBar = frame(UIParent, 'MainActionBar')
 MainActionBar.x, MainActionBar.y, MainActionBar.scale = 400, 100, .8
 MultiBarBottomRight = frame(UIParent, 'MultiBarBottomRight')
@@ -138,6 +148,15 @@ load('Core/LayoutManager.lua')
 load('Core/ProfileManager.lua')
 load('Modules/ActionBars/ActionBars.lua')
 local pm, bars, layout = ns.ProfileManager, ns.ActionBars, ns.LayoutManager
+local wrapScript = SecureHandlerWrapScript
+SecureHandlerWrapScript = nil
+assert(not bars:BuildBar(1) and not bars.frames[1] and MainActionBar:GetParent() == UIParent,
+    'missing secure mouse handling must leave the Blizzard bar available')
+assert(not bars:Initialize() and not bars:Refresh(),
+    'initialization and refresh must report unavailable secure mouse handling')
+assert(not bars:SetOption(1, 'enabled', true),
+    'enabling an action bar must report unavailable secure mouse handling')
+SecureHandlerWrapScript = wrapScript
 bars:Initialize()
 assert(bars.frames[1] and bars.frames[1]:IsShown())
 assert(not bars.frames[2] and bars.frames[3]:IsShown())
@@ -187,6 +206,56 @@ do
     local spell = {kind = 'spell', id = 100}
     local item = {kind = 'item', id = 200}
     local macro = {kind = 'macro', id = 300}
+    local wrapper = assert(loadstring('return function(self,button,down)\n' .. button.clickWrapper .. '\nend'))()
+    local activations = 0
+    local function click(mouse, down, useKeyDown)
+        local routed = wrapper(button, mouse, down) or mouse
+        local configured = button:GetAttribute('useOnKeyDown')
+        if configured == nil then configured = useKeyDown end
+        if (down and configured) or (not down and not configured) then
+            assert(routed == 'LeftButton' or routed == 'RightButton')
+            activations = activations + 1
+        end
+    end
+    locked, modified, slots[1] = true, true, spell
+    click('LeftButton', true, true)
+    button.scripts.OnDragStart(button)
+    assert(activations == 0 and cursor == spell and slots[1] == nil,
+        'shift-dragging a locked bar must pick up the action without using it on mouse-down')
+    button.scripts.OnReceiveDrag(button)
+    assert(cursor == nil and slots[1] == spell)
+    locked, modified = false, false
+    click('LeftButton', true, true)
+    button.scripts.OnDragStart(button)
+    assert(activations == 0 and cursor == spell and slots[1] == nil,
+        'dragging an unlocked bar must not activate on mouse-down')
+    button.scripts.OnReceiveDrag(button)
+    assert(cursor == nil and slots[1] == spell)
+    click('LeftButton', true, true)
+    click('LeftButton', false, true)
+    assert(activations == 1, 'a normal mouse click must still activate on release')
+    click('RightButton', true, true)
+    assert(activations == 1, 'right mouse-down must not activate before a possible drag')
+    click('RightButton', false, true)
+    assert(activations == 2, 'right-click actions must still activate on release')
+    click('ArmoryKeybind', true, true)
+    click('ArmoryKeybind', false, true)
+    assert(activations == 3, 'modified keybinds must still activate on key-down when configured')
+    click('ArmoryKeybind', true, false)
+    click('ArmoryKeybind', false, false)
+    assert(activations == 4, 'keybinds must still honor the key-up configuration')
+    local flash, flashes = button.armoryPressFlash, 0
+    local show = flash.Show
+    flash.Show = function(self) flashes = flashes + 1; return show(self) end
+    button.scripts.PreClick(button, 'ArmoryKeybind', false)
+    assert(flashes == 1, 'keybind visual feedback must remain available')
+    flash.Show = show
+    combat = true
+    click('ArmoryKeybind', true, true)
+    click('LeftButton', true, true)
+    click('LeftButton', false, true)
+    assert(activations == 6, 'combat must preserve keybind and mouse click timing')
+    combat, locked, modified, slots[1] = false, false, false, nil
     cursor = spell
     button.scripts.OnReceiveDrag(button)
     assert(slots[1] == spell and cursor == nil and lastPlacement == 1)

@@ -157,6 +157,7 @@ local function DefaultConfiguration()
         },
         actionBars = actionBars,
         castBars = castBars,
+        utilityBar = ns.UtilityBar and ns.UtilityBar:GetDefaultConfig() or nil,
         questTracker = {
             preferredEngine = 'blizzard',
         },
@@ -238,6 +239,9 @@ function manager:CreateProfile(name, sourceName)
     sourceName = sourceName or 'Default'
     local source = profiles[sourceName]
     if not source then return false, 'Source profile not found.' end
+    if sourceName ~= 'Default' and ns.UtilityBar and ns.UtilityBar.GetProfileConfig then
+        ns.UtilityBar:GetProfileConfig(sourceName)
+    end
     local settings = sourceName == 'Default'
         and DefaultConfiguration()
         or SanitizeProfileConfiguration(source.settings)
@@ -266,6 +270,9 @@ function manager:UpdateProfileSettings(name, settings)
     if profile.protected then return false, 'Protected profile.' end
     local updated = DeepCopy(settings)
     local existing = type(profile.settings) == 'table' and profile.settings or {}
+    if updated.utilityBar == nil and existing.utilityBar ~= nil then
+        updated.utilityBar = DeepCopy(existing.utilityBar)
+    end
     if existing.enhancedQoLPlus ~= nil then
         updated.enhancedQoLPlus = DeepCopy(existing.enhancedQoLPlus)
     end
@@ -289,6 +296,7 @@ function manager:RenameProfile(oldName, newName)
     if ProfileNameExists(profiles, newName, oldName) then return false, 'Profile already exists.' end
     local profile = profiles[oldName]
     if profile.protected then return false, 'Protected profile.' end
+    if ns.UtilityBar and ns.UtilityBar.GetProfileConfig then ns.UtilityBar:GetProfileConfig(oldName) end
     local dismissed = system.sharedEditPromptDismissed
     dismissed[newName] = dismissed[oldName]
     dismissed[oldName] = nil
@@ -452,6 +460,7 @@ local function CaptureConfiguration()
         layoutGrid = DeepCopy(db.layoutGrid or {}),
         actionBars = DeepCopy(db.actionBars or {}),
         castBars = DeepCopy(db.castBars or {}),
+        utilityBar = ns.UtilityBar and DeepCopy(ns.UtilityBar:GetConfig()) or nil,
         questTracker = DeepCopy(db.questTracker or {}),
         whispers = CaptureWhisperPrefs(db.whispers),
         priorityMode = db.priorityMode or 'recommended',
@@ -694,6 +703,13 @@ function manager:ApplyProfile(name)
         if ns.CastBars.SyncBlizzardOwnership then ns.CastBars:SyncBlizzardOwnership('profile-apply') end
         if ns.CastBars.RefreshAll then ns.CastBars:RefreshAll() end
     end
+    if self:GetActiveProfileName() == name and ns.UtilityBar then
+        if ns.UtilityBar.OnProfileChanged then ns.UtilityBar:OnProfileChanged()
+        else
+            ns.UtilityBar:Discover()
+            ns.UtilityBar:Refresh()
+        end
+    end
     if self:GetActiveProfileName() == name
         and ns.InventoryWindow and ns.InventoryWindow.ApplyLayoutSettings then
         ns.InventoryWindow:ApplyLayoutSettings()
@@ -794,6 +810,9 @@ function manager:ResetProfile(name, confirmed)
         for _, field in ipairs({'profilePositions', 'profileLayouts', 'characterBankLayouts', 'warbandBankLayouts'}) do
             if type(inventory[field]) == 'table' then inventory[field][name] = nil end
         end
+    end
+    if ns.UtilityBar and ns.UtilityBar.GetDefaultConfig then
+        cfg.utilityBar = ns.UtilityBar:GetDefaultConfig()
     end
     if self:GetActiveProfileName() == name then return self:ApplyProfile(name) end
     return true

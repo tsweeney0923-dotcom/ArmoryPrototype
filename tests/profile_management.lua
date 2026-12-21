@@ -102,6 +102,7 @@ GetRealmName = function() return 'TestRealm' end
 CreateFrame = function()
     return {
         RegisterEvent = function() end,
+        UnregisterEvent = function() end,
         SetScript = function() end,
     }
 end
@@ -187,6 +188,14 @@ schemaChunk('ArmoryPrototype', namespace)
 loadAddonFile('Core/ProfileManager.lua')
 local manager = namespace.ProfileManager
 local defaultSettingsBefore = manager:Initialize().profiles.Default.settings
+ArmoryPrototypeDB.utilityBarProfiles = {
+    Source = {entries = {{kind = 'item', id = 42}}, favorites = {['item:42'] = true}},
+}
+loadAddonFile('Modules/UtilityBar/ClassificationData.lua')
+loadAddonFile('Modules/UtilityBar/Classification.lua')
+loadAddonFile('Modules/UtilityBar/UtilityBar.lua')
+namespace.UtilityBar.Discover = function() end
+namespace.UtilityBar.Refresh = function() return true end
 assert(manager:GetProfile('Default').protected == true)
 assert(defaultSettingsBefore.legacyValue == 'preserve')
 assert(manager:RenameProfile('Default', 'Renamed Default') == false)
@@ -218,6 +227,10 @@ assert(ArmoryPrototypeDB.inventoryUI.profilePositions['Source Copy'].inventory.x
 assert(ArmoryPrototypeDB.inventoryUI.profileGroups['Source Copy'].Ore == 'Quality')
 assert(ArmoryPrototypeDB.inventoryUI.characterBankLayouts['Source Copy'].itemsPerRow == 5)
 assert(ArmoryPrototypeDB.inventoryUI.warbandBankLayouts['Source Copy'].itemsPerRow == 6)
+assert(manager:GetProfileSettings('Source Copy').utilityBar.entries[1].id == 42)
+ArmoryPrototypeDB.profileSystem.profiles['Source Copy'].settings.utilityBar.entries[1].id = 43
+assert(ArmoryPrototypeDB.utilityBarProfiles.Source.entries[1].id == 42)
+assert(manager:GetProfileSettings('Source').utilityBar.entries[1].id == 42)
 
 copy.layouts.TestFrame[4] = -100
 ArmoryPrototypeDB.profileSystem.profiles['Source Copy'].settings.layouts.TestFrame[4] = -100
@@ -350,6 +363,13 @@ assert(ArmoryPrototypeDB.scales.modules.ActionBars == 1.2)
 assert(manager:DuplicateProfile('Clean', 'Clean Copy'))
 assert(manager:GetProfileSettings('Clean Copy').modules.Bags == false)
 assert(not namespace.ModuleManager:IsPreferenceEnabled('Bags'))
+namespace.UtilityBar:GetProfileConfig('Clean').entries = {{kind = 'toy', id = 456}}
+assert(manager:DuplicateProfile('Clean', 'Utility Copy'))
+assert(manager:GetProfileSettings('Utility Copy').utilityBar.entries[1].id == 456)
+assert(manager:RenameProfile('Utility Copy', 'Utility Renamed'))
+assert(manager:GetProfileSettings('Utility Renamed').utilityBar.entries[1].id == 456)
+assert(manager:DeleteProfile('Utility Renamed', true))
+assert(not manager:GetProfileSettings('Utility Renamed'))
 
 local resetSettings = manager:GetProfileSettings('Clean')
 resetSettings.layouts.TestFrame = {'CENTER', 'UIParent', 'CENTER', 123, 456}
@@ -359,6 +379,8 @@ assert(manager:UpdateProfileSettings('Clean', resetSettings))
 assert(not manager:ResetProfile('Clean', false))
 assert(manager:ResetProfile('Clean', true))
 resetSettings = manager:GetProfileSettings('Clean')
+assert(#resetSettings.utilityBar.entries == 0)
+assert(ArmoryPrototypeDB.utilityBarProfiles.Source.entries[1].id == 42, 'legacy configuration must remain intact')
 assert(resetSettings.modules.Bags == true and resetSettings.modules.customUnknown == 'keep')
 assert(next(resetSettings.layouts) == nil and not resetSettings.layoutGrid.snap)
 assert(characterData.profile == 'Clean')
