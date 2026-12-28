@@ -82,7 +82,7 @@ CreateFrame = function()
     return frame
 end
 local function makeTooltip(name)
-    local tooltip = {name = name, lines = {}, shown = true, refreshCount = 0}
+    local tooltip = {name = name, lines = {}, shown = true, refreshCount = 0, hookCounts = {}}
     function tooltip:GetName() return self.name end
     function tooltip:GetOwner() return self.owner end
     function tooltip:AddLine(text) self.lines[#self.lines + 1] = text end
@@ -92,7 +92,13 @@ local function makeTooltip(name)
         self.shown = false
         if self.OnHideHook then self:OnHideHook() end
     end
+    function tooltip:HasScript(script)
+        return script == 'OnTooltipCleared' or script == 'OnHide'
+    end
     function tooltip:HookScript(script, callback)
+        assert(self:HasScript(script), 'unsupported tooltip script: ' .. tostring(script))
+        assert(type(callback) == 'function', 'tooltip hook callback must be a function')
+        self.hookCounts[script] = (self.hookCounts[script] or 0) + 1
         self[script .. 'Hook'] = callback
     end
     function tooltip:GetItem()
@@ -126,6 +132,13 @@ load('Core/Items/ItemClassification.lua')
 load('Modules/Bags/Triage.lua')
 load('Modules/Bags/Triage/TriageExplanation.lua')
 load('Core/UI/ItemTooltipPresenter.lua')
+assert(#postCalls[Enum.TooltipDataType.Item] == 1, 'Retail item processor must register once')
+assert(GameTooltip.hookCounts.OnTooltipCleared == 1 and GameTooltip.hookCounts.OnHide == 1)
+assert(not GameTooltip.hookCounts.OnTooltipSetItem, 'Retail must not hook the removed item script')
+namespace.ItemTooltipPresenter:Init()
+assert(#postCalls[Enum.TooltipDataType.Item] == 1, 'reinitialization must not duplicate post-calls')
+assert(GameTooltip.hookCounts.OnTooltipCleared == 1 and GameTooltip.hookCounts.OnHide == 1,
+    'reinitialization must not duplicate cleanup hooks')
 TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip)
     tooltip:AddLine('Other addon content')
 end)
@@ -481,5 +494,51 @@ T:SetPreference('enabled', false)
 local disabled = explanation:GetExplanation({id = 500, quality = 2})
 assert(disabled.disabled == true)
 assert(disabled.recommendation == 'Unknown / Not evaluated')
+
+-- A tooltip unavailable at startup may be registered by a later initialization.
+local savedGameTooltip, savedItemRefTooltip = GameTooltip, ItemRefTooltip
+GameTooltip, ItemRefTooltip = nil, nil
+local lateNamespace = {}
+assert(loadfile('Core/UI/ItemTooltipPresenter.lua'))('ArmoryPrototype', lateNamespace)
+local postCount = #postCalls[Enum.TooltipDataType.Item]
+ItemRefTooltip = makeTooltip('LateItemRefTooltip')
+lateNamespace.ItemTooltipPresenter:Init()
+lateNamespace.ItemTooltipPresenter:Init()
+assert(#postCalls[Enum.TooltipDataType.Item] == postCount)
+assert(ItemRefTooltip.hookCounts.OnHide == 1 and ItemRefTooltip.hookCounts.OnTooltipCleared == 1)
+
+-- Only clients that explicitly support the old item script receive the fallback.
+local savedProcessor = TooltipDataProcessor
+TooltipDataProcessor = nil
+local legacy = makeTooltip('LegacyTooltip')
+function legacy:HasScript(script)
+    return script == 'OnTooltipSetItem' or script == 'OnTooltipCleared' or script == 'OnHide'
+end
+GameTooltip, ItemRefTooltip = legacy, nil
+local legacyNamespace = {}
+assert(loadfile('Core/UI/ItemTooltipPresenter.lua'))('ArmoryPrototype', legacyNamespace)
+legacyNamespace.ItemTooltipPresenter:Init()
+assert(legacy.hookCounts.OnTooltipSetItem == 1 and type(legacy.OnTooltipSetItemHook) == 'function')
+local legacyItems = 0
+legacyNamespace.TriageExplanation = {Append = function(_, _, item)
+    assert(item.id == 500)
+    legacyItems = legacyItems + 1
+    return true
+end}
+legacy.lastData = {hyperlink = 'item:500'}
+legacy:OnTooltipSetItemHook()
+assert(legacyItems == 1, 'legacy fallback must still present item information')
+local noLegacyScript = makeTooltip('NoLegacyScript')
+GameTooltip = noLegacyScript
+legacyNamespace.ItemTooltipPresenter:Init()
+assert(not noLegacyScript.hookCounts.OnTooltipSetItem)
+local noCapability = {HookScript = function() error('cannot register without script capability') end}
+GameTooltip = noCapability
+legacyNamespace.ItemTooltipPresenter:Init()
+TooltipDataProcessor = savedProcessor
+legacyNamespace.ItemTooltipPresenter:Init()
+legacy:OnTooltipSetItemHook()
+assert(legacyItems == 1, 'legacy hook must not run after the Retail processor becomes available')
+GameTooltip, ItemRefTooltip, TooltipDataProcessor = savedGameTooltip, savedItemRefTooltip, savedProcessor
 
 print('Triage tooltip tests passed')

@@ -86,20 +86,38 @@ local function resetTooltipState(tooltip)
     tooltip._armoryTriageArmorySignature = nil
 end
 
+local function cleared(self)
+    resetTooltipState(self)
+    Presenter.blockedTooltips[self] = nil
+    if not Presenter.refreshingTooltips[self] then
+        Presenter.activeTooltips[self] = nil
+    end
+end
+
+local function hookSupportedScript(tooltip, script, callback)
+    if type(tooltip.HookScript) ~= 'function' or type(tooltip.HasScript) ~= 'function'
+        or not tooltip:HasScript(script) then return false end
+    tooltip:HookScript(script, callback)
+    return true
+end
+
+local function registerCleanup(tooltip)
+    local registered = Presenter.registeredFrames[tooltip]
+    if not registered then
+        registered = {}
+        Presenter.registeredFrames[tooltip] = registered
+    end
+    if not registered.cleared then
+        registered.cleared = hookSupportedScript(tooltip, 'OnTooltipCleared', cleared)
+    end
+    if not registered.hidden then
+        registered.hidden = hookSupportedScript(tooltip, 'OnHide', cleared)
+    end
+end
+
 local function registerActiveTooltip(tooltip)
     if not tooltip then return nil end
-    if not Presenter.registeredFrames[tooltip] and tooltip.HookScript then
-        Presenter.registeredFrames[tooltip] = true
-        local function cleared(self)
-            resetTooltipState(self)
-            Presenter.blockedTooltips[self] = nil
-            if not Presenter.refreshingTooltips[self] then
-                Presenter.activeTooltips[self] = nil
-            end
-        end
-        tooltip:HookScript('OnTooltipCleared', cleared)
-        tooltip:HookScript('OnHide', cleared)
-    end
+    registerCleanup(tooltip)
     local active = Presenter.activeTooltips[tooltip]
     if not active then
         active = {}
@@ -187,22 +205,11 @@ local function postCall(tooltip, tooltipData)
 end
 
 local function fallbackHook(tooltip)
-    if Presenter.registeredFrames[tooltip] then return end
-    Presenter.registeredFrames[tooltip] = true
-    local function cleared(self)
-        resetTooltipState(self)
-        Presenter.blockedTooltips[self] = nil
-        if not Presenter.refreshingTooltips[self] then
-            Presenter.activeTooltips[self] = nil
-        end
-    end
-    if tooltip.HookScript then
-        tooltip:HookScript('OnTooltipCleared', cleared)
-        tooltip:HookScript('OnHide', cleared)
-    end
-    if tooltip.HookScript then
-        tooltip:HookScript('OnTooltipSetItem', function(self)
-            postCall(self, nil)
+    registerCleanup(tooltip)
+    local registered = Presenter.registeredFrames[tooltip]
+    if not registered.item then
+        registered.item = hookSupportedScript(tooltip, 'OnTooltipSetItem', function(self)
+            if not Presenter.processorRegistered then postCall(self, nil) end
         end)
     end
 end
@@ -247,19 +254,23 @@ function Presenter:RefreshActive()
 end
 
 function Presenter:Init()
-    if self.initialized then return true end
-    self.initialized = true
-
-    if TooltipDataProcessor and type(TooltipDataProcessor.AddTooltipPostCall) == 'function'
+    if not self.processorRegistered
+        and TooltipDataProcessor and type(TooltipDataProcessor.AddTooltipPostCall) == 'function'
         and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
         TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, postCall)
+        self.processorRegistered = true
     end
 
-    if GameTooltip then fallbackHook(GameTooltip) end
-    if ItemRefTooltip then fallbackHook(ItemRefTooltip) end
+    if GameTooltip then
+        if self.processorRegistered then registerCleanup(GameTooltip) else fallbackHook(GameTooltip) end
+    end
+    if ItemRefTooltip then
+        if self.processorRegistered then registerCleanup(ItemRefTooltip) else fallbackHook(ItemRefTooltip) end
+    end
 
-    if type(CreateFrame) == 'function' then
+    if not self.modifierFrame and type(CreateFrame) == 'function' then
         local modifierFrame = CreateFrame('Frame')
+        self.modifierFrame = modifierFrame
         if modifierFrame.RegisterEvent then modifierFrame:RegisterEvent('MODIFIER_STATE_CHANGED') end
         if modifierFrame.SetScript then
             modifierFrame:SetScript('OnEvent', function(_, event)
@@ -277,6 +288,7 @@ function Presenter:Init()
             end)
         end
     end
+    self.initialized = true
     return true
 end
 

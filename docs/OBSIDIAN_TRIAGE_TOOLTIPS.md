@@ -10,8 +10,9 @@ eight reasons when `tooltipDetailedShift` is enabled.
 
 `Core/UI/ItemTooltipPresenter.lua` owns tooltip integration only. It uses
 `TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, callback)`
-for supported Blizzard item tooltip contexts, and retains a guarded
-`OnTooltipSetItem` fallback for older/legacy frames. It skips comparison
+for supported Blizzard item tooltip contexts. The `OnTooltipSetItem` fallback
+is used only without the processor and when `HasScript` confirms support;
+Retail removed that script. It skips comparison
 tooltips whose frame names contain `ShoppingTooltip`. Duplicate section guards
 use item/link and modifier state signatures.
 
