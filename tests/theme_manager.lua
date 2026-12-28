@@ -318,6 +318,10 @@ assert(manager:SetTheme('Modern Armory'))
 assert(saved.theme == 'Modern Armory')
 assert(manager:GetActiveThemeID() == 'modernarmory')
 assert(not manager:SetTheme('unknown-theme'))
+local inventoryRefreshes=0
+ns.InventoryWindow={RefreshAppearance=function() inventoryRefreshes=inventoryRefreshes+1 end}
+manager:Refresh()
+assert(inventoryRefreshes==1, 'theme refresh must update the inventory appearance')
 
 print = originalPrint
 print('Theme manager tests passed')

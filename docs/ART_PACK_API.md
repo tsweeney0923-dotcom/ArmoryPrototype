@@ -72,9 +72,11 @@ Texture role names are stable lowercase identifiers such as
 Texture paths must be under an addon path and use a BLP, PNG, TGA, or JPEG
 extension. They may refer to this pack's files or to files owned by an addon
 declared as a dependency. API v1 accepts partial role maps; unknown or
-currently unused roles are retained for future core consumers. At present,
-the core consumes `minimap.border.circle`, `minimap.border.square`, and
-`settings.background` in the existing minimap and Settings UI.
+currently unused roles are retained for future core consumers. The core
+consumes `minimap.border.circle`, `minimap.border.square`,
+`settings.background`, and `inventory.slot.normal`. Inventory also uses the
+active palette's `background` and `card` tokens; without a slot texture, the
+`card` token supplies the slot background.
 
 The API returns `true, id` on success or `false, reason` on rejection. Rejected
 registrations are logged. Invalid descriptors and duplicate IDs cannot replace

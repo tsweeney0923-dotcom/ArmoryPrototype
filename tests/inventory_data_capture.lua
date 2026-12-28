@@ -10,6 +10,7 @@ local itemBag = 0
 local splitBag, splitCount
 local missingLink = false
 local inEquipmentSet = true
+local equipmentSetNames = 'Tank, Damage'
 local upgradeEligible = true
 local isQuestItem = true
 
@@ -46,7 +47,7 @@ C_Container = {
    }
   end
  end,
- GetContainerItemEquipmentSetInfo = function() return inEquipmentSet end,
+ GetContainerItemEquipmentSetInfo = function() return inEquipmentSet,equipmentSetNames end,
  GetContainerItemQuestInfo = function() return {isQuestItem=isQuestItem,isActive=false} end
 }
 UnitFullName = function() return 'Tester', 'Realm' end
@@ -89,6 +90,8 @@ assert(statusRefreshes == 1, 'a successful live capture must refresh the junk st
 assert(data:GetCharacter(data:GetKey()).bags[0].slots[1].count == 2)
 assert(data:GetItems(data:GetKey())[1].inEquipmentSet==true,
  'equipment-set membership must be included in the live snapshot')
+assert(data:GetItems(data:GetKey())[1].equipmentSetNames=='Tank, Damage',
+ 'the API-provided equipment-set label must be included in the snapshot')
 assert(data:GetItems(data:GetKey())[1].isBound==false,
  'the container binding state must be preserved when location APIs are unavailable')
 assert(data:GetItems(data:GetKey())[1].canUpgrade==true,
@@ -110,8 +113,18 @@ eventFrame.OnEvent(eventFrame, 'EQUIPMENT_SETS_CHANGED')
 callbacks[#callbacks]()
 assert(data:GetItems(data:GetKey())[1].inEquipmentSet==false,
  'equipment-set changes must update the inventory snapshot')
+assert(data:GetItems(data:GetKey())[1].equipmentSetNames==nil,
+ 'stale names must not be retained when an item leaves its sets')
 assert(data:GetItems(data:GetKey())[1].canUpgrade==false)
 assert(data:GetItems(data:GetKey())[1].questItem==false)
+inEquipmentSet=true
+equipmentSetNames=nil
+eventFrame.OnEvent(eventFrame, 'EQUIPMENT_SETS_CHANGED')
+callbacks[#callbacks]()
+assert(data:GetItems(data:GetKey())[1].inEquipmentSet==true
+ and data:GetItems(data:GetKey())[1].equipmentSetNames==nil,
+ 'missing set names must not invalidate verified membership')
+inEquipmentSet=false
 eventFrame.OnEvent(eventFrame, 'BAG_UPDATE_DELAYED')
 local firstQueuedCapture = callbacks[#callbacks]
 assert(data:IsCapturePending() == true)

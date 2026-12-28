@@ -35,7 +35,7 @@ local itemData={
  [43]={class=8,subclass=0,name='Enhancement item'},
  [44]={class=3,subclass=0,name='Gem item'},
  [45]={class=15,subclass=2,name='Companion pet item'},
- [46]={class=15,subclass=0,name='Junk item'},
+ [46]={class=15,subclass=0,name='Miscellaneous item'},
  [47]={class=7,subclass=9,name='Unassigned herb'},
  [48]={name='Legacy collection'},
  [49]={class=2,subclass=7,name='Sword'},
@@ -51,6 +51,9 @@ local itemData={
  [59]={class=9,subclass=9,name='Fishing recipe'},
  [60]={class=5,subclass=0,name='Crafting reagent',crafting=true},
  [61]={class=15,subclass=4,name='Thalassian Treatise on Blacksmithing'},
+ [62]={class=15,subclass=0,name='Glittering Phoenix Ember',quality=3},
+ [63]={class=15,subclass=0,name='A Rolled-Up Pillow',quality=1},
+ [64]={class=15,subclass=0,name='Pending item',pending=true},
  [201712]={class=15,subclass=4,name='Notebook of Crafting Knowledge'},
  [202011]={class=15,subclass=4,name='Elementally Charged Stone'},
  [245763]={class=15,subclass=4,name='Thalassian Treatise on Blacksmithing'},
@@ -81,8 +84,8 @@ C_Item={
  end,
  GetItemInfo=function(id)
   local data=itemData[id]
-  if not data then return nil end
-  return data.name,'item:'..id,2,1,1,'Trade Goods','Other',20,'',1,0,
+  if not data or data.pending then return nil end
+  return data.name,'item:'..id,data.quality or 2,1,1,'Trade Goods','Other',20,'',1,0,
    data.class,data.subclass,nil,nil,nil,data.crafting
  end
 }
@@ -241,7 +244,39 @@ expect(categoryFor(58),'Mount-related Items','mount equipment')
 expect(categoryFor(57),'Toys','verified toy')
 expect(categoryFor(45),'Collections','companion pet collection')
 expect(categoryFor(28),'Collections','battle pet')
-expect(categoryFor(46),'Junk','junk subclass')
+expect(categoryFor(46),'Miscellaneous','non-grey junk subclass')
+expect(categoryFor(62),'Miscellaneous','rare miscellaneous junk subtype')
+expect(categoryFor(63),'Miscellaneous','common miscellaneous junk subtype')
+expect(categoryFor(64),'Miscellaneous','miscellaneous with pending quality')
+expect(categoryFor(62,nil,0),'Junk','grey quality takes precedence over subtype')
+local junkSearch=categories:CompileSearch('junk')
+local notJunkSearch=categories:CompileSearch('NOT junk')
+assert(not junkSearch({id=62,name='Junk',quality=3}), 'name must not override junk quality')
+assert(not junkSearch({id=63,quality=1}) and notJunkSearch({id=63,quality=1}))
+assert(not junkSearch({id=64}) and not notJunkSearch({id=64}),
+ 'unknown quality must match neither junk nor NOT junk')
+assert(junkSearch({id=62,link='item:62',quality=0}))
+assert(not junkSearch({id=62,link='item:62',quality=3}),
+ 'junk search must use each item record rather than a cached slot quality')
+assert(categories:AssignItem(62,'Junk') and categories:AssignItem(64,'Junk'))
+expect(categoryFor(62),'Miscellaneous','non-grey manual junk assignment')
+expect(categoryFor(64),'Miscellaneous','unknown-quality manual junk assignment')
+assert(categories:GetCategoryConfig().assignments[62]=='Junk'
+ and categories:GetCategoryConfig().assignments[64]=='Junk',
+ 'ineligible assignments must remain saved')
+local custom=categories:GetCategoryConfig().custom
+custom[#custom+1]={name='Junk',rule='name:glittering phoenix',priority=100}
+expect(categoryFor(62),'Miscellaneous','non-grey legacy custom junk rule')
+expect(categoryFor(62,nil,0),'Junk','grey manual junk assignment')
+assert(categories:UnassignItem(62))
+expect(categoryFor(62,nil,0),'Junk','grey legacy custom junk rule')
+custom[#custom]=nil
+assert(categories:UnassignItem(64))
+itemData[64].pending=false
+itemData[64].quality=0
+categories:InvalidateSearchMetadata(64)
+expect(categoryFor(64),'Junk','resolved grey quality')
+assert(categories:CompileSearch('junk')({id=64}), 'resolved grey quality must match junk search')
 expect(categoryFor(29),'Armor','armor class')
 expect(categoryFor(30),'Potions','potion subclass')
 expect(categoryFor(49),'Weapons','weapon class')
@@ -261,6 +296,67 @@ local unresolved={id=999,name='Unresolved'}
 expect(categories:Group({unresolved}).Unclassified[1],unresolved,'unresolved item stays visible')
 assert(not categories:SetHidden('Unclassified',true),'unclassified items must remain visible')
 expect(categories:GetGroupBy('Quest Items'),'Quality','legacy group-by setting')
+
+do
+ local rule='search: name:reagent AND quality>=rare AND NOT name:cloth'
+ assert(categories:ValidateRule(rule))
+ for _,invalid in ipairs({'search:', 'search: AND name:ore', 'search: name:ore OR',
+  'search: name:ore AND NOT', 'search: quality>=unknown', 'search: unknown:value'}) do
+  assert(not categories:ValidateRule(invalid), 'invalid rule must be rejected: '..invalid)
+ end
+ assert(categories:CreateCategory('Rare Reagents',rule))
+ assert(categories:SetPriority('Rare Reagents',10))
+ assert(categories:CreateCategory('Ore or Gems','search: name:ore OR name:jewel'))
+ assert(categories:SetPriority('Ore or Gems',5))
+ assert(categories:PreviewImport(categories:ExportConfig()),'compound rules should survive export validation')
+ expect(categoryFor(13,'Ore reagent',3),'Rare Reagents','higher-priority compound rule')
+ expect(categoryFor(13,'Ore reagent',2),'Ore or Gems','OR rule fallback')
+ expect(categoryFor(12,'Cloth reagent',3),'Crafting / Cloth','NOT excludes matching item')
+ expect(categoryFor(11,'Herb reagent',3),'Manual','manual assignment wins over compound rule')
+ local count,samples=categories:PreviewRule(rule,{
+  {id=13,name='Ore reagent',quality=3},
+  {id=12,name='Cloth reagent',quality=3},
+  {id=999,name='Unresolved reagent'}
+ })
+ assert(count==1 and samples[1]=='Ore reagent', 'preview must use the saved rule semantics')
+ assert(categories:CreateCategory('Not Rare','search: NOT quality>=rare'))
+ expect(categoryFor(999,'Unknown'),'Unclassified','unknown quality must not match NOT quality')
+ assert(categories:DeleteCategory('Not Rare'))
+ assert(categories:DeleteCategory('Ore or Gems'))
+ assert(categories:DeleteCategory('Rare Reagents'))
+end
+expect(categories:GroupKey({inEquipmentSet=true,equipmentSetNames='Tank, Damage'},nil,'Equipment Set'),
+ 'Tank, Damage','equipment-set labels use Blizzard metadata')
+expect(categories:GroupKey({inEquipmentSet=true},nil,'Equipment Set'),'Unknown',
+ 'missing equipment-set names remain visible')
+expect(categories:GroupKey({inEquipmentSet=false,equipmentSetNames='Old Set'},nil,'Equipment Set'),
+ 'Unknown','unverified set names are not used')
+expect(categories:GroupKey({},nil,'Quality'),'Unknown','missing quality must not be presented as common')
+expect(categories:GroupKey({quality=1},nil,'Quality'),'Common','known common quality')
+
+local originalProfileName=namespace.ProfileManager.GetActiveProfileName
+local selectedProfile='Tester'
+namespace.ProfileManager.GetActiveProfileName=function() return selectedProfile end
+namespace.ProfileManager.Initialize=function()
+ return {profiles={Tester={},Other={},Locked={protected=true},Default={}}}
+end
+assert(categories:SetPreviewGroupBy('Preview Test','Equipment Set'))
+selectedProfile='Other'
+expect(categories:GetGroupBy('Preview Test'),'None','group preview must not leak between profiles')
+assert(categories:ApplyPreview())
+assert(ArmoryPrototypeDB.inventoryUI.profileGroups.Other['Preview Test']==nil)
+selectedProfile='Locked'
+assert(categories:SetPreviewGroupBy('Preview Test','Quality'))
+assert(not categories:ApplyPreview(),'protected profiles must reject group changes')
+selectedProfile='Default'
+assert(not categories:ApplyPreview(),'default profile must reject group changes')
+selectedProfile='Tester'
+expect(categories:GetGroupBy('Preview Test'),'Equipment Set','original profile retains its preview')
+assert(categories:ApplyPreview())
+expect(ArmoryPrototypeDB.inventoryUI.profileGroups.Tester['Preview Test'],'Equipment Set',
+ 'group preview saves to its own profile')
+namespace.ProfileManager.GetActiveProfileName=originalProfileName
+namespace.ProfileManager.Initialize=nil
 
 local names=categories:GetAllNames()
 local nameCounts={}

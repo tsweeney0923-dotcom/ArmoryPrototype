@@ -156,7 +156,6 @@ local function classifyItem(item)
   local mountEquipment=enumValue('ItemMiscellaneousSubclass','MountEquipment',6)
   if subclassID==mount or subclassID==mountEquipment then return 'Mount-related Items' end
   if subclassID==companion then return 'Collections' end
-  if subclassID==enumValue('ItemMiscellaneousSubclass','Junk',0) then return 'Junk' end
  end
  if classID==gem then return 'Gems' end
  if classID==enhancement then return 'Enchantments' end
@@ -199,7 +198,8 @@ function C:Group(items)
 end
 
 -- Profile-owned presentation rules; staging is independent of account-wide item cache.
-local OPTIONS={['None']=true,['Expansion']=true,['Type']=true,['Slot']=true,['Quality']=true,['Upgrade Track']=true}
+local OPTIONS={['None']=true,['Expansion']=true,['Type']=true,['Slot']=true,['Quality']=true,
+ ['Equipment Set']=true,['Upgrade Track']=true}
 local pending={}
 local LAYOUT_DEFAULTS={
  layoutMode='automatic',
@@ -615,29 +615,45 @@ local function savedGroupBy(groups,category)
  end
 end
 function C:GetGroupBy(category)
- return pending[category] or savedGroupBy(config().groupBy,category) or 'None'
+ local preview=pending[currentProfileName()]
+ local choice=(preview and preview[category]) or savedGroupBy(config().groupBy,category)
+ return choice or 'None',choice~=nil
 end
 function C:SetPreviewGroupBy(category,value)
  if not OPTIONS[value] then return false end
- pending[category]=value
+ local profile=currentProfileName()
+ pending[profile]=pending[profile] or {}
+ pending[profile][category]=value
  return true
 end
 function C:ApplyPreview()
+ local profile,message=activeEditableProfile()
+ if not profile then return false,message end
  local cfg=config()
- for category,value in pairs(pending) do cfg.groupBy[category]=value end
- pending={}
+ for category,value in pairs(pending[profile] or {}) do cfg.groupBy[category]=value end
+ pending[profile]=nil
+ return true
 end
-function C:DiscardPreview() pending={} end
+function C:DiscardPreview() pending[currentProfileName()]=nil end
 function C:PreviewDescription(category)
  local option=self:GetGroupBy(category)
- local samples={['None']='All items',Expansion='Midnight / The War Within',Type='Armor / Weapons',Slot='Head / Chest / Legs',Quality='Epic / Rare / Uncommon',['Upgrade Track']='Champion / Hero / Myth'}
+ local samples={['None']='All items',Expansion='Midnight / The War Within',Type='Armor / Weapons',
+  Slot='Head / Chest / Legs',Quality='Epic / Rare / Uncommon',['Equipment Set']='Set names / Unknown',
+  ['Upgrade Track']='Champion / Hero / Myth'}
  return samples[option] or 'All items'
 end
 function C:GroupKey(item,category,grouping)
  local choice=grouping or self:GetGroupBy(category)
  if choice=='None' then return nil end
+ if choice=='Equipment Set' then
+  local names=item.equipmentSetNames
+  if not secret(item.inEquipmentSet) and item.inEquipmentSet==true
+   and not secret(names) and type(names)=='string' and names~='' then return names end
+  return 'Unknown'
+ end
  if choice=='Quality' then
-  local quality=type(item.quality)=='number' and item.quality or 1
+  local quality=item.quality
+  if secret(quality) or type(quality)~='number' then return 'Unknown' end
   return ({[0]='Poor',[1]='Common',[2]='Uncommon',[3]='Rare',[4]='Epic',[5]='Legendary'})[quality] or 'Other'
  end
  if not item.id or secret(item.id) then return 'Unknown' end

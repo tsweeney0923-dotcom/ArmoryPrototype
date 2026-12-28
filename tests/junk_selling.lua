@@ -98,4 +98,21 @@ fire('MERCHANT_SHOW')
 flush()
 assert(#sold==4 and sold[4]==106,'resolved items must be reconsidered in the next merchant session')
 fire('MERCHANT_CLOSED')
+slots={[0]={}}
+for slot=1,20 do
+ slots[0][slot]={itemID=200+slot,stackCount=slot,quality=0,isLocked=false,hasNoValue=false}
+end
+local getSlots=C_Container.GetContainerNumSlots
+C_Container.GetContainerNumSlots=function(bag) return bag==0 and 20 or 0 end
+calls={}
+fire('MERCHANT_SHOW')
+fire('MERCHANT_SHOW')
+flush()
+assert(#sold==24,'all 20 eligible stacks must be submitted without a per-visit cap')
+for slot=1,20 do
+ assert(sold[4+slot]==200+slot and slots[0][slot]==nil,
+  'each eligible stack must be submitted exactly once')
+end
+C_Container.GetContainerNumSlots=getSlots
+fire('MERCHANT_CLOSED')
 print('Independent junk-selling integration tests passed.')

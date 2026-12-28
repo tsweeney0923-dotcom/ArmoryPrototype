@@ -16,6 +16,7 @@ local SIZE,GAP,COLS=36,4,11
 local MIN_CATEGORY_WIDTH=180
 local headerMeasure
 local layoutApplyPending=false
+local appearancePending=false
 local lastCaptureError
 local lastCaptureSucceeded=false
 local displayedItemIDs={}
@@ -72,6 +73,42 @@ local function accent()
   if type(r)=='number' and not (issecretvalue and issecretvalue(r)) then return r,g,b end
  end
  return .86,.67,.32
+end
+local function inventoryAppearance()
+ local manager=ns.ThemeManager
+ local tokens=manager and type(manager.GetThemeTokens)=='function' and manager:GetThemeTokens() or nil
+ local texture=manager and type(manager.GetTextureForRole)=='function'
+  and manager:GetTextureForRole('inventory.slot.normal') or nil
+ return tokens,texture
+end
+local function applySlotAppearance(button,tokens,texture)
+ local background=button.armoryBackground
+ if not background then return end
+ if type(texture)=='string' and texture~='' then
+  background:SetTexture(texture)
+ else
+  local color=tokens and tokens.card
+  if type(color)=='table' then
+   background:SetColorTexture(color[1],color[2],color[3],color[4] or 1)
+  else
+   background:SetColorTexture(.08,.09,.11,.96)
+  end
+ end
+ background:SetVertexColor(1,1,1,1)
+end
+function W:RefreshAppearance()
+ if not win then return end
+ if InCombatLockdown and InCombatLockdown() then appearancePending=true;return end
+ appearancePending=false
+ local tokens,texture=inventoryAppearance()
+ local background=tokens and tokens.background
+ if type(background)=='table' then
+  win:SetBackdropColor(background[1],background[2],background[3],background[4] or 1)
+ else
+  win:SetBackdropColor(.045,.05,.07,.96)
+ end
+ for _,button in ipairs(liveSlots) do applySlotAppearance(button,tokens,texture) end
+ for _,button in ipairs(cachedSlots) do applySlotAppearance(button,tokens,texture) end
 end
 local function text(parent,str,size)
  local f=parent:CreateFontString(nil,'OVERLAY','GameFontNormal')
@@ -199,7 +236,10 @@ local function makeSlot(live,item)
   b=CreateFrame('Button',nil,content)
  end
  b:SetSize(SIZE,SIZE)
- local bg=b:CreateTexture(nil,'BACKGROUND');bg:SetAllPoints();bg:SetColorTexture(.08,.09,.11,.96)
+ local bg=b:CreateTexture(nil,'BACKGROUND');bg:SetAllPoints()
+ b.armoryBackground=bg
+ local tokens,texture=inventoryAppearance()
+ applySlotAppearance(b,tokens,texture)
  local icon=b.icon
  if not icon then
   icon=b:CreateTexture(nil,'ARTWORK')
@@ -540,8 +580,8 @@ function W:Refresh(reflowOnly, captureCurrent)
      blocks[#blocks+1]={label=countLabel('+ '..name,#list),category=name,sections={}}
     elseif list and #list>0 then
      local block={label=countLabel(name,#list),category=name,sections={}}
-     local grouping=C:GetGroupBy(name)
-     if layout.categoryPresentation=='expansion' and grouping=='None' then grouping='Expansion' end
+     local grouping,explicit=C:GetGroupBy(name)
+     if layout.categoryPresentation=='expansion' and grouping=='None' and not explicit then grouping='Expansion' end
      if grouping=='None' then
       block.sections[1]={items=list}
      else
@@ -564,26 +604,7 @@ function W:Refresh(reflowOnly, captureCurrent)
     end
    end
   elseif #found>0 then
-   local grouping=layout.allItemsGrouping
-   if grouping=='None' then
-    blocks[1]={unified=true,sections={{items=found}}}
-   else
-    local grouped,keys={},{}
-    for _,item in ipairs(found) do
-     local group=C:AllItemsGroupKey(item,grouping)
-     if not grouped[group] then grouped[group]={};keys[#keys+1]=group end
-     grouped[group][#grouped[group]+1]=item
-    end
-    table.sort(keys)
-    for _,group in ipairs(keys) do
-     local collapsed=C:IsAllItemsGroupCollapsed(grouping,group)
-     blocks[#blocks+1]={
-      label=countLabel((collapsed and '+ ' or '')..group,#grouped[group]),
-      allItemsGroup=group,allItemsGrouping=grouping,
-      sections={{items=collapsed and {} or grouped[group]}}
-     }
-    end
-   end
+   blocks[1]={unified=true,sections={{items=found}}}
   end
   if mode=='category' and layout.categoryPresentation~='flat' then
    local roots,byName,parents={},{},{}
@@ -1354,6 +1375,7 @@ function W:Build()
  if ns.LayoutManager then ns.LayoutManager:Register('Inventory',win) end
  C:ApplyWindowPosition('inventory',win)
  C:ClampToScreen(win)
+ W:RefreshAppearance()
  if UISpecialFrames then table.insert(UISpecialFrames,win:GetName()) end
  W:SyncViewMode()
 end
@@ -1431,7 +1453,7 @@ events:SetScript('OnEvent',function(_,event,itemID,success)
   local visibleItem=type(itemID)=='number' and not (issecretvalue and issecretvalue(itemID))
    and displayedItemIDs[itemID]
   local needsMetadata=(mode=='category' and visibleItem)
-   or filter~='' or (mode=='unified' and layout.allItemsGrouping~='None')
+   or filter~=''
    or layout.indicatorItemLevel or layout.indicatorBoe or layout.indicatorBoa
    or layout.indicatorWarbound or layout.indicatorQuest or layout.indicatorJunk
   if needsMetadata and win and win:IsShown() and not searchMetadataRefreshScheduled then
@@ -1457,6 +1479,7 @@ events:SetScript('OnEvent',function(_,event,itemID,success)
   return
  end
  if event=='PLAYER_REGEN_ENABLED' and layoutApplyPending then W:ApplyLayoutSettings() end
+ if event=='PLAYER_REGEN_ENABLED' and appearancePending then W:RefreshAppearance() end
  if win and win:IsShown() then W:Refresh() end
  if bagPanel and bagPanel:IsShown() then updateBagSlots() end
 end)

@@ -1027,7 +1027,7 @@ local function Build()
             sync('windowWidth',width)
             sync('windowHeight',height)
           end
-          info:SetText('Layout changes apply immediately and are saved per editable profile. Existing account-wide dimensions are fallback values; Default is read-only.')
+          info:SetText('Layout changes apply immediately to this editable profile. All Items shows one grid in bag order; use Bags > Categories to organize category views. Default is read-only.')
           local function saveOption(key,value)
             local ok,message=cats:SetLayoutOption(key,value)
             if not ok then
@@ -1134,28 +1134,11 @@ local function Build()
             if saveOption('showFreeSpace',not layout.showFreeSpace) then Render('Bags','Inventory') end
           end)
           free:SetDisabledState(controlsDisabled)
-          local grouping=AddMenu('All Items grouping: '..layout.allItemsGrouping,590,-548,300,function(owner)
-            local choices={'Expansion','Quality','Type','Item Level','None'}
-            local function selectGrouping(value)
-              if saveOption('allItemsGrouping',value) then Render('Bags','Inventory') end
-            end
-            if MenuUtil and MenuUtil.CreateContextMenu then
-              MenuUtil.CreateContextMenu(owner,function(_,root)
-                for _,value in ipairs(choices) do
-                  local choice=value
-                  root:CreateButton(choice,function() selectGrouping(choice) end)
-                end
-              end)
-            else
-              for index,value in ipairs(choices) do
-                if value==layout.allItemsGrouping then
-                  selectGrouping(choices[index%#choices+1])
-                  return
-                end
-              end
-            end
-          end)
-          grouping:SetDisabledState(controlsDisabled)
+          local allItemsHint=RegisterWidget(Label(frame,'All Items displays one group in bag and slot order. Use Bags > Categories to group or sort categories.',11,.78,.77,.70))
+          allItemsHint:SetPoint('TOPLEFT',590,-548)
+          allItemsHint:SetWidth(300)
+          allItemsHint:SetJustifyH('LEFT')
+          allItemsHint:SetWordWrap(true)
             local reset=AddButton('Reset Layout',248,-548,160,function()
               local ok,message=cats:ResetLayout()
               if not ok then

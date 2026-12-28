@@ -641,6 +641,9 @@ function manager:Refresh()
     if ns.MinimapModule then
         ns.MinimapModule:RefreshAppearance()
     end
+    if ns.InventoryWindow and type(ns.InventoryWindow.RefreshAppearance) == 'function' then
+        ns.InventoryWindow:RefreshAppearance()
+    end
 end
 
 function manager:OnAddonLoaded(loadedAddon)

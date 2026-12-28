@@ -396,7 +396,7 @@ ns.ModuleManager = nil
 assert(loadfile('UI/CategorySettings.lua'))('ArmoryPrototype', ns)
 local categoryEditable = true
 local categoryState = {priority = 0, sort = 'default', pinned = false,
-    hidden = false, collapsed = false, view = 'flat', group = 'None'}
+    hidden = false, collapsed = false, view = 'flat', group = 'None', rule = 'name:kept rule'}
 local pendingGroup
 ns.ArmoryCategorySelected = 'Test Category'
 ns.InventoryCategories = {
@@ -411,7 +411,13 @@ ns.InventoryCategories = {
     GetAllNames = function() return {'Test Category'} end,
     PreviewCategory = function() return 0, {} end,
     GetAssignments = function() return {101, 102} end,
-    GetRule = function() return 'name:kept rule' end,
+    GetRule = function() return categoryState.rule end,
+    ValidateRule = function(_, rule)
+        if rule == 'bad' then return false, 'Invalid rule.' end
+        return true
+    end,
+    PreviewRule = function() return 2, {'First', 'Second'} end,
+    SetRule = function(_, _, rule) categoryState.rule = rule; return true end,
     SORT_MODES = {'default', 'name', 'quality', 'count', 'ilvl'},
     GetPriority = function() return categoryState.priority end,
     SetPriority = function(_, _, value) categoryState.priority = value; return true end,
@@ -426,6 +432,7 @@ ns.InventoryCategories = {
     GetGroupBy = function() return pendingGroup or categoryState.group end,
     SetPreviewGroupBy = function(_, _, value) pendingGroup = value; return true end,
     ApplyPreview = function() categoryState.group = pendingGroup; pendingGroup = nil end,
+    DiscardPreview = function() pendingGroup = nil end,
     PreviewDescription = function() return 'Preview' end,
     GetLayoutSettings = function() return {categoryPresentation = categoryState.view} end,
     SetLayoutOption = function(_, key, value)
@@ -454,22 +461,56 @@ sort.scripts.OnClick(sort)
 menuCallbacks[3]()
 assert(categoryState.sort == 'quality')
 local group = assert(buttonStartingWith('Group By:'))
+local oldInventoryWindow, oldBankWindow = ns.InventoryWindow, ns.BankWindow
+local inventoryRefreshes, bankRefreshes = 0, 0
+ns.InventoryWindow = {Refresh = function() inventoryRefreshes = inventoryRefreshes + 1 end}
+ns.BankWindow = {Refresh = function() bankRefreshes = bankRefreshes + 1 end}
 group.scripts.OnClick(group)
 menuCallbacks[2]()
 assert(pendingGroup == 'Expansion' and categoryState.group == 'None',
     'category dropdown conversion must preserve Group By preview semantics')
+assert(inventoryRefreshes == 1 and bankRefreshes == 1,
+    'changing Group By must refresh open inventory and bank views')
+local cancelGroup = assert(buttonStartingWith('Cancel Group By Preview'))
+cancelGroup.scripts.OnClick(cancelGroup)
+assert(not pendingGroup and categoryState.group == 'None'
+    and inventoryRefreshes == 2 and bankRefreshes == 2,
+    'canceling Group By must refresh the saved grouping')
+group = assert(buttonStartingWith('Group By:'))
+group.scripts.OnClick(group)
+menuCallbacks[2]()
 local applyGroup = assert(buttonStartingWith('Apply Group By'))
 applyGroup.scripts.OnClick(applyGroup)
 assert(categoryState.group == 'Expansion')
+local dialogs = {}
+window.categoryDialog = {Open = function(_, options) dialogs[#dialogs+1] = options end}
+buttonStartingWith('Edit Search Rule').scripts.OnClick(buttonStartingWith('Edit Search Rule'))
+assert(dialogs[1].okLabel == 'Preview')
+local ok, message = dialogs[1].onOK('bad')
+assert(ok == false and message == 'Invalid rule.' and categoryState.rule == 'name:kept rule')
+assert(dialogs[1].onOK('search: name:ore AND quality>=rare') == 'keep-open')
+assert(dialogs[2].message:find('2 stack(s)', 1, true) and categoryState.rule == 'name:kept rule',
+    'rule preview must not save before confirmation')
+activeProfile = 'Layout B'
+assert(dialogs[2].onOK() == false and categoryState.rule == 'name:kept rule',
+    'a profile switch must prevent saving a stale preview')
+activeProfile = 'Layout A'
+dialogs[2].onOK()
+assert(categoryState.rule == 'search: name:ore AND quality>=rare', 'confirmed rules must save')
+categoryState.rule = 'name:kept rule'
+window.categoryDialog = nil
 local view = assert(buttonStartingWith('View:'))
 view.scripts.OnClick(view)
 menuCallbacks[2]()
 assert(categoryState.view == 'hierarchical')
+local refreshesBeforeReset = inventoryRefreshes
 resetPage.scripts.OnClick(resetPage)
 assert(categoryState.priority == 0 and categoryState.sort == 'default'
     and not categoryState.pinned and not categoryState.hidden
     and not categoryState.collapsed and categoryState.view == 'flat')
 assert(pendingGroup == 'None' and categoryState.group == 'Expansion')
+assert(inventoryRefreshes == refreshesBeforeReset + 1,
+    'resetting category grouping must refresh the inventory preview')
 assert(ns.InventoryCategories:GetRule() == 'name:kept rule'
     and #ns.InventoryCategories:GetAssignments() == 2,
     'Reset Page must not remove category rules or manual assignments')
@@ -490,6 +531,7 @@ assert(categoryState.pinned, 'Reset Page must not change read-only category pref
 categoryEditable = true
 assert(ns.OpenSettingsPage('Bags', 'Categories'))
 assert(not buttonStartingWith('Pinned')._disabled)
+ns.InventoryWindow, ns.BankWindow = oldInventoryWindow, oldBankWindow
 ns.InventoryCategories = nil
 assert(ns.OpenSettingsPage('Appearance', 'Themes'))
 local emblem = assert(buttonStartingWith('Faction Emblem'))

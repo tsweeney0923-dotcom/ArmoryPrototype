@@ -110,7 +110,7 @@ local function equipmentVisual(name,fn,slot)
 end
 local function equipmentSetMembership(bag,slot)
  if type(C_Container.GetContainerItemEquipmentSetInfo)~='function' then return nil end
- local ok,value=pcall(C_Container.GetContainerItemEquipmentSetInfo,bag,slot)
+ local ok,value,names=pcall(C_Container.GetContainerItemEquipmentSetInfo,bag,slot)
  if not ok then
   if not equipmentSetErrorReported then
    equipmentSetErrorReported=true
@@ -118,7 +118,12 @@ local function equipmentSetMembership(bag,slot)
   end
   return nil
  end
- if not secret(value) and type(value)=='boolean' then return value end
+ if not secret(value) and type(value)=='boolean' then
+  if value and not secret(names) and type(names)=='string' and names~='' then
+   return value,names
+  end
+  return value
+ end
  return nil
 end
 local questInfoErrorReported=false
@@ -449,13 +454,14 @@ function D:Capture()
     local identity,guid=self:GetLiveItemIdentity(bag,slot,id,link)
     local bound,warbound=itemBinding(bag,slot,false)
     if bound==nil and not secret(containerBound) and type(containerBound)=='boolean' then bound=containerBound end
-    local inEquipmentSet=equipmentSetMembership(bag,slot)
+    local inEquipmentSet,equipmentSetNames=equipmentSetMembership(bag,slot)
     local canUpgrade=canUpgradeItem(bag,slot)
     local questItem=questItemStatus(bag,slot)
     local itemSignature=signature(id,link)
     slots[slot]={id=id,count=count,icon=icon,name=name,link=link,quality=quality,hasNoValue=hasNoValue,guid=guid,
      signature=itemSignature,identity=identity,bindStatus=bound and 'BOUND' or (warbound and 'WARBOUND' or nil),
-     isBound=bound,warbound=warbound,inEquipmentSet=inEquipmentSet,canUpgrade=canUpgrade,questItem=questItem}
+     isBound=bound,warbound=warbound,inEquipmentSet=inEquipmentSet,equipmentSetNames=equipmentSetNames,
+     canUpgrade=canUpgrade,questItem=questItem}
     if not itemSignature then
      trackingComplete=false
     else
@@ -552,7 +558,8 @@ function D:GetItems(key)
     name=item.name,link=item.link,quality=item.quality,guid=guid,
     signature=itemSignature,identity=identity,
     bindStatus=item.bindStatus,isBound=safe(item.isBound),warbound=item.warbound,
-    inEquipmentSet=safe(item.inEquipmentSet),canUpgrade=safe(item.canUpgrade),questItem=safe(item.questItem),
+    inEquipmentSet=safe(item.inEquipmentSet),equipmentSetNames=safe(item.equipmentSetNames),
+    canUpgrade=safe(item.canUpgrade),questItem=safe(item.questItem),
     enchanting=c.professions and c.professions.enchanting==true,
     offline=key and key~=self:GetKey()}
   end
