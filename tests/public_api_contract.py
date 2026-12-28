@@ -8,6 +8,7 @@ paths = [
     "Modules/Bags/InventoryData.lua",
     "Modules/Bags/BankData.lua",
     "Modules/Bags/BankWindow.lua",
+    "Modules/Bags/Triage.lua",
     "Modules/Bags/CategoryEngine.lua",
 ]
 
@@ -35,8 +36,6 @@ for path in paths:
     if baseline.returncode != 0:
         raise SystemExit("Baseline file unavailable: " + path)
     removed = public_exports(baseline.stdout) - public_exports(current)
-    if path == "Modules/Bags/BankData.lua":
-        removed -= {"BankData:GetTriageCandidates"}
     if removed:
         raise SystemExit("Public API names removed in " + path + ": " + ", ".join(sorted(removed)))
 

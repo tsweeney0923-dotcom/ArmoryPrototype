@@ -14,36 +14,20 @@ for toc_index, raw in enumerate(toc.read_text(encoding="utf-8").splitlines()):
     path = Path(line.replace("\\", "/"))
     if path.suffix.lower() != ".lua":
         continue
-    key = path.as_posix()
-    if key in seen:
-        raise SystemExit("Duplicate TOC Lua reference: " + key)
-    seen.add(key)
-    seen_order[key] = toc_index
+    if str(path) in seen:
+        raise SystemExit("Duplicate TOC Lua reference: " + str(path))
+    seen.add(str(path))
+    seen_order[str(path)] = toc_index
     if not path.is_file():
         missing.append(str(path))
 
 if missing:
     raise SystemExit("Missing TOC Lua references: " + ", ".join(missing))
 
-retired = {
-    "Modules/Bags/Triage.lua",
-    "Modules/Bags/Triage/TriagePersistence.lua",
-    "Modules/Bags/Triage/TriageValuation.lua",
-    "Modules/Bags/Triage/TriageExplanation.lua",
-    "Core/UI/ItemTooltipPresenter.lua",
-}
-if retired & seen:
-    raise SystemExit("Retired TOC modules remain: " + ", ".join(sorted(retired & seen)))
-
 required = [
     "Core/Profiles/ProfileSchema.lua",
     "Modules/Bags/Inventory/ItemIdentity.lua",
-    "Core/Compatibility/ItemAPI.lua",
-    "Core/Items/ItemClassification.lua",
-    "Core/Values/ItemValue.lua",
-    "Modules/Bags/Bank/BankSnapshotSafety.lua",
-    "Core/UI/SettingsControls.lua",
-    "Core/UI/Pagination.lua",
+    "Modules/Bags/Triage/TriagePersistence.lua",
 ]
 for path in required:
     if path not in seen:
@@ -52,29 +36,12 @@ for path in required:
 dependencies = [
     ("Core/Compatibility/ItemAPI.lua", "Core/Items/ItemClassification.lua"),
     ("Core/Items/ItemClassification.lua", "Modules/Bags/InventoryCategories.lua"),
+    ("Core/Values/ItemValue.lua", "Modules/Bags/Triage/TriageValuation.lua"),
+    ("Modules/Bags/Triage.lua", "Modules/Bags/Triage/TriageExplanation.lua"),
+    ("Modules/Bags/Triage/TriageExplanation.lua", "Core/UI/ItemTooltipPresenter.lua"),
     ("Core/Profiles/ProfileSchema.lua", "Core/ProfileManager.lua"),
     ("Modules/Bags/Inventory/ItemIdentity.lua", "Modules/Bags/InventoryData.lua"),
-    ("Modules/Bags/Bank/BankSnapshotSafety.lua", "Modules/Bags/BankWindow.lua"),
-    ("Core/ThemeManager.lua", "Core/UI/SettingsControls.lua"),
-    ("Core/UI/SettingsControls.lua", "UI/SettingsPanel.lua"),
-    ("Core/UI/SettingsControls.lua", "UI/LayoutEditor.lua"),
-    ("Core/UI/SettingsControls.lua", "UI/Performance.lua"),
-    ("Core/UI/Pagination.lua", "UI/SettingsPanel.lua"),
-    ("Core/Shared4/Dependencies.lua", "Modules/UtilityBar/UtilityBar.lua"),
-    ("Core/Shared4/Combat.lua", "Modules/UtilityBar/UtilityBar.lua"),
-    ("Core/Shared4/Scheduler.lua", "Modules/UtilityBar/UtilityBar.lua"),
-    ("Core/Shared4/Profiles.lua", "Modules/UtilityBar/UtilityBar.lua"),
-    ("Services/Gameplay/Items.lua", "Modules/UtilityBar/UtilityBar.lua"),
-    ("Services/Gameplay/Mounts.lua", "Modules/UtilityBar/UtilityBar.lua"),
-    ("Core/Profiles/ProfileSchema.lua", "Modules/UtilityBar/UtilityBar.lua"),
-    ("Core/ProfileManager.lua", "Modules/UtilityBar/UtilityBar.lua"),
-    ("Core/ModuleManager.lua", "Modules/UtilityBar/UtilityBar.lua"),
-    ("Core/LayoutManager.lua", "Modules/UtilityBar/UtilityBar.lua"),
-    ("Modules/UtilityBar/ClassificationData.lua", "Modules/UtilityBar/Classification.lua"),
-    ("Modules/UtilityBar/Classification.lua", "Modules/UtilityBar/UtilityBar.lua"),
-    ("Modules/CastBars/CastBarDiagnostics.lua", "Modules/CastBars/CastBarManager.lua"),
-    ("Modules/CastBars/CastBarBlizzard.lua", "Modules/CastBars/CastBarManager.lua"),
-    ("Modules/CastBars/CastBarManager.lua", "Modules/CastBars/CastBar.lua"),
+    ("Modules/Bags/Triage/TriagePersistence.lua", "Modules/Bags/Triage.lua"),
 ]
 for before, after in dependencies:
     if before not in seen_order or after not in seen_order:

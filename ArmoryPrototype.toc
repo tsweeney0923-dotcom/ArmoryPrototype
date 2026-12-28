@@ -98,6 +98,11 @@ Modules\Bags\InventoryCategories.lua
 Modules\Bags\Categories\CategoryPacking.lua
 Modules\Bags\CategoryEngine.lua
 Modules\Bags\Bank\BankSnapshotSafety.lua
+Modules\Bags\Triage\TriagePersistence.lua
+Modules\Bags\Triage.lua
+Modules\Bags\Triage\TriageValuation.lua
+Modules\Bags\Triage\TriageExplanation.lua
+Core\UI\ItemTooltipPresenter.lua
 Modules\Bags\ItemLocations.lua
 Modules\Bags\InventoryWindow.lua
 Modules\Bags\BankWindow.lua
