@@ -174,6 +174,7 @@ namespace.ThemeManager = {
     DiscardPreview = function() end,
     Refresh = function() end,
 }
+local minimapRefreshShape
 namespace.MinimapModule = {
     ResetPosition = function()
         ArmoryPrototypeDB.minimapModule.x = nil
@@ -181,6 +182,7 @@ namespace.MinimapModule = {
         ArmoryPrototypeDB.minimapModule.customPosition = false
     end,
     RefreshAppearance = function() end,
+    RefreshProfile = function() minimapRefreshShape = ArmoryPrototypeDB.minimapModule.shape end,
 }
 
 local schemaChunk = assert(loadfile('Core/Profiles/ProfileSchema.lua'))
@@ -275,7 +277,8 @@ assert(namespace.GetSetting('theme') == 'modernarmory')
 assert(ArmoryPrototypeDB.questTracker.preferredEngine == 'blizzard')
 assert(ArmoryPrototypeDB.questTracker.retained == 'live')
 assert(ArmoryPrototypeDB.statBars.health.enabled == true)
-assert(ArmoryPrototypeDB.minimapModule.shape == 'Circle')
+assert(ArmoryPrototypeDB.minimapModule.shape == 'Square')
+assert(minimapRefreshShape == 'Square','applying a profile must refresh its minimap shape')
 assert(ArmoryPrototypeDB.minimapModule.locked == false)
 assert(ArmoryPrototypeDB.minimapModule.drawerEnabled == false)
 assert(ArmoryPrototypeDB.orders[62][1] == 'live')
@@ -307,6 +310,7 @@ assert(ArmoryPrototypeDB.questTracker.preferredEngine == 'blizzard')
 assert(ArmoryPrototypeDB.questTracker.retained == 'live')
 assert(ArmoryPrototypeDB.statBars.health.enabled == true)
 assert(ArmoryPrototypeDB.minimapModule.shape == 'Circle')
+assert(minimapRefreshShape == 'Circle','Default must refresh the default minimap shape')
 assert(ArmoryPrototypeDB.modules.CharacterSheet == true)
 assert(ArmoryPrototypeDB.modules.Bags == true)
 assert(ArmoryPrototypeDB.modules.UnitFrames == false)
@@ -320,7 +324,7 @@ characterData.specProfiles[62] = 'Source Copy'
 local secondCharacter = {profile = 'Source Copy', specProfiles = {}}
 ArmoryPrototypeDB.profileSystem.characters.CharacterB = secondCharacter
 assert(manager:IsSharedProfile('Source Copy'))
-assert(manager:SaveCurrentToProfile('Source Copy', false) == false)
+assert(manager:SaveCurrentToProfile('Source Copy', false))
 assert(manager:SaveCurrentToProfile('Source Copy', true))
 assert(ArmoryPrototypeDB.profileSystem.characters.CharacterA.specProfiles[62] == 'Source Copy')
 assert(ArmoryPrototypeDB.profileSystem.characters.CharacterB.profile == 'Source Copy')
@@ -349,10 +353,13 @@ assert(manager:GetActiveProfileName() == activeBeforeCreation)
 
 characterData.profile = 'Clean'
 assert(manager:ApplyProfile('Clean'))
+characterData.specProfiles[63] = 'Clean'
+assert(manager:IsSharedProfile('Clean'))
 namespace.ModuleManager:BeginChanges()
 assert(namespace.ModuleManager:SetPendingEnabled('Bags', false))
 assert(namespace.ModuleManager:ApplyPending())
 assert(manager:GetProfileSettings('Clean').modules.Bags == false)
+characterData.specProfiles[63] = nil
 ArmoryPrototypeDB.scales = {global = 1.3, modules = {ActionBars = 1.2}}
 assert(manager:SaveCurrentToProfile('Clean', false))
 ArmoryPrototypeDB.scales.global = 0.8

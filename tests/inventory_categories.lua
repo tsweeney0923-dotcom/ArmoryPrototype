@@ -37,13 +37,28 @@ local itemData={
  [45]={class=15,subclass=2,name='Companion pet item'},
  [46]={class=15,subclass=0,name='Junk item'},
  [47]={class=7,subclass=9,name='Unassigned herb'},
- [48]={name='Legacy collection'}
+ [48]={name='Legacy collection'},
+ [49]={class=2,subclass=7,name='Sword'},
+ [50]={class=4,subclass=0,name='Ring',equip='INVTYPE_FINGER'},
+ [51]={class=0,subclass=3,name='Flask'},
+ [52]={class=0,subclass=5,name='Food'},
+ [53]={class=1,subclass=0,name='Bag'},
+ [54]={class=4,subclass=0,name='Tool',equip='INVTYPE_PROFESSION_TOOL'},
+ [55]={class=4,subclass=0,name='Profession gear',equip='INVTYPE_PROFESSION_GEAR'},
+ [56]={class=7,subclass=18,name='Optional reagent'},
+ [57]={class=15,subclass=4,name='Toy'},
+ [58]={class=15,subclass=6,name='Mount equipment'},
+ [59]={class=9,subclass=9,name='Fishing recipe'},
+ [60]={class=5,subclass=0,name='Crafting reagent',crafting=true}
 }
+for subclass=0,12 do
+ itemData[100+subclass]={class=16,subclass=subclass,name='Profession item'}
+end
 
 Enum={
  ItemClass={
   Consumable=0,Weapon=2,Gem=3,Armor=4,Reagent=5,Tradegoods=7,
-  ItemEnhancement=8,Recipe=9,Questitem=12,Miscellaneous=15,Battlepet=17
+  ItemEnhancement=8,Recipe=9,Questitem=12,Miscellaneous=15,Profession=16,Battlepet=17
  },
  ItemRecipeSubclass={
   Book=0,Leatherworking=1,Tailoring=2,Engineering=3,Blacksmithing=4,
@@ -56,14 +71,16 @@ C_Item={
  GetItemInfoInstant=function(id)
   local data=itemData[id]
   if not data then return nil end
-  return id,'Item type','Item subtype','',1,data.class,data.subclass
+  return id,'Item type','Item subtype',data.equip or '',1,data.class,data.subclass
  end,
  GetItemInfo=function(id)
   local data=itemData[id]
   if not data then return nil end
-  return data.name,'item:'..id,2,1,1,'Trade Goods','Other',20,'',1
+  return data.name,'item:'..id,2,1,1,'Trade Goods','Other',20,'',1,0,
+   data.class,data.subclass,nil,nil,nil,data.crafting
  end
 }
+C_ToyBox={GetToyInfo=function(id) if id==57 then return 57,'Toy' end end}
 issecretvalue=function() return false end
 CreateFrame=function()
  return setmetatable({},{
@@ -85,7 +102,10 @@ ArmoryPrototypeDB={inventoryUI={
  }},
  profileGroups={Tester={Quest='Quality',Collections='Type'}}
 }}
-namespace.ProfileManager={GetActiveProfileName=function() return 'Tester' end}
+namespace.ProfileManager={
+ GetActiveProfileName=function() return 'Tester' end,
+ IsSharedProfile=function() return true end
+}
 
 local function loadAddonFile(path)
  local chunk,err=loadfile(path)
@@ -97,6 +117,10 @@ loadAddonFile('Modules/Bags/InventoryCategories.lua')
 loadAddonFile('Modules/Bags/CategoryEngine.lua')
 
 local categories=namespace.InventoryCategories
+assert(categories:SetLayoutOption('itemsPerRow', 8),
+ 'shared profile inventory layout should save without confirmation')
+assert(categories:SetBankLayoutOption('Warband','itemsPerRow', 7),
+ 'shared profile bank layout should save without confirmation')
 assert(categories:GetLayoutSettings().recentCategory == true)
 assert(categories:GetLayoutSettings().recentDuration == 600)
 assert(categories:SetLayoutOption('recentLabels', true))
@@ -143,6 +167,13 @@ end
 local function categoryFor(id,name,quality)
  return categories:Classify({id=id,name=name,quality=quality})
 end
+expect(categories:Classify({id=29,inEquipmentSet=true}),'Equipment Sets','equipment-set membership')
+expect(categories:Classify({id=29,inEquipmentSet=true,canUpgrade=true}),'Equipment Sets','set priority')
+expect(categories:Classify({id=29,canUpgrade=true}),'Upgrade Candidates','verified upgrade eligibility')
+expect(categories:Classify({id=29,questItem=true,inEquipmentSet=true}),'Quest Items','live quest status takes priority')
+expect(categories:Classify({id=29,inEquipmentSet=false}),'Armor','non-set equipment')
+expect(categories:Classify({id=999,inEquipmentSet=true}),'Equipment Sets','known set with pending metadata')
+expect(categories:Classify({id=31,inEquipmentSet=true}),'Quest Items','explicit quest assignment takes priority')
 
 local materialCategories={
  [11]='Crafting / Herbs',
@@ -158,8 +189,8 @@ local materialCategories={
  [21]='Crafting / Other Reagents',
  [22]='Crafting / Other Reagents',
  [42]='Crafting / Other Reagents',
- [43]='Crafting / Other Reagents',
- [44]='Crafting / Gems',
+ [43]='Enchantments',
+ [44]='Gems',
  [47]='Manual'
 }
 for id,expected in pairs(materialCategories) do
@@ -177,20 +208,43 @@ expect(categoryFor(38),'Recipes / Jewelcrafting','jewelcrafting recipe')
 expect(categoryFor(39),'Recipes / Leatherworking','leatherworking recipe')
 expect(categoryFor(40),'Recipes / Tailoring','tailoring recipe')
 expect(categoryFor(41),'Recipes / Cooking','cooking recipe')
+expect(categoryFor(59),'Recipes / Fishing','fishing recipe')
+expect(categoryFor(60),'Crafting Reagents','verified crafting reagent')
+local professionNames={
+ [0]='Blacksmithing','Leatherworking','Alchemy','Herbalism','Cooking','Mining','Tailoring',
+ 'Engineering','Enchanting','Fishing','Skinning','Jewelcrafting','Inscription'
+}
+for subclass=0,12 do
+ expect(categoryFor(100+subclass),'Profession / '..professionNames[subclass],
+  'profession subclass '..subclass)
+end
 expect(categoryFor(24),'Recipes / Other Professions','generic recipe')
 expect(categoryFor(25),'Recipes / Other Professions','unrequested profession recipe')
 expect(categoryFor(26),'Recipes / Other Professions','recipe missing subtype')
-expect(categoryFor(27),'Collections','mount collection')
+expect(categoryFor(27),'Mount-related Items','mount item')
+expect(categoryFor(58),'Mount-related Items','mount equipment')
+expect(categoryFor(57),'Toys','verified toy')
 expect(categoryFor(45),'Collections','companion pet collection')
 expect(categoryFor(28),'Collections','battle pet')
 expect(categoryFor(46),'Junk','junk subclass')
-expect(categoryFor(29),'Equipment','equipment class')
-expect(categoryFor(30),'Consumables','consumable class')
+expect(categoryFor(29),'Armor','armor class')
+expect(categoryFor(30),'Potions','potion subclass')
+expect(categoryFor(49),'Weapons','weapon class')
+expect(categoryFor(50),'Accessories','accessory equip slot')
+expect(categoryFor(51),'Flasks','flask subclass')
+expect(categoryFor(52),'Food and Drink','food subclass')
+expect(categoryFor(53),'Containers','container class')
+expect(categoryFor(54),'Profession Tools','profession tool slot')
+expect(categoryFor(55),'Profession Equipment','profession equipment slot')
+expect(categoryFor(56),'Optional Reagents','optional reagent subclass')
 expect(categoryFor(31),'Quest Items','legacy assignment')
 expect(categoryFor(32),'Miscellaneous','miscellaneous class')
 expect(categoryFor(999,nil,0),'Junk','cached poor quality')
-expect(categoryFor(999),'Miscellaneous','missing metadata')
-expect(categories:Classify({}),'Miscellaneous','missing item ID')
+expect(categoryFor(999),'Unclassified','missing metadata')
+expect(categories:Classify({}),'Unclassified','missing item ID')
+local unresolved={id=999,name='Unresolved'}
+expect(categories:Group({unresolved}).Unclassified[1],unresolved,'unresolved item stays visible')
+assert(not categories:SetHidden('Unclassified',true),'unclassified items must remain visible')
 expect(categories:GetGroupBy('Quest Items'),'Quality','legacy group-by setting')
 
 local names=categories:GetAllNames()
@@ -217,7 +271,7 @@ expect(categories:Group({{id=31}}).Miscellaneous[1].id,31,'hidden legacy categor
 do
  local oldInfo=C_Item.GetItemInfo
  local calls,loaded=0,false
- Enum.ItemBind={OnEquip=2,ToWoWAccount=7,ToBnetAccount=8,ToBnetAccountUntilEquipped=9}
+ Enum.ItemBind={OnAcquire=1,OnEquip=2,OnUse=3,ToWoWAccount=7,ToBnetAccount=8,ToBnetAccountUntilEquipped=9}
  EXPANSION_NAME9='Dragonflight'
  C_Item.GetItemInfo=function(id)
   if id==9000 or id=='item:9000' then
@@ -232,6 +286,10 @@ do
  C_Item.GetDetailedItemLevelInfo=function(id) if id=='item:9000' then return 225 end end
  local armor={id=9000,link='item:9000',name='Dragon Armor',quality=4}
  local cached={id=9000,link='item:9000',name='Dragon Armor',quality=4,offline=true}
+ expect(categories:Classify({id=9000,link='item:9000',isBound=false}),'Bind on Equip','unbound BoE')
+ expect(categories:Classify({id=9000,link='item:9000',isBound=true}),'Soulbound','bound BoE')
+ expect(categories:Classify({id=9000,link='item:9000',isBound=true,warbound=true}),'Warbound','warbound precedence')
+ expect(categories:Classify(armor),'Armor','unknown binding remains ordinary armor')
  local indicators=categories:CompileIndicators({
   indicatorItemLevel=true,indicatorBoe=true,indicatorBoa=true,
   indicatorWarbound=true,indicatorQuest=true,indicatorJunk=true

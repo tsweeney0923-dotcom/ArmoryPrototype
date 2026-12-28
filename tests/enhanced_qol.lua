@@ -118,7 +118,9 @@ local blockedCases = {
 for _, case in ipairs(blockedCases) do
   calls, messages = runRepairCase({setup = case[2]})
   assert(#calls == 0, case[1] .. ' must not authorize repair')
-  if case[3] then assert(#messages == 1, case[1] .. ' must be reported') end
+  if case[3] then
+    assert(table.concat(messages, '\n'):find('personal', 1, true), case[1] .. ' must be reported')
+  end
 end
 
 local guildBlockedCases = {
@@ -146,7 +148,7 @@ assert(#calls == 1 and calls[1].count == 1 and calls[1].guild == true,
 
 for _, mode in ipairs({'personal', 'guild'}) do
   calls, messages = runRepairCase({mode = mode, repairError = true})
-  assert(#calls == 1 and #messages == 1 and messages[1]:find(mode .. ' repair failed', 1, true),
+  assert(#calls == 1 and table.concat(messages, '\n'):find(mode .. ' repair failed', 1, true),
     mode .. ' repair errors must be reported without retry')
 end
 
@@ -173,10 +175,15 @@ local function merchantCase(preference)
     GetContainerItemLink = function() return 'item:123' end,
     UseContainerItem = function() state.sales = state.sales + 1 end,
   }
-  local namespace = {Triage={CanAutoVendor=function(_, item)
-    return item and item.id == 123 and item.quality == 0
-      and item.isLocked == false and item.hasNoValue == false
-  end}}
+  local namespace = {InventoryData={GetBagSnapshot=function()
+    local bags={}
+    for bag=0,5 do bags[bag]={size=bag==0 and 1 or 0,slots={}} end
+    return bags,false
+  end},JunkManager={
+    GetPreferences=function() return {} end,
+    EvaluateSlot=function(_,bag,slot) return {bag=bag,slot=slot} end,
+    Revalidate=function(_,candidate) return candidate end,
+  }}
   namespace, eventFrames = loadModule('Core/EnhancedQoL.lua', namespace, savedDB)
   C_Timer = {After = function(seconds, callback)
     assert(seconds == 0, 'selling must wait only until the next timer update')
@@ -205,11 +212,11 @@ merchant.fire('MERCHANT_SHOW')
 assert(#merchant.pending == 1 and merchant.sales == 0,
   'ON must schedule exactly one deferred native request per merchant session')
 merchant.flush()
-assert(merchant.sales == 6, 'ON must sell only Triage-verified items once per merchant session')
+assert(merchant.sales == 6, 'ON must sell only verified items once per merchant session')
 merchant.fire('MERCHANT_SHOW')
 assert(#merchant.pending == 0, 'a completed session must not queue another sale')
 merchant.flush()
-assert(merchant.sales == 6, 'repeated merchant events must not repeat Triage-gated sales')
+assert(merchant.sales == 6, 'repeated merchant events must not repeat verified sales')
 merchant.assertHistory()
 merchant.fire('MERCHANT_CLOSED')
 merchant.fire('MERCHANT_SHOW')
@@ -295,11 +302,11 @@ local sellingSourceFile = assert(io.open('Core/EnhancedQoL.lua', 'r'))
 local sellingSource = sellingSourceFile:read('*a')
 sellingSourceFile:close()
 local sellingFunction = assert(sellingSource:match('local function scheduleJunkSale%(%)(.-)local function autoRepair'))
-assert(sellingFunction:find('ns.Triage', 1, true)
-  and sellingFunction:find('CanAutoVendor', 1, true)
+assert(sellingFunction:find('ns.JunkManager', 1, true)
+  and sellingFunction:find('Revalidate', 1, true)
   and sellingFunction:find('C_Container.UseContainerItem', 1, true)
   and not sellingFunction:find('SellAllJunkItems', 1, true),
-  'automatic selling must use Triage and have no competing native sell-all implementation')
+  'automatic selling must revalidate through the independent junk manager')
 print = originalPrint
 C_MerchantFrame, MerchantFrame, C_Container = nil, nil, nil
 
@@ -319,6 +326,15 @@ local slots = {
   {itemID = 126, stackCount = 1, quality = 0, isLocked = false, hasNoValue = false, hyperlink = 'item:126'},
   {itemID = 127, stackCount = 1, quality = 1, isLocked = false, hasNoValue = false, hyperlink = 'item:127'},
 }
+ns.InventoryData.GetBagSnapshot = function()
+  local bags={}
+  for bag=0,5 do bags[bag]={size=bag==0 and 6 or 0,slots={}} end
+  for index,item in pairs(slots) do
+    bags[0].slots[index]={id=item.itemID,count=item.stackCount,quality=item.quality,
+      hasNoValue=item.hasNoValue,link=item.hyperlink}
+  end
+  return bags,false
+end
 local prices = {[123] = 1728, [124] = 500, [125] = 0, [127] = 3456}
 local requests = {}
 GetItemInfo = nil
@@ -344,6 +360,13 @@ C_Container = {
   GetContainerItemInfo = function(bag, slot) return bag == 0 and slots[slot] or nil end,
 }
 InCombatLockdown = function() return false end
+ns.JunkManager = {
+  IsProtected = function(_,id)
+    if id==123 then return true end
+    if id==126 then return nil,'protection unavailable' end
+    return false
+  end
+}
 local qol, qolFrames = loadModule('Core/EnhancedQoL.lua', ns, ArmoryPrototypeDB)
 local sold = 0
 C_Container.UseContainerItem = function() sold = sold + 1 end
@@ -356,51 +379,105 @@ local scheduled = {}
 C_Timer = {After = function(_, callback) scheduled[#scheduled + 1] = callback end}
 qolFrames[1].OnEvent(qolFrames[1], 'PLAYER_LOGIN')
 local status = qolFrames[2].font
-assert(status.value:find('Junk: 7 | Vendor value: 0g 49s 56c (incomplete)', 1, true),
-  'status must include protected junk, multiply stacks, and exclude non-junk items')
+assert(status.value:find('Junk: 5+ | Vendor value: 0g 49s 56c (incomplete)', 1, true),
+  'status must mark unresolved eligibility and exclude valueless items')
 local sharedSummary=qol.EnhancedQoL:GetBagSummary()
 assert(sharedSummary.junkValue==4956 and sharedSummary.unknown,
   'shared inventory summary must include protected items and report missing prices')
+assert(sharedSummary.junkStacks==2 and sharedSummary.junkCount==5
+  and status.value:find('Junk stacks: 2+',1,true),
+  'stack count and item quantity must be reported separately')
+assert(sharedSummary.protectedStacks==1 and sharedSummary.protectedCount==2
+  and sharedSummary.unresolvedStacks==1
+  and status.value:find('Protected: 1 stacks / 2 items',1,true)
+  and status.value:find('Unresolved: 1 stacks',1,true),
+  'protected and unresolved stacks must be distinguished')
 assert(qol.EnhancedQoL:FormatCoinValue(sharedSummary.junkValue)=='0g 49s 56c')
 assert(requests[126] == 1, 'missing vendor metadata must be requested')
 prices[126] = 125
 qolFrames[1].OnEvent(qolFrames[1], 'ITEM_DATA_LOAD_RESULT', 126, true)
 assert(#scheduled == 1, 'loaded vendor data must schedule a status refresh')
 scheduled[1]()
-assert(status.value:find('Junk: 7 | Vendor value: 0g 50s 81c', 1, true)
-  and not status.value:find('incomplete', 1, true),
+assert(status.value:find('Junk: 6 | Vendor value: 0g 50s 81c', 1, true)
+  and not status.value:find('0g 50s 81c (incomplete)', 1, true),
   'metadata refresh must add the newly loaded price')
 assert(qol.EnhancedQoL:GetBagSummary().junkValue==5081
   and not qol.EnhancedQoL:GetBagSummary().unknown, 'shared summary must update when metadata loads')
+assert(qol.EnhancedQoL:GetBagSummary().protectionIncomplete
+  and qol.EnhancedQoL:GetBagSummary().unresolvedStacks==1,
+  'unknown protection must remain explicitly unresolved after pricing succeeds')
+local validSummary = qol.EnhancedQoL:GetBagSummary()
+local getSnapshot = ns.InventoryData.GetBagSnapshot
+ns.InventoryData.GetBagSnapshot = function() return nil end
+qolFrames[1].OnEvent(qolFrames[1], 'BAG_UPDATE_DELAYED')
+assert(qol.EnhancedQoL:GetBagSummary() == validSummary,
+  'a failed scan must preserve the previous inventory summary')
+assert(validSummary.stale, 'consumers must be able to identify a stale summary')
+assert(status.value:find('Inventory summary is stale', 1, true),
+  'the retained summary must be identified as stale')
+ns.InventoryData.GetBagSnapshot = getSnapshot
+qolFrames[1].OnEvent(qolFrames[1], 'BAG_UPDATE_DELAYED')
+assert(not qol.EnhancedQoL:GetBagSummary().stale)
+assert(not status.value:find('Inventory summary is stale', 1, true),
+  'a successful scan must clear the stale indication')
 slots[1].stackCount = 1
 qolFrames[1].OnEvent(qolFrames[1], 'BAG_UPDATE_DELAYED')
-assert(status.value:find('Junk: 6 | Vendor value: 0g 33s 53c', 1, true),
+assert(status.value:find('Junk: 5 | Vendor value: 0g 33s 53c', 1, true),
   'bag updates must recalculate stack counts and copper totals')
 prices[123] = 12000
 qolFrames[1].OnEvent(qolFrames[1], 'BAG_UPDATE_DELAYED')
-assert(status.value:find('Junk: 6 | Vendor value: 1g 36s 25c', 1, true),
+assert(status.value:find('Junk: 5 | Vendor value: 1g 36s 25c', 1, true),
   'copper totals must carry correctly across silver and gold')
 
 slots[1].quality, slots[2].quality, slots[3].quality, slots[5].quality = 1, 1, 1, 1
 prices[126] = nil
 qol.EnhancedQoL:Refresh()
-assert(status.value:find('Junk: 1 | Vendor value: unknown (incomplete)', 1, true),
+assert(status.value:find('Junk: unknown | Vendor value: unknown (incomplete)', 1, true),
   'an unavailable price must not appear as zero')
 prices[126] = 0
 qolFrames[1].OnEvent(qolFrames[1], 'GET_ITEM_INFO_RECEIVED', 126, true)
 assert(#scheduled == 2, 'GET_ITEM_INFO_RECEIVED must schedule a status refresh')
 scheduled[2]()
-assert(status.value:find('Junk: 1 | Vendor value: 0g 0s 0c', 1, true)
-  and not status.value:find('incomplete', 1, true),
-  'a known zero price must remain distinguishable from unavailable metadata')
+assert(status.value == '' and qol.EnhancedQoL:GetBagSummary().junkCount==0
+  and not qol.EnhancedQoL:GetBagSummary().unknown,
+  'a known zero price must be excluded and distinguishable from unavailable metadata')
+ns.GetSetting=function(key) return key=='qolInventoryCapacity' end
+qol.EnhancedQoL:Refresh()
+assert(status.value:find('Bags: 5/6 (1 free)',1,true)
+  and status.value:find('Junk: 0 | Vendor value: 0g 0s 0c (estimate) | Junk stacks: 0',1,true),
+  'enabled inventory status must display zero junk and capacity')
+ns.GetSetting=function() return false end
 slots[4].hasNoValue = true
 qol.EnhancedQoL:Refresh()
 assert(status.value == '', 'items marked as having no vendor value must be excluded')
 slots[4].hasNoValue = false
 slots[4].quality = nil
+prices[126] = nil
 qol.EnhancedQoL:Refresh()
 assert(status.value:find('Junk: unknown | Vendor value: unknown (incomplete)', 1, true),
   'an item with missing quality must not be silently treated as non-junk')
+prices[126] = 125
+qolFrames[1].OnEvent(qolFrames[1], 'ITEM_DATA_LOAD_RESULT', 126, true)
+assert(#scheduled == 3)
+scheduled[3]()
+assert(status.value:find('Junk: 1 | Vendor value: 0g 1s 25c',1,true),
+  'loaded item quality must update the status without changing the saved snapshot')
+local getItemInfo = C_Item.GetItemInfo
+C_Item.GetItemInfo = function(link)
+  if link == 'item:126' then return 'Item', nil, nil, nil, nil, nil, nil, nil, nil, nil, 125 end
+  return getItemInfo(link)
+end
+qol.ItemValue = { GetVendorPrice = function(_, item) return prices[item.id] end }
+local priorRequests = requests[126] or 0
+qol.EnhancedQoL:Refresh()
+assert(status.value:find('Junk: unknown', 1, true) and requests[126] == priorRequests + 1,
+  'missing quality must request item data even when a cached vendor value exists')
+C_Item.GetItemInfo = getItemInfo
+qolFrames[1].OnEvent(qolFrames[1], 'ITEM_DATA_LOAD_RESULT', 126, true)
+assert(#scheduled == 4)
+scheduled[4]()
+assert(status.value:find('Junk: 1 | Vendor value: 0g 1s 25c', 1, true))
+qol.ItemValue = nil
 slots[4].quality = 0
 
 ns.InventoryData.GetItems = function() error('HUD must not read cached inventory') end
@@ -417,7 +494,7 @@ slots[4].stackCount = 1
 
 slots[4].hyperlink = nil
 qol.EnhancedQoL:Refresh()
-assert(status.value:find('Junk: 1 | Vendor value: unknown (incomplete)', 1, true),
+assert(status.value:find('Junk: unknown | Vendor value: unknown (incomplete)', 1, true),
   'an unavailable live item hyperlink must not produce a zero price')
 slots[4].hyperlink = 'item:126'
 qolFrames[1].OnEvent(qolFrames[1], 'BAG_UPDATE_DELAYED')

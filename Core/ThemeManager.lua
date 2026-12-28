@@ -465,7 +465,6 @@ function manager:GetTextureForRole(role, themeSelection)
     end
 
     if themeID ~= 'modernarmory' then
-        if themeID == 'darkobsidian' and role:match('^minimap%.') then return nil end
         return self:GetTextureForRole(role, 'modernarmory')
     end
     if self:HasArtPack()

@@ -498,7 +498,7 @@ local function CaptureLayoutConfiguration(existing)
     result.layoutGrid = DeepCopy(db.layoutGrid or {})
     if type(db.minimapModule) == 'table' then
         if type(result.minimapModule) ~= 'table' then result.minimapModule = {} end
-        CopyLayoutFields(result.minimapModule, db.minimapModule, {'x', 'y', 'customPosition'})
+        CopyLayoutFields(result.minimapModule, db.minimapModule, {'x', 'y', 'customPosition', 'shape', 'followTheme'})
     end
     if type(db.actionBars) == 'table' then
         if type(result.actionBars) ~= 'table' then result.actionBars = {} end
@@ -536,27 +536,21 @@ local function CaptureLayoutConfiguration(existing)
     return result
 end
 
-function manager:SaveCurrentToProfile(name, confirmedShared)
+function manager:SaveCurrentToProfile(name)
     if name == 'Default' then
         return false, 'Default is read-only. Create a copy to customize.'
     end
 
     local profile = self:Initialize().profiles[name]
     if not profile or profile.protected then return false, 'Profile not editable.' end
-    if self:IsSharedProfile(name) and not confirmedShared then
-        return false, 'Shared profile: confirm changes or create an independent copy.'
-    end
     local configuration = CaptureLayoutConfiguration(profile.settings)
     return self:UpdateProfileSettings(name, configuration)
 end
 
-function manager:SaveModulePreferences(name, preferences, confirmedShared)
+function manager:SaveModulePreferences(name, preferences)
     if name == 'Default' then return false, 'Default is read-only.' end
     local profile = self:Initialize().profiles[name]
     if not profile or profile.protected then return false, 'Profile not editable.' end
-    if self:IsSharedProfile(name) and not confirmedShared then
-        return false, 'Shared profile: confirm changes or create an independent copy.'
-    end
     if type(preferences) ~= 'table' then return false, 'Invalid module preferences.' end
     if type(profile.settings) ~= 'table' then return false, 'Invalid profile settings.' end
     local saved = profile.settings.modules
@@ -648,6 +642,7 @@ function manager:ApplyProfile(name)
         db.bankWindowPos = nil
         if type(db.minimapModule) == 'table' then
             db.minimapModule.x, db.minimapModule.y, db.minimapModule.customPosition = nil, nil, false
+            db.minimapModule.shape, db.minimapModule.followTheme = 'Circle', nil
         end
         if ns.MinimapModule and ns.MinimapModule.ResetPosition then
             ns.MinimapModule:ResetPosition()
@@ -668,6 +663,12 @@ function manager:ApplyProfile(name)
         if type(cfg.minimapModule) == 'table' then
             if type(db.minimapModule) ~= 'table' then db.minimapModule = {} end
             CopyLayoutFields(db.minimapModule, cfg.minimapModule, {'x', 'y', 'customPosition'})
+            if cfg.minimapModule.shape == 'Circle' or cfg.minimapModule.shape == 'Square' then
+                db.minimapModule.shape = cfg.minimapModule.shape
+            end
+            if type(cfg.minimapModule.followTheme) == 'boolean' then
+                db.minimapModule.followTheme = cfg.minimapModule.followTheme
+            end
         end
         if type(cfg.layouts) == 'table' then ReplaceTable('layouts', cfg.layouts) end
         ReplaceTable('layoutGrid', cfg.layoutGrid)
@@ -693,6 +694,7 @@ function manager:ApplyProfile(name)
     end
     lastAppliedProfile = name
     ApplySavedLayouts()
+    if ns.MinimapModule and ns.MinimapModule.RefreshProfile then ns.MinimapModule:RefreshProfile() end
     if ns.ScaleManager then
         ns.ScaleManager:DiscardPreview()
         ns.ScaleManager:RefreshFrames(false)

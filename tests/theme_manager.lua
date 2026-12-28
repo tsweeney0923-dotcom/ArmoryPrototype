@@ -278,7 +278,8 @@ assert(api:RegisterLegacyArtwork('ArmoryPrototype_ArtPack', {
     apiVersion = 1, id = 'darkobsidian', textures = {['settings.background'] = darkPath},
 }))
 assert(manager:GetTextureFor('Settings', 'darkobsidian') == darkPath)
-assert(manager:GetTextureFor('Minimap', 'darkobsidian') == nil)
+assert(manager:GetTextureFor('Minimap', 'darkobsidian') ==
+    manager.textureRoot .. 'Minimap\\Circle\\modernarmory.png')
 assert(manager:GetTextureForRole('inventory.slot.normal', 'darkobsidian') == nil)
 assert(api:RegisterLegacyArtwork('ArmoryPrototype_ArtPack', legacyDescriptor))
 assert(not api:RegisterLegacyArtwork('ArmoryPrototype_ArtPack', legacyDescriptor))
@@ -294,7 +295,8 @@ assert(refreshes == refreshesBeforeArtPack + 1
 assert(appliedPalette == manager:GetThemeTokens())
 assert(manager:GetTextureFor('Minimap', 'stormwind') ==
     manager.textureRoot .. 'Minimap\\Circle\\stormwind.png')
-assert(manager:GetTextureFor('Minimap', 'darkobsidian') == nil)
+assert(manager:GetTextureFor('Minimap', 'darkobsidian') ==
+    manager.textureRoot .. 'Minimap\\Circle\\modernarmory.png')
 assert(manager:GetTextureFor('Minimap', 'tests.artwork.only') ==
     manager.textureRoot .. 'Minimap\\Circle\\modernarmory.png')
 enabledAddons.ArmoryPrototype_ArtPack = false

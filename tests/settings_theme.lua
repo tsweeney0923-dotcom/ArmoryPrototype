@@ -403,10 +403,8 @@ ns.InventoryCategories = {
     CreateCategory = function() return false end,
     ActiveEditableProfile = function()
         if categoryEditable then return 'Layout A' end
-        return nil, 'Shared profile requires confirmation.'
+        return nil, 'Protected profiles are read-only.'
     end,
-    NeedsSharedLayoutConfirmation = function() return not categoryEditable end,
-    ConfirmSharedLayoutEditing = function() categoryEditable = true; return true end,
     CategoryExists = function() return true end,
     IsCustom = function() return true end,
     IsBuiltin = function() return false end,
@@ -484,13 +482,13 @@ assert(ns.OpenSettingsPage('Bags', 'Categories'))
 assert(buttonStartingWith('Pinned')._disabled and buttonStartingWith('Visible')._disabled
     and buttonStartingWith('Priority')._disabled and buttonStartingWith('Sort')._disabled
     and buttonStartingWith('View:')._disabled,
-    'converted category preferences must preserve shared/read-only safeguards')
+    'converted category preferences must preserve read-only safeguards')
 assert(not buttonStartingWith('Collapsed')._disabled,
     'session-only category collapse must remain available')
 resetPage.scripts.OnClick(resetPage)
 assert(categoryState.pinned, 'Reset Page must not change read-only category preferences')
-local confirmCategory = assert(buttonStartingWith('Confirm Shared Profile Editing'))
-confirmCategory.scripts.OnClick(confirmCategory)
+categoryEditable = true
+assert(ns.OpenSettingsPage('Bags', 'Categories'))
 assert(not buttonStartingWith('Pinned')._disabled)
 ns.InventoryCategories = nil
 assert(ns.OpenSettingsPage('Appearance', 'Themes'))
@@ -733,22 +731,16 @@ end
 assert(insertion,'dragging must display an insertion marker')
 utilityShared=true
 layoutCard.scripts.OnDragStop(layoutCard)
-assert(window.sharedProfileDialog:IsShown() and layoutCard:IsShown()
-    and not buttonStartingWith('Assign to Character'),
-    'shared confirmation must not navigate to or overlay Profiles')
-assert(buttonStartingWith('Edit Shared')).scripts.OnClick()
-assert(utilityCalls.move[1]=='healing' and utilityCalls.move[2]==nil,'drop after the last category must persist')
-assert(not window.sharedProfileDialog:IsShown() and not buttonStartingWith('Assign to Character'))
+assert(utilityCalls.move[1]=='healing' and utilityCalls.move[2]==nil,
+    'a shared-profile drop must persist without confirmation')
+assert(not window.sharedProfileDialog and not buttonStartingWith('Assign to Character'))
 for _,widget in ipairs(widgets) do
  if widget.utilityCategoryID=='healing' and widget:IsShown() then layoutCard=widget end
 end
 layoutCard.scripts.OnDragStart(layoutCard)
 layoutCard.scripts.OnUpdate(layoutCard,0)
 layoutCard.scripts.OnDragStop(layoutCard)
-assert(window.sharedProfileDialog:IsShown())
 assert(ns.OpenSettingsPage('Utility Bar','General'))
-assert(not window.sharedProfileDialog:IsShown() and not window.sharedProfileDialog.onConfirmed,
-    'navigating away must cancel a pending shared edit')
 assert(ns.OpenSettingsPage('General','Profiles'))
 assert(buttonStartingWith('Assign to Character'))
 assert(not layoutCard:IsShown(),'switching pages must hide the old layout preview')

@@ -103,7 +103,6 @@ function ns.BuildCategorySettings(ctx)
  local pm=ns.ProfileManager
  local profileName=pm and pm.GetActiveProfileName and pm:GetActiveProfileName() or 'Default'
  local editable,lockMessage=cats.ActiveEditableProfile()
- local needsConfirm=not editable and cats:NeedsSharedLayoutConfirmation(profileName)
  local selected=ns.ArmoryCategorySelected
  if not selected or not cats:CategoryExists(selected) then
   selected='Equipment';ns.ArmoryCategorySelected=selected
@@ -125,7 +124,7 @@ function ns.BuildCategorySettings(ctx)
  local status=ns.ArmoryCategoryMessage
  ns.ArmoryCategoryMessage=nil
  info:SetText(status or ('One category configuration for the profile "'..profileName..'" is shared by Inventory, Character Bank, Warband Bank and Account Inventory.'
-  ..'\nAutomatic rules use Retail item class information. Crafting materials and recipes are grouped by their classified subtype; unknown metadata falls back to Miscellaneous or Other Professions. Manual assignments and custom rules keep precedence.'
+  ..'\nAutomatic rules use Retail item class information. Crafting materials and recipes are grouped by their classified subtype; unknown item classes appear in Unclassified. Manual assignments and custom rules keep precedence.'
   ..(editable and '' or ' Read-only: '..tostring(lockMessage))))
 
  local function button(text,x,y,width,callback,needsEdit)
@@ -196,12 +195,6 @@ function ns.BuildCategorySettings(ctx)
     apply(true)
    end})
  end,true):SetDisabledState(not editable or not custom)
-
- if needsConfirm then
-  AddButton('Confirm Shared Profile Editing',248,-226,300,function()
-   if cats:ConfirmSharedLayoutEditing(profileName) then rerender() end
-  end,true)
- end
 
  -- Summary
  local items=ns.InventoryData and ns.InventoryData.GetItems and ns.InventoryData:GetItems(ns.InventoryData:GetKey()) or {}

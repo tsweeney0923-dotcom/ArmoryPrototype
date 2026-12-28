@@ -3,7 +3,10 @@ local _,ns=...
 ns.InventoryCategories=ns.InventoryCategories or {}
 local C=ns.InventoryCategories
 C.order={
- 'Equipment','Consumables','Crafting',
+ 'Equipment','Equipment Sets','Upgrade Candidates','Bind on Equip','Soulbound','Warbound',
+ 'Weapons','Armor','Accessories','Profession Tools','Profession Equipment',
+ 'Consumables','Food and Drink','Potions','Flasks','Containers',
+ 'Crafting','Crafting Reagents','Enchantments','Gems','Optional Reagents',
  'Crafting / Herbs','Crafting / Ore and Stone','Crafting / Cloth',
  'Crafting / Leather and Scales','Crafting / Gems',
  'Crafting / Enchanting Materials','Crafting / Engineering Materials',
@@ -12,8 +15,13 @@ C.order={
  'Recipes','Recipes / Alchemy','Recipes / Blacksmithing',
  'Recipes / Enchanting','Recipes / Engineering','Recipes / Inscription',
  'Recipes / Jewelcrafting','Recipes / Leatherworking','Recipes / Tailoring',
- 'Recipes / Cooking','Recipes / Other Professions',
- 'Quest Items','Collections','Junk','Miscellaneous'
+ 'Recipes / Cooking','Recipes / Fishing','Recipes / Other Professions',
+ 'Profession / Alchemy','Profession / Blacksmithing','Profession / Enchanting',
+ 'Profession / Engineering','Profession / Herbalism','Profession / Inscription',
+ 'Profession / Jewelcrafting','Profession / Leatherworking','Profession / Mining',
+ 'Profession / Skinning','Profession / Tailoring','Profession / Cooking',
+ 'Profession / Fishing','Profession / Other',
+ 'Quest Items','Toys','Mount-related Items','Collections','Junk','Miscellaneous','Unclassified'
 }
 C.legacyAliases={Hearthstones='Consumables',Quest='Quest Items',Other='Miscellaneous'}
 local function secret(v) return type(issecretvalue)=='function' and issecretvalue(v) end
@@ -25,23 +33,32 @@ local function enumValue(enumName,name,fallback)
 end
 local function classifyItem(item)
  local quality=item.quality
- if type(quality)=='number' and not secret(quality) and quality==0 then return 'Junk' end
+ local poor=type(quality)=='number' and not secret(quality) and quality==0
  local facts=ns.ItemClassification and ns.ItemClassification:GetItemFacts(item)
  local classID=facts and facts.classID
  local subclassID=facts and facts.subclassID
+ local itemQuality=facts and facts.quality
+ if type(quality)~='number' and type(itemQuality)=='number' and not secret(itemQuality) then
+  poor=itemQuality==0
+ end
+ local quest=enumValue('ItemClass','Questitem',12)
+ if classID==quest or (not secret(item.questItem) and item.questItem==true) then return 'Quest Items' end
+ if not secret(item.inEquipmentSet) and item.inEquipmentSet==true then return 'Equipment Sets' end
+ if not secret(item.canUpgrade) and item.canUpgrade==true then return 'Upgrade Candidates' end
+ if facts and facts.isToy==true then return 'Toys' end
  if classID==nil then
-  local itemQuality=facts and facts.quality
-  if type(itemQuality)=='number' and not secret(itemQuality) and itemQuality==0 then return 'Junk' end
+  if poor then return 'Junk' end
   local className=facts and facts.itemType
   if className=='Armor' or className=='Weapon' then return 'Equipment' end
   if className=='Consumable' then return 'Consumables' end
   if className=='Trade Goods' then return 'Crafting / Other Reagents' end
   if className=='Quest' then return 'Quest Items' end
   if className=='Recipe' then return 'Recipes / Other Professions' end
-  return 'Miscellaneous'
+  return 'Unclassified'
  end
 
  local consumable=enumValue('ItemClass','Consumable',0)
+ local container=enumValue('ItemClass','Container',1)
  local weapon=enumValue('ItemClass','Weapon',2)
  local gem=enumValue('ItemClass','Gem',3)
  local armor=enumValue('ItemClass','Armor',4)
@@ -49,13 +66,48 @@ local function classifyItem(item)
  local tradeGoods=enumValue('ItemClass','Tradegoods',7)
  local enhancement=enumValue('ItemClass','ItemEnhancement',8)
  local recipe=enumValue('ItemClass','Recipe',9)
- local quest=enumValue('ItemClass','Questitem',12)
+ local profession=enumValue('ItemClass','Profession',16)
  local miscellaneous=enumValue('ItemClass','Miscellaneous',15)
  local battlePet=enumValue('ItemClass','Battlepet',17)
 
- if classID==weapon or classID==armor then return 'Equipment' end
- if classID==consumable then return 'Consumables' end
- if classID==quest then return 'Quest Items' end
+ if poor then return 'Junk' end
+ local equipSlot=facts and facts.equipSlot
+ if equipSlot=='INVTYPE_PROFESSION_TOOL' then return 'Profession Tools' end
+ if equipSlot=='INVTYPE_PROFESSION_GEAR' then return 'Profession Equipment' end
+ if classID==weapon or classID==armor then
+  local bound=not secret(item.isBound) and item.isBound
+  local warbound=not secret(item.warbound) and item.warbound
+  local bind=Enum and Enum.ItemBind
+  local bindType=facts and facts.bindType
+  if warbound==true then return 'Warbound' end
+  if type(bind)=='table' and type(bindType)=='number' and not secret(bindType) then
+   if bound==false and type(bind.OnEquip)=='number' and bindType==bind.OnEquip then
+    return 'Bind on Equip'
+   end
+   if bound==true and (
+    (type(bind.OnAcquire)=='number' and bindType==bind.OnAcquire)
+    or (type(bind.OnEquip)=='number' and bindType==bind.OnEquip)
+    or (type(bind.OnUse)=='number' and bindType==bind.OnUse)
+    or (warbound==false and type(bind.ToBnetAccountUntilEquipped)=='number'
+     and bindType==bind.ToBnetAccountUntilEquipped)) then
+    return 'Soulbound'
+   end
+  end
+ end
+ if classID==weapon then return 'Weapons' end
+ if classID==armor then
+  if equipSlot=='INVTYPE_FINGER' or equipSlot=='INVTYPE_NECK' or equipSlot=='INVTYPE_TRINKET' then
+   return 'Accessories'
+  end
+  return 'Armor'
+ end
+ if classID==container then return 'Containers' end
+ if classID==consumable then
+  if subclassID==enumValue('ItemConsumableSubclass','Potion',1) then return 'Potions' end
+  if subclassID==enumValue('ItemConsumableSubclass','Flasksphials',3) then return 'Flasks' end
+  if subclassID==enumValue('ItemConsumableSubclass','Fooddrink',5) then return 'Food and Drink' end
+  return 'Consumables'
+ end
  if classID==recipe then
   local recipeCategories={
    [enumValue('ItemRecipeSubclass','Alchemy',6)]='Recipes / Alchemy',
@@ -66,20 +118,45 @@ local function classifyItem(item)
    [enumValue('ItemRecipeSubclass','Jewelcrafting',10)]='Recipes / Jewelcrafting',
    [enumValue('ItemRecipeSubclass','Leatherworking',1)]='Recipes / Leatherworking',
    [enumValue('ItemRecipeSubclass','Tailoring',2)]='Recipes / Tailoring',
-   [enumValue('ItemRecipeSubclass','Cooking',5)]='Recipes / Cooking'
+   [enumValue('ItemRecipeSubclass','Cooking',5)]='Recipes / Cooking',
+   [enumValue('ItemRecipeSubclass','Fishing',9)]='Recipes / Fishing'
   }
   return recipeCategories[subclassID] or 'Recipes / Other Professions'
+ end
+ if classID==profession then
+  local professions={
+   [enumValue('ItemProfessionSubclass','Alchemy',2)]='Profession / Alchemy',
+   [enumValue('ItemProfessionSubclass','Blacksmithing',0)]='Profession / Blacksmithing',
+   [enumValue('ItemProfessionSubclass','Enchanting',8)]='Profession / Enchanting',
+   [enumValue('ItemProfessionSubclass','Engineering',7)]='Profession / Engineering',
+   [enumValue('ItemProfessionSubclass','Herbalism',3)]='Profession / Herbalism',
+   [enumValue('ItemProfessionSubclass','Inscription',12)]='Profession / Inscription',
+   [enumValue('ItemProfessionSubclass','Jewelcrafting',11)]='Profession / Jewelcrafting',
+   [enumValue('ItemProfessionSubclass','Leatherworking',1)]='Profession / Leatherworking',
+   [enumValue('ItemProfessionSubclass','Mining',5)]='Profession / Mining',
+   [enumValue('ItemProfessionSubclass','Skinning',10)]='Profession / Skinning',
+   [enumValue('ItemProfessionSubclass','Tailoring',6)]='Profession / Tailoring',
+   [enumValue('ItemProfessionSubclass','Cooking',4)]='Profession / Cooking',
+   [enumValue('ItemProfessionSubclass','Fishing',9)]='Profession / Fishing'
+  }
+  return professions[subclassID] or 'Profession / Other'
  end
  if classID==battlePet then return 'Collections' end
  if classID==miscellaneous then
   local companion=enumValue('ItemMiscellaneousSubclass','CompanionPet',2)
   local mount=enumValue('ItemMiscellaneousSubclass','Mount',5)
-  if subclassID==companion or subclassID==mount then return 'Collections' end
+  local mountEquipment=enumValue('ItemMiscellaneousSubclass','MountEquipment',6)
+  if subclassID==mount or subclassID==mountEquipment then return 'Mount-related Items' end
+  if subclassID==companion then return 'Collections' end
   if subclassID==enumValue('ItemMiscellaneousSubclass','Junk',0) then return 'Junk' end
  end
- if classID==gem then return 'Crafting / Gems' end
- if classID==reagent or classID==enhancement then return 'Crafting / Other Reagents' end
+ if classID==gem then return 'Gems' end
+ if classID==enhancement then return 'Enchantments' end
+ if classID==reagent then
+  return facts and facts.isCraftingReagent==true and 'Crafting Reagents' or 'Crafting / Other Reagents'
+ end
  if classID==tradeGoods then
+  if subclassID==18 then return 'Optional Reagents' end
   -- Trade Goods subclass IDs are the classification returned by GetItemInfoInstant.
   local materialCategories={
    [1]='Crafting / Engineering Materials',
@@ -98,10 +175,9 @@ local function classifyItem(item)
  return 'Miscellaneous'
 end
 function C:Classify(item)
- if not item then return 'Miscellaneous' end
+ if not item then return 'Unclassified' end
  local id=item.id
- if type(id)~='number' or secret(id) then return 'Miscellaneous' end
- if id==6948 then return 'Consumables' end
+ if type(id)=='number' and not secret(id) and id==6948 then return 'Consumables' end
  return classifyItem(item)
 end
 function C:Group(items)
@@ -109,7 +185,7 @@ function C:Group(items)
  for _,name in ipairs(self.order) do groups[name]={} end
  for _,item in ipairs(items) do
   local cat=self:Classify(item)
-  table.insert(groups[cat] or groups.Miscellaneous,item)
+  table.insert(groups[cat] or groups.Unclassified,item)
  end
  return groups
 end
@@ -117,7 +193,6 @@ end
 -- Profile-owned presentation rules; staging is independent of account-wide item cache.
 local OPTIONS={['None']=true,['Expansion']=true,['Type']=true,['Slot']=true,['Quality']=true,['Upgrade Track']=true}
 local pending={}
-local confirmedSharedLayouts={}
 local LAYOUT_DEFAULTS={
  layoutMode='automatic',
  fixedCategoryColumns=2,
@@ -220,13 +295,10 @@ local function activeEditableProfile()
   if not profile then return nil,'Active profile was not found.' end
   if profile.protected then return nil,'Protected profiles are read-only.' end
  end
- if pm.IsSharedProfile and pm:IsSharedProfile(name) and not confirmedSharedLayouts[name] then
-  return nil,'Shared profile layout edits require confirmation.'
- end
  return name
 end
 -- Shared with CategoryEngine.lua so every profile-owned write uses one guard
--- (Default/protected profiles are read-only; shared profiles need confirmation).
+-- (Default/protected profiles remain read-only).
 C.ActiveEditableProfile=activeEditableProfile
 C.ProfileConfig=config
 
@@ -396,23 +468,6 @@ function C:GetLayoutSettings()
   settings.windowHeight=normalizeLayoutValue('windowHeight',cfg.height) or LAYOUT_DEFAULTS.windowHeight
  end
  return settings
-end
-function C:ConfirmSharedLayoutEditing(name)
- local pm=ns.ProfileManager
- if not pm or not pm.GetActiveProfileName then return false,'Active profile is unavailable.' end
- if name~=pm:GetActiveProfileName() then return false,'Active profile changed.' end
- if name=='Default' then return false,'Default profile is read-only.' end
- if pm.Initialize then
-  local profile=pm:Initialize().profiles[name]
-  if not profile then return false,'Active profile was not found.' end
-  if profile.protected then return false,'Protected profiles are read-only.' end
- end
- if pm.IsSharedProfile and pm:IsSharedProfile(name) then confirmedSharedLayouts[name]=true end
- return true
-end
-function C:NeedsSharedLayoutConfirmation(name)
- local pm=ns.ProfileManager
- return pm and pm.IsSharedProfile and pm:IsSharedProfile(name) and not confirmedSharedLayouts[name] or false
 end
 function C:SetLayoutOption(key,value)
  local normalized=normalizeLayoutValue(key,value)

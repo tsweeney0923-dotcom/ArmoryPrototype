@@ -11,7 +11,7 @@ local nav = {
   {'Utility Bar',{'General','Categories','Layout','Buttons','Popups','Appearance','Entries'}},
   {'Unit Frames',{'Player Frame','Target Frame','Party Frames','Raid Frames'}},
   {'Enhanced QoL',{'General','Dungeon','Inventory','Layout','Mythic+'}},
-  {'Bags',{'Inventory','Recent Items','Triage','Item Locations','Item Indicators','Character Bank','Warband Bank','Bank','Sorting','Categories'}},
+  {'Bags',{'Inventory','Recent Items','Item Locations','Item Indicators','Character Bank','Warband Bank','Bank','Sorting','Categories'}},
   {'Quest Tracker',{'General','Objectives','Tracking'}},
   {'World Map',{'General','Map Pins'}},
   {'Tooltips',{'General','Appearance','Content'}},
@@ -82,6 +82,19 @@ end
 
 -- Confirmed reset changes the live configuration, not stored profile definitions.
 -- Module ownership changes may still require a user-initiated reload.
+StaticPopupDialogs['ARMORY_RESET_JUNK_CONFIRM'] = {
+  text = 'Reset junk protections and manual designations? Automatic junk selling will be turned off.',
+  button1 = 'Reset Junk', button2 = 'Cancel',
+  OnAccept = function()
+    local manager, qos = ns.JunkManager, ns.EnhancedQoL
+    if not manager or not qos then print('Armory: Junk settings are unavailable.');return end
+    qos:SetSellGrey(false)
+    local ok, message = manager:ResetPreferences()
+    if not ok then print('Armory: '..tostring(message));return end
+    if ns.OpenSettingsPage then ns.OpenSettingsPage('Enhanced QoL','Inventory') end
+  end,
+  timeout = 0, whileDead = true, hideOnEscape = true,
+}
 StaticPopupDialogs['ARMORY_RESET_ALL_CONFIRM'] = {
   text = 'Reset Armory settings to defaults? This enables all implemented modules, restores the Modern Armory theme and Blizzard-default positions. Saved profiles and cached inventory remain intact. You may need to reload the UI manually for module ownership changes.',
   button1 = 'Reset Everything', button2 = 'Cancel',
@@ -742,70 +755,8 @@ local function Build()
   local utilityIndex, utilityKind, utilitySelectedKey = 1, 'item', nil
   local utilityCategoryKey, utilityCategoryEntryKey, utilityAssignmentCategory
 
-  function frame:ShowSharedProfilePrompt(name, onConfirmed)
-    if not self.sharedProfileDialog then
-      local dialog = CreateFrame('Frame', nil, self)
-      dialog:SetSize(510, 205)
-      dialog:SetPoint('CENTER', self, 'CENTER')
-      dialog:SetFrameStrata('FULLSCREEN_DIALOG')
-      dialog:SetFrameLevel(self:GetFrameLevel() + 40)
-      dialog:EnableMouse(true)
-      local bg = dialog:CreateTexture(nil, 'BACKGROUND')
-      bg:SetAllPoints()
-      bg:SetColorTexture(.07, .08, .10, .99)
-      ns.ApplyBorder(dialog, .86, .67, .32, 1)
-      local title = Label(dialog, 'SHARED PROFILE', 16, 1, .76, .42)
-      title:SetPoint('TOPLEFT', 18, -17)
-      local warning = Label(dialog, '', 12, .92, .88, .80)
-      warning:SetPoint('TOPLEFT', 18, -55)
-      warning:SetWidth(470)
-      warning:SetJustifyH('LEFT')
-      dialog.warning = warning
-      local edit = StyledButton(dialog, 'Edit Shared', 143, 30, true, function()
-        local profileName, confirmed = dialog.profileName, dialog.onConfirmed
-        dialog.onConfirmed = nil
-        dialog:Hide()
-        if confirmed then confirmed(profileName); return end
-        local pm = ns.ProfileManager
-        local ok, message = pm:SaveCurrentToProfile(profileName, true)
-        info:SetText(ok and ('Saved shared profile: ' .. profileName)
-          or (message or 'Unable to save shared profile.'))
-      end)
-      edit:SetPoint('BOTTOMLEFT', 18, 20)
-      local copy = StyledButton(dialog, 'Create Duplicate', 143, 30, false, function()
-        local profileName = dialog.profileName
-        dialog.onConfirmed = nil
-        dialog:Hide()
-        frame.profileCreateAssign = nil
-        ns.OpenSettingsPage('General', 'Profiles')
-        frame:ShowProfileNamePrompt('Duplicate', profileName)
-      end)
-      copy:SetPoint('LEFT', edit, 'RIGHT', 8, 0)
-      local cancel = StyledButton(dialog, 'Cancel', 143, 30, false, function()
-        dialog.onConfirmed = nil
-        dialog:Hide()
-      end)
-      cancel:SetPoint('LEFT', copy, 'RIGHT', 8, 0)
-      dialog:Hide()
-      self.sharedProfileDialog = dialog
-    end
-    local dialog = self.sharedProfileDialog
-    local usage = ns.ProfileManager:GetProfileUsage(name)
-    dialog.profileName, dialog.onConfirmed = name, onConfirmed
-    dialog.originActiveProfile = ns.ProfileManager:GetActiveProfileName()
-    dialog.warning:SetText(('"%s" has %d character/spec assignment(s). Saving changes affects all users of this profile.'):format(name, #usage))
-    dialog:Show()
-  end
-
   local function Render(category, subpage)
     ns.Pagination.Detach(contentScroll)
-    local pageChanged = category ~= activeCategory or subpage ~= activeSubpage
-    if frame.sharedProfileDialog and frame.sharedProfileDialog:IsShown()
-      and (pageChanged or (ns.ProfileManager and ns.ProfileManager:GetActiveProfileName()
-        ~= frame.sharedProfileDialog.originActiveProfile)) then
-      frame.sharedProfileDialog.onConfirmed = nil
-      frame.sharedProfileDialog:Hide()
-    end
     activeCategory = category
     activeSubpage = subpage
     frame.SyncInventoryLayoutDimensions = nil
@@ -905,8 +856,34 @@ local function Build()
               q:SetSellGrey(q:GetMerchantPreferences().sellGrey~=true)
               Render('Enhanced QoL','Inventory')
             end)
-            local help=RegisterWidget(Label(frame,'Blizzard determines junk. Historical Triage protection is not applied. Auto Repair is independent; guild mode never spends personal gold.',11,.84,.76,.59))
-            help:SetPoint('TOPLEFT',585,-291)
+            local manager=ns.JunkManager
+            local junk,junkError
+            if manager then junk,junkError=manager:GetPreferences() end
+            if junk then
+              AddToggle('Sell Manually Marked Items',junk.allowManual,585,-291,320,function()
+                local ok,message=manager:SetAllowManual(not junk.allowManual)
+                if not ok then print('Armory: '..tostring(message)) end
+                Render('Enhanced QoL','Inventory')
+              end)
+            end
+            AddToggle('Show Estimated Junk Value',p.showJunkValue==true,585,-345,320,function()
+              q:SetShowJunkValue(not p.showJunkValue)
+              q:Refresh()
+              Render('Enhanced QoL','Inventory')
+            end)
+            AddToggle('Show Transaction Summary',p.showTransactionSummary==true,585,-398,320,function()
+              q:SetShowTransactionSummary(not p.showTransactionSummary)
+              Render('Enhanced QoL','Inventory')
+            end)
+            AddButton('Reset Junk Preferences',585,-451,320,function()
+              StaticPopup_Show('ARMORY_RESET_JUNK_CONFIRM')
+            end)
+            local help=RegisterWidget(Label(frame,junk and (junk.unresolvedProtection
+              and 'Historical item protection could not be verified; automatic selling is disabled.'
+              or junk.unresolvedManual and 'Some historical junk designations could not be migrated; review them before marking items again.'
+              or 'Protect or mark items using Junk Item Controls in the inventory. Guild repair never spends personal gold.')
+              or ('Junk settings unavailable: '..tostring(junkError or 'module missing')),11,.84,.76,.59))
+            help:SetPoint('TOPLEFT',585,-500)
             help:SetWidth(310)
           end
         end
@@ -1035,9 +1012,7 @@ local function Build()
           local profileName=pm and pm.GetActiveProfileName and pm:GetActiveProfileName()
           local profile=pm and pm.Initialize and profileName and pm:Initialize().profiles[profileName]
           local readOnly=not profileName or not profile or profileName=='Default' or (profile and profile.protected)
-          local needsSharedConfirmation=profileName and cats.NeedsSharedLayoutConfirmation
-            and cats:NeedsSharedLayoutConfirmation(profileName)
-          local controlsDisabled=readOnly or needsSharedConfirmation
+          local controlsDisabled=readOnly
           local dimensionControls={}
           frame.SyncInventoryLayoutDimensions=function(self,width,height)
             if activeCategory~='Bags' or activeSubpage~='Inventory' then return end
@@ -1052,11 +1027,7 @@ local function Build()
             sync('windowWidth',width)
             sync('windowHeight',height)
           end
-          if needsSharedConfirmation then
-            info:SetText('This profile is shared. Confirm below before editing; changes affect all characters assigned to it.')
-          else
-            info:SetText('Layout changes apply immediately and are saved per editable profile. Existing account-wide dimensions are fallback values; Default is read-only.')
-          end
+          info:SetText('Layout changes apply immediately and are saved per editable profile. Existing account-wide dimensions are fallback values; Default is read-only.')
           local function saveOption(key,value)
             local ok,message=cats:SetLayoutOption(key,value)
             if not ok then
@@ -1185,16 +1156,6 @@ local function Build()
             end
           end)
           grouping:SetDisabledState(controlsDisabled)
-          if needsSharedConfirmation then
-            AddButton('Confirm Shared Inventory Layout Editing',248,-548,300,function()
-              local ok,message=cats:ConfirmSharedLayoutEditing(profileName)
-              if not ok then
-                print('Armory: '..tostring(message))
-                return
-              end
-              Render('Bags','Inventory')
-            end,true)
-          else
             local reset=AddButton('Reset Layout',248,-548,160,function()
               local ok,message=cats:ResetLayout()
               if not ok then
@@ -1207,7 +1168,6 @@ local function Build()
               Render('Bags','Inventory')
             end)
             reset:SetDisabledState(readOnly)
-          end
         end
        elseif category == 'Bags' and subpage == 'Recent Items' then
         frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
@@ -1220,7 +1180,6 @@ local function Build()
           local profileName=pm and pm.GetActiveProfileName and pm:GetActiveProfileName()
           local profile=pm and pm.Initialize and profileName and pm:Initialize().profiles[profileName]
           local readOnly=not profileName or not profile or profileName=='Default' or profile.protected
-          local needsConfirmation=profileName and cats:NeedsSharedLayoutConfirmation(profileName)
           info:SetText('Tracking is account-wide. Indicators and the New Items category are saved per editable profile. Existing untimed history is preserved without a timed indicator.')
           local enabled=data:IsRecentTrackingEnabled()
           AddToggle('Track New Items',enabled,248,-158,230,function()
@@ -1244,7 +1203,7 @@ local function Build()
             local button=AddToggle(label,layout[key]==true,x,y,230,function()
               saveOption(key,not layout[key])
             end)
-            button:SetDisabledState(readOnly or needsConfirmation)
+            button:SetDisabledState(readOnly)
           end
           toggle('NEW Label','recentLabels',248,-205)
           toggle('Recent Highlight','recentHighlight',488,-205)
@@ -1266,14 +1225,7 @@ local function Build()
               saveOption('recentDuration',nextDuration)
             end
           end)
-          duration:SetDisabledState(readOnly or needsConfirmation)
-          if needsConfirmation then
-            AddButton('Confirm Shared Inventory Layout Editing',248,-300,300,function()
-              local ok,message=cats:ConfirmSharedLayoutEditing(profileName)
-              if not ok then print('Armory: '..tostring(message));return end
-              Render('Bags','Recent Items')
-            end,true)
-          end
+          duration:SetDisabledState(readOnly)
         end
        elseif category == 'Bags' and subpage == 'Item Indicators' then
         frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
@@ -1286,7 +1238,6 @@ local function Build()
           local profileName=pm and pm.GetActiveProfileName and pm:GetActiveProfileName()
           local profile=pm and pm.Initialize and profileName and pm:Initialize().profiles[profileName]
           local readOnly=not profileName or not profile or profileName=='Default' or profile.protected
-          local needsConfirmation=profileName and cats:NeedsSharedLayoutConfirmation(profileName)
           info:SetText('Indicators are profile-owned. E/A/W/Q/J indicate binding type, Warbound, quest class and poor quality; hover an item for full labels. Recent indicators are configured on the Recent Items page.')
           local function toggle(label,key,x,y)
             local button=AddToggle(label,layout[key]==true,x,y,230,function()
@@ -1295,7 +1246,7 @@ local function Build()
               if ns.InventoryWindow then ns.InventoryWindow:Refresh(false,false) end
               Render('Bags','Item Indicators')
             end)
-            button:SetDisabledState(readOnly or needsConfirmation)
+            button:SetDisabledState(readOnly)
           end
           toggle('Item Level','indicatorItemLevel',248,-158)
           toggle('Bind on Equip','indicatorBoe',488,-158)
@@ -1307,13 +1258,6 @@ local function Build()
           unavailable:SetPoint('TOPLEFT',248,-260)
           unavailable:SetWidth(670)
           unavailable:SetWordWrap(true)
-          if needsConfirmation then
-            AddButton('Confirm Shared Inventory Layout Editing',248,-310,300,function()
-              local ok,message=cats:ConfirmSharedLayoutEditing(profileName)
-              if not ok then print('Armory: '..tostring(message));return end
-              Render('Bags','Item Indicators')
-            end,true)
-          end
         end
        elseif category == 'Bags' and subpage == 'Item Locations' then
         frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
@@ -1348,12 +1292,8 @@ local function Build()
           local profileName=pm and pm.GetActiveProfileName and pm:GetActiveProfileName()
           local profile=pm and pm.Initialize and profileName and pm:Initialize().profiles[profileName]
           local readOnly=not profileName or not profile or profileName=='Default' or (profile and profile.protected)
-          local needsSharedConfirmation=profileName and cats.NeedsSharedLayoutConfirmation
-            and cats:NeedsSharedLayoutConfirmation(profileName)
-          local controlsDisabled=readOnly or needsSharedConfirmation
-          info:SetText(needsSharedConfirmation
-            and 'This profile is shared. Confirm shared layout editing before changing bank settings.'
-            or 'Bank settings apply immediately and are stored separately for the active editable profile.')
+          local controlsDisabled=readOnly
+          info:SetText('Bank settings apply immediately and are stored separately for the active editable profile.')
           local function change(key,value)
             if controlsDisabled then return end
             if cats:SetBankLayoutOption(bankType,key,value) then
@@ -1399,11 +1339,6 @@ local function Build()
           AddChoice('Cache Viewing',layout.cacheView,{{'liveOnly','Live Only'},{'cachedAndLive','Live + Cached'}},248,-346,290,function(value)
             change('cacheView',value)
           end):SetDisabledState(controlsDisabled)
-          if needsSharedConfirmation then
-            AddButton('Confirm Shared Bank Layout Editing',248,-393,300,function()
-              if cats:ConfirmSharedLayoutEditing(profileName) then Render('Bags',subpage) end
-            end,true)
-          else
             local reset=AddButton('Reset Bank Layout',248,-393,220,function()
               if cats:ResetBankLayout(bankType) then
                 if ns.BankWindow and ns.BankWindow.ApplyLayoutSettings then ns.BankWindow:ApplyLayoutSettings() end
@@ -1411,7 +1346,6 @@ local function Build()
               end
             end)
             reset:SetDisabledState(readOnly)
-          end
           AddButton('Reset Bank Position',738,-393,198,function()
             if ns.BankWindow and ns.BankWindow.ResetPosition then
               ns.BankWindow:ResetPosition()
@@ -1449,39 +1383,6 @@ local function Build()
         searchInfo:SetPoint('TOPLEFT',248,-310)
         searchInfo:SetWidth(650)
         searchInfo:SetWordWrap(true)
-       elseif category == 'Bags' and subpage == 'Triage' then
-        frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
-        if not ns.Triage or not ns.Triage.GetPreferences then
-          info:SetText('Obsidian Triage is unavailable. Check the TOC load order.')
-        else
-          local triage=ns.Triage
-          local p=triage:GetPreferences()
-          info:SetText('Obsidian Triage recommendations and optional economy intelligence. Recommendation-only controls do not sell or move items.')
-          local toggleKeys={
-            {'Enable Triage','enabled'}, {'Quest Intelligence','quest'},
-            {'Profession Intelligence','profession'}, {'Collection Intelligence','collection'},
-            {'Account-wide Counts','accountCounts'}, {'Auctionator Integration','auctionator'},
-            {'Vendor Comparison','vendorCompare'}, {'Cached-data Warnings','cachedDataWarnings'},
-            {'Vendor Safety Safeguards','autoVendorSafeguards'}, {'Decision History','decisionHistory'},
-            {'Personal Notes','personalNotes'}
-          }
-          for index,entry in ipairs(toggleKeys) do
-            local key=entry[2]
-            local row=math.floor((index-1)/2)
-            local column=(index-1)%2
-            local x=248+column*360
-            local y=-175-row*53
-            local button=AddButton(entry[1]..': '..(p[key] and 'ON' or 'OFF'),x,y,330,function()
-              triage:SetPreference(key,not triage:GetPreferences()[key])
-              Render('Bags','Triage')
-            end)
-            if key=='enabled' then button:SetSelected(p[key]) end
-          end
-          local history=RegisterWidget(Label(frame,'Automatic grey selling remains optional and defaults OFF. Triage safeguards default ON and block protected, quest, reservation, set, collectible and unknown unsafe states.',11,.78,.77,.70))
-          history:SetPoint('TOPLEFT',248,-550)
-          history:SetWidth(650)
-          history:SetWordWrap(true)
-        end
        elseif category == 'Bags' and subpage == 'Categories' then
         frame.accentPreview:Hide();accentText:Hide();previewTitle:SetText('')
         if ns.BuildCategorySettings then
@@ -1550,11 +1451,7 @@ local function Build()
           Render('Action Bars',page)
           if message then info:SetText(message) end
         end
-        if name and pm:IsSharedProfile(name) then
-          frame:ShowSharedProfilePrompt(name,applyChange)
-        else
-          applyChange()
-        end
+        applyChange()
       end
       if not ab then info:SetText('Action Bars module not loaded.')
       elseif subpage == 'Hotkeys' then
@@ -1637,9 +1534,7 @@ local function Build()
               if not ok then info:SetText(message or 'Unable to change Utility Bar settings.');return end
               Render('Utility Bar',page)
             end
-            if name and pm:IsSharedProfile(name) then
-              frame:ShowSharedProfilePrompt(name,applyChange)
-            else applyChange() end
+            applyChange()
           end
           info:SetText('Protected button changes wait until combat ends. Enable the module under General > Modules.')
           if subpage=='General' then
@@ -2542,11 +2437,7 @@ elseif category == 'Whispers' then
             info:SetText('Default is read-only. Use Copy Selected to customize.')
             return
           end
-          if pm:IsSharedProfile(name) then
-            frame:ShowSharedProfilePrompt(name)
-            return
-          end
-          local ok, message = pm:SaveCurrentToProfile(name, false)
+          local ok, message = pm:SaveCurrentToProfile(name)
           info:SetText(ok and ('Saved current layout to ' .. name)
             or (message or 'Unable to save profile.'))
         end)
@@ -3239,11 +3130,7 @@ local function ApplyProfileSetting(action)
     end
     Render(category,subpage)
   end
-  if name and pm:IsSharedProfile(name) then
-    frame:ShowSharedProfilePrompt(name,applyChange)
-  else
-    applyChange()
-  end
+  applyChange()
 end
 closeFooter = StyledButton(frame, 'Close', 95, 28, false, function() frame:Hide() end)
 closeFooter:SetPoint('BOTTOMRIGHT', -18, 13)
@@ -3252,8 +3139,8 @@ if activeCategory == 'General' and activeSubpage == 'Modules' and ns.ModuleManag
 local manager=ns.ModuleManager
 local pm=ns.ProfileManager
 local name=pm and pm:GetActiveProfileName()
-local function applyModules(confirmed)
-  local ok,message=manager:ApplyPending(confirmed)
+local function applyModules()
+  local ok,message=manager:ApplyPending()
   if not ok then
     info:SetText(message or 'No module changes applied.')
     return
@@ -3264,14 +3151,7 @@ local function applyModules(confirmed)
     if not manager:GetSuppressReloadPrompt() then frame:ShowModuleReloadPrompt() end
   end
 end
-if name and pm:IsSharedProfile(name) then
-  frame:ShowSharedProfilePrompt(name,function()
-    if pm:GetActiveProfileName()==name then applyModules(true)
-    else info:SetText('Active profile changed; module changes were not applied.') end
-  end)
-else
-  applyModules(false)
-end
+applyModules()
   elseif activeCategory == 'Cast Bars' and ns.CastBars then
   ApplyProfileSetting(function() ns.CastBars:ApplyAppearancePreview() end)
   elseif activeCategory == 'General' and activeSubpage == 'Scaling' and ns.ScaleManager then

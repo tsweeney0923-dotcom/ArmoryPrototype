@@ -164,8 +164,7 @@ local function baseOrder(cfg)
  for _,def in ipairs(cfg.custom) do add(def.name) end
  return all
 end
--- Display order: pinned categories first, then the saved order. Miscellaneous is never
--- hidden so every item always has a visible home.
+-- Display order: pinned categories first, then the saved order.
 function C:GetAllNames()
  local cfg=self:GetCategoryConfig()
  local base=baseOrder(cfg)
@@ -177,7 +176,7 @@ function C:GetAllNames()
  return pinned
 end
 function C:IsHidden(name)
- return name~='Other' and name~='Miscellaneous'
+ return name~='Other' and name~='Miscellaneous' and name~='Unclassified'
   and settingValue(self:GetCategoryConfig().hidden,name)==true
 end
 function C:GetOrder()
@@ -624,7 +623,7 @@ function C:BuildContext()
  return ctx
 end
 local function classifyWith(ctx,item)
- if not item then return 'Miscellaneous' end
+ if not item then return 'Unclassified' end
  local id=item.id
  if type(id)=='number' and not secret(id) then
   local assigned=ctx.cfg.assignments[id]
@@ -770,8 +769,8 @@ function C:SetPinned(name,value)
 end
 function C:SetHidden(name,value)
  if not self:CategoryExists(name) then return false,'Unknown category.' end
- if name=='Other' or name=='Miscellaneous' then
-  return false,'Miscellaneous always stays visible so every item has a home.'
+ if name=='Other' or name=='Miscellaneous' or name=='Unclassified' then
+  return false,'Miscellaneous and Unclassified always stay visible so every item has a home.'
  end
  return mutate(function(store)
   clearLegacySettings(store.hidden,name)
@@ -947,7 +946,7 @@ local function parseExport(str)
    if not known[entry.a] then return nil,'Line '..entry.line..': unknown category.' end
    store.pinned[entry.a]=true
   elseif entry.kind=='H' then
-   if not known[entry.a] or entry.a=='Other' or entry.a=='Miscellaneous' then
+   if not known[entry.a] or entry.a=='Other' or entry.a=='Miscellaneous' or entry.a=='Unclassified' then
     return nil,'Line '..entry.line..': invalid hidden category.'
    end
    store.hidden[entry.a]=true

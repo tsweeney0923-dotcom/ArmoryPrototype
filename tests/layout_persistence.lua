@@ -68,7 +68,7 @@ function methods:StartMoving() end
 function methods:StopMovingOrSizing() end
 function methods:CreateTexture() return widget(self) end
 function methods:CreateFontString() return widget(self) end
-function methods:GetFrameLevel() return 1 end
+function methods:GetFrameLevel() return self.frameLevel or 1 end
 function methods:SetText(text) self.text = text end
 function methods:GetStringHeight() return 14 end
 function methods:SetAllPoints() end
@@ -81,7 +81,7 @@ function methods:Enable() self.enabled = true end
 function methods:Disable() self.enabled = false end
 function methods:SetFont() end
 function methods:SetFrameStrata() end
-function methods:SetFrameLevel() end
+function methods:SetFrameLevel(level) self.frameLevel = level end
 function methods:SetMovable() end
 function methods:SetClampedToScreen() end
 function methods:EnableMouse() end
@@ -156,6 +156,7 @@ end
 local first = bar('ActionBar1', .75, 12, 24)
 local second = bar('ActionBar2', 1.25, -40, 80)
 local micro = bar('BlizzardMicroMenu', 1, 200, -100)
+local settings = bar('Settings', 1, 0, 0)
 first.protected, second.protected = true, true
 local defaultFirstX, defaultFirstY = center(first)
 local defaultSecondX, defaultSecondY = center(second)
@@ -181,6 +182,18 @@ UIParent:SetWidth(normalWidth)
 editor:Refresh()
 assert(editor.controlBar:GetHeight() == 74)
 assert(editor.active)
+local applyButton,cancelButton
+for _,frame in ipairs(frames) do
+    if frame.parent==editor.controlBar and frame.label then
+        if frame.label.text=='Apply Moves' then applyButton=frame end
+        if frame.label.text=='Cancel' then cancelButton=frame end
+    end
+end
+assert(settings:IsShown() and editor.overlays.Settings:IsShown())
+assert(applyButton and cancelButton and editor.controlBar:GetFrameLevel()>editor.overlays.Settings:GetFrameLevel()
+    and applyButton:GetFrameLevel()>editor.overlays.Settings:GetFrameLevel()
+    and cancelButton:GetFrameLevel()>editor.overlays.Settings:GetFrameLevel(),
+    'the Settings overlay must stay below the editor controls')
 
 local overlay = editor.overlays.ActionBar1
 overlay.scripts.OnDragStart(overlay)
@@ -206,7 +219,9 @@ local selectedX, selectedY = center(first)
 local secondX, secondY = center(second)
 local microX, microY = center(micro)
 local utilityX, utilityY = center(utility)
-editor:Close(true)
+profiles:Initialize().characters.Other = {profile = 'Layout A', specProfiles = {}}
+assert(profiles:IsSharedProfile('Layout A'))
+applyButton.scripts.OnClick(applyButton)
 assert(not editor.active)
 near(ArmoryPrototypeDB.layouts.ActionBar1[4], 220)
 near(ArmoryPrototypeDB.layouts.ActionBar1[5], -60)
@@ -263,7 +278,7 @@ overlay.scripts.OnDragStart(overlay)
 overlay:ClearAllPoints()
 overlay:SetPoint('CENTER', UIParent, 'CENTER', 30, 70)
 overlay.scripts.OnDragStop(overlay)
-editor:Close(false)
+cancelButton.scripts.OnClick(cancelButton)
 x, y = center(first)
 near(x, selectedX); near(y, selectedY)
 near(ArmoryPrototypeDB.layouts.ActionBar1[4], 220)

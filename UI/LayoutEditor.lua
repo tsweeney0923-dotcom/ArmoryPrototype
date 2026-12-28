@@ -216,6 +216,7 @@ function E:Refresh()
       end)
       self.overlays[id]=o
     end
+    o:SetFrameLevel(math.max(0,bar:GetFrameLevel()-10))
     o.targetFrame = frame
     o.label:SetText(ns.LayoutManager.displayNames[id] or id)
     o:SetScale(frame:GetScale() or 1)
@@ -268,7 +269,7 @@ function E:Open()
   end
 end
 
-function E:Close(save,confirmedShared)
+function E:Close(save)
   if not self.active or combat() then return end
   if save then
     local pm=ns.ProfileManager
@@ -277,28 +278,13 @@ function E:Close(save,confirmedShared)
       print('Armory Layout: Default is read-only. Duplicate it to customize positions.')
       return
     end
-    if activeName and pm.IsSharedProfile and pm:IsSharedProfile(activeName) and not confirmedShared then
-      if ns.OpenSettingsPage then ns.OpenSettingsPage('General','Profiles') end
-      if ns.settingsWindow and ns.settingsWindow.ShowSharedProfilePrompt then
-        ns.settingsWindow:ShowSharedProfilePrompt(activeName,function()
-          if pm:GetActiveProfileName()==activeName then
-            E:Close(true,true)
-          else
-            print('Armory Layout: Active profile changed; layout changes were not applied.')
-          end
-        end)
-      else
-        print('Armory Layout: Open Settings > Profiles to confirm shared-profile edits.')
-      end
-      return
-    end
     local applied,message=ns.LayoutManager:Apply()
     if not applied then
       print(('Armory Layout: %s'):format(message or 'Unable to apply positions.'))
       return
     end
     if activeName and pm and pm.SaveCurrentToProfile then
-      local saved,saveMessage=pm:SaveCurrentToProfile(activeName,confirmedShared==true)
+      local saved,saveMessage=pm:SaveCurrentToProfile(activeName)
       if not saved then
         print(('Armory Layout: %s'):format(saveMessage or 'Unable to save profile positions.'))
         return

@@ -279,7 +279,7 @@ local function getItemMetadata(itemID)
         return nil, 'item-info-api-unavailable'
     end
 
-    local ok, name, link, quality, _, _, _, _, _, icon = pcall(getItemInfo, itemID)
+    local ok, name, link, quality, _, _, _, _, _, _, icon = pcall(getItemInfo, itemID)
     if not ok then
         return nil, 'item-info-request-failed'
     end

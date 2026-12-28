@@ -28,10 +28,11 @@ assert(manager:GetTextureFor('Settings', 'darkobsidian') == nil)
 loaded = true
 local prefix = 'Interface\\AddOns\\ArmoryPrototype_ArtPack\\Textures\\Themes\\'
 assert(manager:GetTextureFor('Settings', 'darkobsidian') == prefix .. 'DarkObsidian/SettingsPanel.png')
-assert(manager:GetTextureFor('Minimap', 'darkobsidian') == nil)
+assert(manager:GetTextureFor('Minimap', 'darkobsidian') == prefix .. 'Minimap/Circle/modernarmory.png')
 assert(manager:GetTextureFor('Settings', 'stormwind') == prefix .. 'Cities/stormwind/SettingsPanel.png')
 assert(manager:GetTextureFor('Minimap', 'stormwind') == prefix .. 'Minimap/Circle/stormwind.png')
 ns.MinimapModule.GetShape = function() return 'Square' end
+assert(manager:GetTextureFor('Minimap', 'darkobsidian') == prefix .. 'Minimap/Square/modernarmory.png')
 assert(manager:GetTextureFor('Minimap', 'stormwind') == prefix .. 'Minimap/Square/stormwind.png')
 
 local displayed

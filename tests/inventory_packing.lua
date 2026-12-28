@@ -14,6 +14,8 @@ local noop={'SetFrameStrata','SetMovable','SetClampedToScreen','EnableMouse',
 for _,name in ipairs(noop) do methods[name]=function() end end
 function methods:SetScript(name,callback) self.scripts[name]=callback end
 function methods:HookScript(name,callback)
+ self.hookCounts=self.hookCounts or {}
+ self.hookCounts[name]=(self.hookCounts[name] or 0)+1
  local previous=self.scripts[name]
  self.scripts[name]=function(...)
   if previous then previous(...) end
@@ -68,6 +70,7 @@ function methods:Hide()
 end
 function methods:SetShown(value) if value then self:Show() else self:Hide() end end
 function methods:IsShown() return self.shown end
+function methods:IsMouseOver() return self.mouseOver==true end
 function methods:CreateTexture() return widget(self) end
 function methods:CreateFontString() return widget(self) end
 
@@ -110,7 +113,7 @@ C_Item={
 }
 ArmoryPrototypeDB={inventoryUI={
  profileLayouts={Tester={layoutMode='compact',recentCategory=false,showFreeSpace=false}},
- profileGroups={Tester={Equipment='Expansion'}}
+ profileGroups={Tester={Armor='Expansion'}}
 }}
 local items={
  {id=1,name='One',quality=2,count=1,bag=0,slot=1},
@@ -130,6 +133,7 @@ local function load(path) assert(loadfile(path))('ArmoryPrototype',ns) end
 load('Core/Items/ItemClassification.lua')
 load('Modules/Bags/InventoryCategories.lua')
 load('Modules/Bags/CategoryEngine.lua')
+load('Modules/Bags/JunkManager.lua')
 assert(type(ns.InventoryCategories.AllItemsGroupKey)=='function'
  and type(ns.InventoryCategories.IsAllItemsGroupCollapsed)=='function',
  'All Items grouping must be available immediately after load')
@@ -145,7 +149,7 @@ for _,frame in ipairs(frames) do if frame.kind=='ScrollFrame' then scroll=frame 
 local function subgroupHeaders()
  local result={}
  for _,frame in ipairs(frames) do
-  if frame.categoryName=='Equipment' and frame.subgroupName and frame.shown then
+  if frame.categoryName=='Armor' and frame.subgroupName and frame.shown then
    result[frame.subgroupName]=frame
   end
  end
@@ -159,7 +163,6 @@ local count=0
 for _,frame in ipairs(frames) do
  if frame.item and frame.shown then
   count=count+1
-  assert(frame._armoryTriageTooltipOwner, 'inventory item buttons must identify their tooltip context')
   assert(frame.width==36 and frame.height==36, 'packing must not stretch icons')
  end
 end
@@ -173,6 +176,7 @@ GameTooltip={
  SetOwner=function() end,
  SetHyperlink=function(_,link) tooltipLines[#tooltipLines+1]=link end,
  AddLine=function(_,line) tooltipLines[#tooltipLines+1]=line end,
+ Hide=function() end,
  Show=function() end,
  IsShown=function() return true end,
 }
@@ -182,7 +186,64 @@ cachedButton.scripts.OnEnter(cachedButton)
 assert(tooltipLines[1]=='item:123' and tooltipLines[2]=='Cached inventory - may be outdated'
  and tooltipLines[3]=='Indicators: Quest',
  'cached tooltips must retain native item data, safety warning and indicators')
+assert(ns.JunkManager:SetProtected(cachedButton.item.id,true))
+tooltipLines={}
+cachedButton.scripts.OnEnter(cachedButton)
+assert(table.concat(tooltipLines,'\n'):find('Protected from automatic selling',1,true),
+ 'item protection must be visible in the tooltip')
+local tooltip=GameTooltip
+GameTooltip=nil
+cachedButton.scripts.OnEnter(cachedButton)
+cachedButton.scripts.OnLeave(cachedButton)
+GameTooltip=tooltip
 cachedButton.item.link=nil
+ns.InventoryWindow:Build()
+ns.InventoryWindow:Refresh(true)
+assert(cachedButton.hookCounts.OnEnter==1,'repeated initialization must not duplicate item tooltip hooks')
+local oldInfo,oldQuality=C_Item.GetItemInfo,cachedButton.item.quality
+local tooltipItemID=cachedButton.item.id
+local metadataReady=false
+C_Item.GetItemInfo=function(id)
+ if id=='item:'..tooltipItemID and not metadataReady then return nil end
+ if id=='item:'..tooltipItemID then
+  return 'Item',id,0,1,1,'Misc','Junk',20,'',1,125
+ end
+ return oldInfo(id)
+end
+C_Item.RequestLoadItemDataByID=function() end
+cachedButton.item.link='item:'..tooltipItemID
+cachedButton.item.quality=0
+local tooltipItem=cachedButton.item
+ns.InventoryWindow:Refresh(true)
+for _,frame in ipairs(frames) do
+ if frame.item==tooltipItem and frame.shown then cachedButton=frame end
+end
+cachedButton.mouseOver=true
+local oldCapture,tooltipCaptureCount=ns.InventoryData.Capture,0
+ns.InventoryData.Capture=function(self,...)
+ tooltipCaptureCount=tooltipCaptureCount+1
+ return oldCapture(self,...)
+end
+tooltipLines={}
+cachedButton.scripts.OnEnter(cachedButton)
+assert(table.concat(tooltipLines,'\n'):find('Vendor value: Unknown',1,true))
+metadataReady=true
+tooltipLines={}
+for _,frame in ipairs(frames) do
+ if frame.events and frame.events.ITEM_DATA_LOAD_RESULT and frame.scripts.OnEvent then
+  frame.scripts.OnEvent(frame,'ITEM_DATA_LOAD_RESULT',tooltipItemID,true)
+ end
+end
+assert(table.concat(tooltipLines,'\n'):find('Vendor value per item: 0g 1s 25c',1,true),
+ 'loaded item data must refresh the visible tooltip')
+assert(tooltipCaptureCount==0,'vendor metadata completion must not rescan the bags')
+ns.InventoryData.Capture=oldCapture
+C_Item.GetItemInfo=oldInfo
+tooltipItem.quality=oldQuality
+cachedButton.mouseOver=false
+tooltipItem.link=nil
+ns.ItemClassification:Invalidate(tooltipItemID)
+ns.InventoryWindow:Refresh(true)
 local handle
 for _,frame in ipairs(frames) do
  if frame.parent and frame.parent.name=='ArmoryInventoryWindow'
@@ -202,10 +263,10 @@ headers=subgroupHeaders()
 assert(headers.Dragonflight.points[1][5]~=headers.Shadowlands.points[1][5],
  'narrow layout should reflow expansion groups vertically')
 headers.Dragonflight.scripts.OnClick(headers.Dragonflight)
-assert(ns.InventoryCategories:IsSubgroupCollapsed('Equipment','Dragonflight'))
-assert(not ns.InventoryCategories:IsSubgroupCollapsed('Equipment','Shadowlands'))
+assert(ns.InventoryCategories:IsSubgroupCollapsed('Armor','Dragonflight'))
+assert(not ns.InventoryCategories:IsSubgroupCollapsed('Armor','Shadowlands'))
 
-assert(ns.InventoryCategories:SetSubgroupCollapsed('Equipment','Dragonflight',false))
+assert(ns.InventoryCategories:SetSubgroupCollapsed('Armor','Dragonflight',false))
 assert(ns.InventoryCategories:SetLayoutOption('layoutMode','rows'))
 for i=#items,1,-1 do items[i]=nil end
 for i=1,12 do
@@ -404,4 +465,56 @@ for _,frame in ipairs(frames) do
 end
 assert(live, 'bank interaction must reopen live character bags, not the Warband snapshot')
 assert(snapshot.money==20304 and snapshot.tabs[9].slots[1].name=='Cached warband')
+ns.InventoryWindow:Open()
+bind.scripts.OnClick(bind)
+bind.scripts.OnClick(bind)
+assert(ns.InventoryCategories:SetViewMode('category'))
+ns.InventoryWindow:SyncViewMode()
+local oldInstant,oldInfo=C_Item.GetItemInfoInstant,C_Item.GetItemInfo
+local metadataReady=false
+C_Item.GetItemInfoInstant=function(id)
+ if id==999 and not metadataReady then return nil end
+ return oldInstant(id)
+end
+C_Item.GetItemInfo=function(id)
+ if id==999 and not metadataReady then return nil end
+ return oldInfo(id)
+end
+items[1].id=999
+items={items[1]}
+ns.InventoryWindow:Refresh(true)
+assert(ns.InventoryCategories:Classify(items[1])=='Unclassified')
+local originalRefresh,refreshCount=ns.InventoryWindow.Refresh,0
+local originalCapture,captureCount=ns.InventoryData.Capture,0
+ns.InventoryData.Capture=function(self,...)
+ captureCount=captureCount+1
+ return originalCapture(self,...)
+end
+ns.InventoryWindow.Refresh=function(self,...)
+ refreshCount=refreshCount+1
+ return originalRefresh(self,...)
+end
+for _,frame in ipairs(frames) do
+ if frame.events and frame.events.ITEM_DATA_LOAD_RESULT and frame.scripts.OnEvent then
+  frame.scripts.OnEvent(frame,'ITEM_DATA_LOAD_RESULT',888,true)
+ end
+end
+assert(refreshCount==0,'unrelated item metadata must not refresh category view')
+metadataReady=true
+for _,frame in ipairs(frames) do
+ if frame.events and frame.events.ITEM_DATA_LOAD_RESULT and frame.scripts.OnEvent then
+  frame.scripts.OnEvent(frame,'ITEM_DATA_LOAD_RESULT',999,true)
+ end
+end
+assert(refreshCount>0,'item data completion must refresh the visible category view')
+assert(captureCount==0,'item metadata completion must not scan the bags')
+ns.InventoryWindow.Refresh=originalRefresh
+ns.InventoryData.Capture=originalCapture
+assert(ns.InventoryCategories:Classify(items[1])=='Armor')
+local armorHeader,unclassifiedHeader=false,false
+for _,frame in ipairs(frames) do
+ if frame.shown and frame.categoryName=='Armor' then armorHeader=true end
+ if frame.shown and frame.categoryName=='Unclassified' then unclassifiedHeader=true end
+end
+assert(armorHeader and not unclassifiedHeader,'loaded metadata must move the item out of Unclassified')
 print('Inventory packing tests passed.')

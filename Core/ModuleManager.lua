@@ -139,16 +139,13 @@ function M:ResetPendingDefaults()
  for id,m in pairs(self.modules) do p[id]=m.defaultEnabled end
 end
 function M:DiscardPending() self.pending=nil end
-function M:ApplyPending(confirmedShared)
+function M:ApplyPending()
  if not self:HasPendingChanges() then self.pending=nil return false end
  local pm=ns.ProfileManager
  local name=pm and pm.GetActiveProfileName and pm:GetActiveProfileName()
  if name=='Default' then return false,'Default is read-only. Duplicate it to change module preferences.' end
- if name and pm.IsSharedProfile and pm:IsSharedProfile(name) and not confirmedShared then
-  return false,'Shared profile: confirm changes or create an independent copy.'
- end
  if name and pm.SaveModulePreferences then
-  local ok,message=pm:SaveModulePreferences(name,self.pending,confirmedShared)
+  local ok,message=pm:SaveModulePreferences(name,self.pending)
   if not ok then return false,message end
  end
  local saved=self:Initialize().modules

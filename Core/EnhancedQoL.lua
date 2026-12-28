@@ -12,6 +12,8 @@ local function prefs()
     ArmoryPrototypeDB.enhancedQoL = ArmoryPrototypeDB.enhancedQoL or {}
     local p = ArmoryPrototypeDB.enhancedQoL
     if p.sellGrey == nil then p.sellGrey = false end
+    if p.showJunkValue == nil then p.showJunkValue = true end
+    if p.showTransactionSummary == nil then p.showTransactionSummary = true end
     if p.repairMode ~= 'personal' and p.repairMode ~= 'guild' then p.repairMode = 'off' end
     return p
 end
@@ -50,40 +52,62 @@ local function scheduleJunkSale()
             return
         end
         if not shown then return end
-        if not ns.Triage or type(ns.Triage.CanAutoVendor) ~= 'function'
-            or type(C_Container) ~= 'table'
+        local manager = ns.JunkManager
+        if not manager or type(manager.GetPreferences) ~= 'function'
+            or type(manager.EvaluateSlot) ~= 'function' or type(manager.Revalidate) ~= 'function' then
+            print('Armory QoL: junk eligibility unavailable; junk sale skipped.')
+            return
+        end
+        local ready, options, preferenceError = pcall(manager.GetPreferences, manager)
+        if not ready or not options or options.unresolvedProtection then
+            print('Armory QoL: junk protection unavailable; sale skipped: '
+                .. tostring(ready and (preferenceError or 'historical protection cannot be verified') or options))
+            return
+        end
+        if type(C_Container) ~= 'table'
             or type(C_Container.GetContainerNumSlots) ~= 'function'
-            or type(C_Container.GetContainerItemInfo) ~= 'function'
-            or type(C_Container.UseContainerItem) ~= 'function'
-            or type(C_Container.GetContainerItemLink) ~= 'function' then
+            or type(C_Container.UseContainerItem) ~= 'function' then
             print('Armory QoL: bag APIs unavailable; junk sale skipped.')
             return
         end
         for bag = 0, 5 do
             local countOK, count = pcall(C_Container.GetContainerNumSlots, bag)
             count = countOK and safeNumber(count) or nil
-            if count then
+            if count and count >= 0 and count <= 100 and count % 1 == 0 then
                 for slot = 1, count do
-                    local itemOK, item = pcall(C_Container.GetContainerItemInfo, bag, slot)
-                    if itemOK and type(item) == 'table' then
-                        local itemID = safeNumber(item.itemID)
-                        local quality = safeNumber(item.quality)
-                        local linkOK, link = pcall(C_Container.GetContainerItemLink, bag, slot)
-                        local candidate = {
-                            id = itemID,
-                            quality = quality,
-                            count = safeNumber(item.stackCount),
-                            isLocked = item.isLocked,
-                            hasNoValue = item.hasNoValue,
-                            hyperlink = linkOK and link or nil,
-                            bag = bag,
-                            slot = slot,
-                        }
-                        if ns.Triage:CanAutoVendor(candidate) then
-                            pcall(C_Container.UseContainerItem, bag, slot)
+                    local selection = prefs().sellGrey
+                    local visibility = MerchantFrame:IsShown()
+                    if session ~= merchantSession or not atMerchant or InCombatLockdown()
+                        or isSecret(visibility) or visibility ~= true
+                        or isSecret(selection) or selection ~= true then return end
+                    local evaluated, candidate = pcall(manager.EvaluateSlot, manager, bag, slot)
+                    if not evaluated then
+                        print('Armory QoL: junk eligibility failed; sale stopped: '..tostring(candidate))
+                        return
+                    end
+                    if candidate then
+                        local checked, verified = pcall(manager.Revalidate, manager, candidate)
+                        if not checked then
+                            print('Armory QoL: junk revalidation failed; sale stopped: '..tostring(verified))
+                            return
+                        end
+                        if verified then
+                            selection = prefs().sellGrey
+                            visibility = MerchantFrame:IsShown()
+                            if session ~= merchantSession or not atMerchant or InCombatLockdown()
+                                or isSecret(visibility) or visibility ~= true
+                                or isSecret(selection) or selection ~= true then return end
+                            local sold, saleError = pcall(C_Container.UseContainerItem, bag, slot)
+                            if not sold then
+                                print('Armory QoL: junk sale failed; sale stopped: '..tostring(saleError))
+                                return
+                            end
                         end
                     end
                 end
+            else
+                print('Armory QoL: could not read bag '..bag..'; junk sale stopped.')
+                return
             end
         end
     end)
@@ -166,6 +190,12 @@ end
 function Q:SetSellGrey(enabled)
     prefs().sellGrey = enabled == true
 end
+function Q:SetShowJunkValue(enabled)
+    prefs().showJunkValue = enabled == true
+end
+function Q:SetShowTransactionSummary(enabled)
+    prefs().showTransactionSummary = enabled == true
+end
 function Q:SetRepairMode(mode)
     if mode ~= 'personal' and mode ~= 'guild' then mode = 'off' end
     prefs().repairMode = mode
@@ -192,14 +222,30 @@ local function durability()
 end
 local pendingVendorInfo = {}
 local vendorLookupErrors = {}
+local function requestJunkInfo(id)
+    id = safeNumber(id)
+    if not id or id <= 0 or id % 1 ~= 0 or pendingVendorInfo[id] then return end
+    pendingVendorInfo[id] = true
+    if C_Item and type(C_Item.RequestLoadItemDataByID) == 'function' then
+        local ok, err = pcall(C_Item.RequestLoadItemDataByID, id)
+        if not ok then
+            pendingVendorInfo[id] = nil
+            print('Armory QoL: could not request item data for ' .. id .. ': ' .. tostring(err))
+        end
+    end
+end
 local function getJunkPrice(item)
     if ns.ItemValue and ns.ItemValue.GetVendorPrice then
         local value = ns.ItemValue:GetVendorPrice(item)
-        if value ~= nil then return value end
+        if value ~= nil then
+            local id = safeNumber(item.id or item.itemID)
+            if id then pendingVendorInfo[id] = nil end
+            return value
+        end
     end
     -- Compatibility fallback retained if the shared module is unavailable.
-    local id = safeNumber(item.itemID)
-    local link = item.hyperlink
+    local id = safeNumber(item.id or item.itemID)
+    local link = item.link or item.hyperlink
     if not isSecret(link) and type(link) == 'string' and link ~= ''
         and C_Item and type(C_Item.GetItemInfo) == 'function' then
         local ok, itemName, _, _, _, _, _, _, _, _, _, price = pcall(C_Item.GetItemInfo, link)
@@ -215,54 +261,86 @@ local function getJunkPrice(item)
             return price
         end
     end
-    if id and id > 0 and id % 1 == 0 and not pendingVendorInfo[id]
-        and C_Item and type(C_Item.RequestLoadItemDataByID) == 'function' then
-        pendingVendorInfo[id] = true
-        local ok, err = pcall(C_Item.RequestLoadItemDataByID, id)
-        if not ok then
-            print('Armory QoL: could not request item data for ' .. id .. ': ' .. tostring(err))
-        end
-    end
+    requestJunkInfo(id)
     return nil
 end
+local function getJunkQuality(item)
+    local link = item.link or item.hyperlink
+    local info = not isSecret(link) and type(link) == 'string' and link ~= '' and link or item.id
+    if isSecret(info) or info == nil or not C_Item or type(C_Item.GetItemInfo) ~= 'function' then return nil end
+    local ok, quality = pcall(function() return select(3, C_Item.GetItemInfo(info)) end)
+    if not ok then
+        if not vendorLookupErrors[info] then
+            vendorLookupErrors[info] = true
+            print('Armory QoL: item quality lookup failed: ' .. tostring(quality))
+        end
+        return nil
+    end
+    return safeNumber(quality)
+end
 local function scanBags()
-    if type(C_Container) ~= 'table' or type(C_Container.GetContainerNumSlots) ~= 'function'
-        or type(C_Container.GetContainerItemInfo) ~= 'function' then return nil end
-    local used, total, junkCount, junkValue = 0, 0, 0, 0
-    local unknown, countIncomplete = false, false
+    local data = ns.InventoryData
+    if not data or type(data.GetBagSnapshot) ~= 'function' then return nil end
+    local ok, snapshot, stale = pcall(data.GetBagSnapshot, data)
+    if not ok or isSecret(snapshot) or type(snapshot) ~= 'table' then return nil end
+    local used, total, junkStacks, junkCount, junkValue = 0, 0, 0, 0, 0
+    local protectedStacks, protectedCount, unresolvedStacks = 0, 0, 0
+    local unknown, countIncomplete, protectionIncomplete = false, false, false
     local poor = Enum and Enum.ItemQuality and safeNumber(Enum.ItemQuality.Poor)
     for bag = 0, 5 do
-        local ok, count = pcall(C_Container.GetContainerNumSlots, bag)
-        count = ok and safeNumber(count) or nil
+        local entry = snapshot[bag]
+        if isSecret(entry) or type(entry) ~= 'table' or isSecret(entry.slots)
+            or type(entry.slots) ~= 'table' then return nil end
+        local count = safeNumber(entry.size)
         if count and count >= 0 and count <= 100 and count % 1 == 0 then
             total = total + count
             for slot = 1, count do
-                local good, item = pcall(C_Container.GetContainerItemInfo, bag, slot)
-                if not good or (type(issecretvalue) == 'function' and issecretvalue(item)) then return nil end
+                local item = entry.slots[slot]
+                if isSecret(item) or (item ~= nil and type(item) ~= 'table') then return nil end
                 if item then
                     used = used + 1
                     local quality = safeNumber(item.quality)
-                    if isSecret(item.hasNoValue) then
+                    if quality == nil then quality = getJunkQuality(item) end
+                    if isSecret(item.hasNoValue) or (item.hasNoValue ~= true and item.hasNoValue ~= false) then
                         unknown = true
                         countIncomplete = true
+                        unresolvedStacks = unresolvedStacks + 1
                     elseif item.hasNoValue ~= true then
                         if quality == nil or poor == nil then
                             unknown = true
                             countIncomplete = true
-                            getJunkPrice(item)
+                            unresolvedStacks = unresolvedStacks + 1
+                            requestJunkInfo(item.id or item.itemID)
+                        elseif quality ~= poor then
+                            local id = safeNumber(item.id or item.itemID)
+                            if id then pendingVendorInfo[id] = nil end
                         elseif quality == poor then
-                            local quantity = safeNumber(item.stackCount)
+                            local quantity = safeNumber(item.count)
                             if quantity and quantity > 0 and quantity <= 100000 and quantity % 1 == 0 then
-                                junkCount = junkCount + quantity
                                 local price = getJunkPrice(item)
-                                if price ~= nil then
+                                if price and price > 0 then
+                                    junkStacks = junkStacks + 1
+                                    junkCount = junkCount + quantity
                                     junkValue = junkValue + price * quantity
-                                else
+                                    local manager = ns.JunkManager
+                                    local checked, protected
+                                    if manager and type(manager.IsProtected) == 'function' then
+                                        checked, protected = pcall(manager.IsProtected, manager, item.id, item.guid)
+                                    end
+                                    if checked and not isSecret(protected) and protected == true then
+                                        protectedStacks = protectedStacks + 1
+                                        protectedCount = protectedCount + quantity
+                                    elseif not checked or isSecret(protected) or protected ~= false then
+                                        protectionIncomplete = true
+                                        unresolvedStacks = unresolvedStacks + 1
+                                    end
+                                elseif price == nil then
                                     unknown = true
+                                    countIncomplete = true
+                                    unresolvedStacks = unresolvedStacks + 1
                                 end
                             else
-                                unknown = true
-                                countIncomplete = true
+                                return nil
                             end
                         end
                     end
@@ -274,8 +352,10 @@ local function scanBags()
         end
     end
     if total == 0 then return nil end
-    return {used = used, total = total, junkCount = junkCount, junkValue = junkValue,
-        unknown = unknown, countIncomplete = countIncomplete}
+    return {used = used, total = total, junkStacks = junkStacks, junkCount = junkCount, junkValue = junkValue,
+        protectedStacks = protectedStacks, protectedCount = protectedCount, unresolvedStacks = unresolvedStacks,
+        unknown = unknown, countIncomplete = countIncomplete, protectionIncomplete = protectionIncomplete},
+        isSecret(stale) or stale ~= false
 end
 local function money(copper)
     copper = safeNumber(copper)
@@ -285,9 +365,12 @@ local function money(copper)
     local bronze = math.floor(copper) % 100
     return ('%dg %ds %dc'):format(gold, silver, bronze)
 end
-local lastBagSummary
+local lastBagSummary, bagSummaryStale
 function Q:GetBagSummary()
-    if not lastBagSummary then lastBagSummary = scanBags() end
+    if not lastBagSummary then
+        local summary, stale = scanBags()
+        if summary then summary.stale = stale or nil; lastBagSummary = summary end
+    end
     return lastBagSummary
 end
 function Q:FormatCoinValue(value)
@@ -314,8 +397,19 @@ function Q:Refresh()
     local parts = {}
     local d = durability()
     if d then parts[#parts + 1] = d end
-    local bags = scanBags()
-    lastBagSummary = bags
+    local bags, stale = scanBags()
+    if bags then
+        bags.stale = stale or nil
+        lastBagSummary, bagSummaryStale = bags, stale
+    else
+        if not bagSummaryStale then
+            print(lastBagSummary and 'Armory QoL: inventory scan failed; retaining the last available summary.'
+                or 'Armory QoL: inventory scan failed; summary unavailable.')
+        end
+        bagSummaryStale = true
+        bags = lastBagSummary
+        if bags then bags.stale = true end
+    end
     if bags then
         if enabled('qolInventoryCapacity') then
             parts[#parts + 1] = ('Bags: %d/%d (%d free)'):format(bags.used, bags.total, bags.total - bags.used)
@@ -329,14 +423,42 @@ function Q:Refresh()
                 value = self:FormatCoinValue(bags.junkValue)
             end
             local count = tostring(bags.junkCount) .. (bags.countIncomplete and '+' or '')
-            parts[#parts + 1] = 'Junk: ' .. count .. ' | Vendor value: ' .. value
-                .. (bags.unknown and ' (incomplete)' or '') .. ' (estimate)'
+            local junk = 'Junk: ' .. count
+            if prefs().showJunkValue == true then
+                junk = junk .. ' | Vendor value: ' .. value
+                    .. (bags.unknown and ' (incomplete)' or '') .. ' (estimate)'
+            end
+            junk = junk .. ' | Junk stacks: ' .. tostring(bags.junkStacks)
+                .. (bags.countIncomplete and '+' or '')
+            if bags.protectedStacks > 0 then
+                junk = junk .. ' | Protected: ' .. tostring(bags.protectedStacks)
+                    .. ' stacks / ' .. tostring(bags.protectedCount) .. ' items'
+                    .. (bags.protectionIncomplete and ' (incomplete)' or '')
+            elseif bags.protectionIncomplete then
+                junk = junk .. ' | Protection: unknown'
+            end
+            if bags.unresolvedStacks > 0 then
+                junk = junk .. ' | Unresolved: ' .. tostring(bags.unresolvedStacks) .. ' stacks'
+            end
+            parts[#parts + 1] = junk
         elseif bags.unknown and bags.used > 0 then
-            parts[#parts + 1] = 'Junk: unknown | Vendor value: unknown (incomplete)'
+            local junk = prefs().showJunkValue == true
+                and 'Junk: unknown | Vendor value: unknown (incomplete)' or 'Junk: unknown'
+            if bags.unresolvedStacks > 0 then
+                junk = junk .. ' | Unresolved: ' .. tostring(bags.unresolvedStacks) .. ' stacks'
+            end
+            parts[#parts + 1] = junk
+        elseif enabled('qolInventoryCapacity') then
+            local junk = 'Junk: 0'
+            if prefs().showJunkValue == true then
+                junk = junk .. ' | Vendor value: ' .. self:FormatCoinValue(0) .. ' (estimate)'
+            end
+            parts[#parts + 1] = junk .. ' | Junk stacks: 0'
         end
     end
     local repair = repairEstimate()
     if repair then parts[#parts + 1] = repair end
+    if bags and bagSummaryStale then parts[#parts + 1] = 'Inventory summary is stale' end
     label:SetText(table.concat(parts, '  |  '))
     panel:SetShown(#parts > 0)
 end
@@ -388,15 +510,11 @@ events:SetScript('OnEvent', function(_, event, itemID)
         autoRepair()
         scheduleJunkSale()
     elseif event == 'MERCHANT_CLOSED' then
-        if atMerchant and merchantAccounting then
-            print('Armory: Junk sold: unavailable (sales not reliably attributable).')
+        if atMerchant and merchantAccounting and prefs().showTransactionSummary == true then
             local repair = merchantAccounting.personalRepair
             if repair then
-                print('Armory: Repairs: ' .. money(repair) .. ' reconciled personal spending (session may be incomplete).')
-            else
-                print('Armory: Repairs: unavailable (spending not confirmed).')
+                print('Armory: Repairs: ' .. money(repair) .. ' reconciled personal spending.')
             end
-            print('Armory: Net earned: unavailable (session amounts incomplete).')
         end
         atMerchant = false
         merchantSession = merchantSession + 1
