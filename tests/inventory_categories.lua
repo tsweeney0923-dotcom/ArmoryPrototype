@@ -49,7 +49,13 @@ local itemData={
  [57]={class=15,subclass=4,name='Toy'},
  [58]={class=15,subclass=6,name='Mount equipment'},
  [59]={class=9,subclass=9,name='Fishing recipe'},
- [60]={class=5,subclass=0,name='Crafting reagent',crafting=true}
+ [60]={class=5,subclass=0,name='Crafting reagent',crafting=true},
+ [61]={class=15,subclass=4,name='Thalassian Treatise on Blacksmithing'},
+ [201712]={class=15,subclass=4,name='Notebook of Crafting Knowledge'},
+ [202011]={class=15,subclass=4,name='Elementally Charged Stone'},
+ [245763]={class=15,subclass=4,name='Thalassian Treatise on Blacksmithing'},
+ [259190]={class=15,subclass=4,name='Thalassian Whetstone'},
+ [274515]={class=15,subclass=4,name='Demystifyin Blacksmithing'}
 }
 for subclass=0,12 do
  itemData[100+subclass]={class=16,subclass=subclass,name='Profession item'}
@@ -168,12 +174,21 @@ local function categoryFor(id,name,quality)
  return categories:Classify({id=id,name=name,quality=quality})
 end
 expect(categories:Classify({id=29,inEquipmentSet=true}),'Equipment Sets','equipment-set membership')
+expect(categories:Classify({id=29,equipped=true,inEquipmentSet=true,canUpgrade=true}),
+ 'Equipped Gear','equipped items take precedence over set and upgrade flags')
+expect(categories:Classify({id=11,equipped=true}),'Manual','explicit assignment takes priority')
 expect(categories:Classify({id=29,inEquipmentSet=true,canUpgrade=true}),'Equipment Sets','set priority')
 expect(categories:Classify({id=29,canUpgrade=true}),'Upgrade Candidates','verified upgrade eligibility')
 expect(categories:Classify({id=29,questItem=true,inEquipmentSet=true}),'Quest Items','live quest status takes priority')
 expect(categories:Classify({id=29,inEquipmentSet=false}),'Armor','non-set equipment')
 expect(categories:Classify({id=999,inEquipmentSet=true}),'Equipment Sets','known set with pending metadata')
 expect(categories:Classify({id=31,inEquipmentSet=true}),'Quest Items','explicit quest assignment takes priority')
+for _,id in ipairs({201712,202011,245763,259190,274515}) do
+ expect(categories:Classify({id=id}),'Profession Knowledge','verified knowledge item '..id)
+end
+expect(categories:Classify({id=61}),'Miscellaneous','item name alone must not imply knowledge')
+expect(categories:Classify({id=999,name='Thalassian Treatise on Blacksmithing'}),
+ 'Unclassified','unknown knowledge-like item must remain visible')
 
 local materialCategories={
  [11]='Crafting / Herbs',

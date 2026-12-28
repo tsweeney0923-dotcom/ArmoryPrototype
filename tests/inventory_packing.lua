@@ -123,8 +123,14 @@ local items={
 local activeProfile='Tester'
 local ns={ProfileManager={GetActiveProfileName=function() return activeProfile end},InventoryData={}}
 local captureSuccess=false
+local equipped={}
 function ns.InventoryData:GetKey() return 'Current-Realm' end
-function ns.InventoryData:GetItems() return items end
+function ns.InventoryData:GetItems()
+ local copy={}
+ for _,item in ipairs(items) do copy[#copy+1]=item end
+ return copy
+end
+function ns.InventoryData:GetEquippedItems() return equipped end
 function ns.InventoryData:GetCharacter() return {name='Current',updated=1} end
 function ns.InventoryData:GetCharacters() return {['Current-Realm']={}} end
 function ns.InventoryData:GetNewItems() return {} end
@@ -244,6 +250,54 @@ cachedButton.mouseOver=false
 tooltipItem.link=nil
 ns.ItemClassification:Invalidate(tooltipItemID)
 ns.InventoryWindow:Refresh(true)
+equipped[1]={id=2,name='Unique helm',link='item:2',quality=2,count=1,equipped=true,equipmentSlot=1}
+captureSuccess=true
+ns.InventoryWindow:Refresh(false)
+local equippedButton,bagButton
+for _,frame in ipairs(frames) do
+ if frame.shown and frame.item==equipped[1] then equippedButton=frame end
+ if frame.shown and frame.item==items[1] then bagButton=frame end
+end
+assert(equippedButton and equippedButton.kind=='Button' and not equippedButton.scripts.OnClick,
+ 'equipped items must use a read-only button, not a bag-item action')
+assert(bagButton and bagButton.kind=='ItemButton',
+ 'equipped items must not replace the live bag button pool')
+local tooltipEquipmentSlot
+GameTooltip.SetInventoryItem=function(_,unit,slot) assert(unit=='player');tooltipEquipmentSlot=slot end
+tooltipLines={}
+equippedButton.scripts.OnEnter(equippedButton)
+assert(tooltipEquipmentSlot==1 and table.concat(tooltipLines,' '):find('Equipped gear (read-only)',1,true)
+ and not table.concat(tooltipLines,' '):find('Cached inventory',1,true),
+ 'current equipped gear must use the live equipment tooltip')
+equippedButton.armoryLiveSnapshot=false
+tooltipEquipmentSlot=nil
+tooltipLines={}
+equippedButton.scripts.OnEnter(equippedButton)
+assert(tooltipEquipmentSlot==nil and table.concat(tooltipLines,' '):find('Cached inventory',1,true),
+ 'stale equipment must use its cached hyperlink instead of the current equipment slot')
+equippedButton.armoryLiveSnapshot=true
+local equipmentSearch
+for _,frame in ipairs(frames) do
+ if frame.kind=='EditBox' and frame.scripts.OnTextChanged then equipmentSearch=frame;break end
+end
+equipmentSearch:SetText('unique helm')
+equipmentSearch.scripts.OnTextChanged(equipmentSearch)
+local equipmentMatches=0
+for _,frame in ipairs(frames) do
+ if frame.shown and frame.item then
+  assert(frame.item==equipped[1], 'equipment search must filter bag items')
+  equipmentMatches=equipmentMatches+1
+ end
+end
+assert(equipmentMatches==1, 'equipment search must show the matching equipped item once')
+equipmentSearch:SetText('')
+equipmentSearch.scripts.OnTextChanged(equipmentSearch)
+local previousEquipment=equipped[1]
+equipped[1]=nil
+captureSuccess=false
+ns.InventoryWindow:Refresh(false)
+assert(not equippedButton.shown or equippedButton.item~=previousEquipment,
+ 'removed equipped gear must not leave a stale item visible')
 local handle
 for _,frame in ipairs(frames) do
  if frame.parent and frame.parent.name=='ArmoryInventoryWindow'

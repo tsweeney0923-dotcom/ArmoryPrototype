@@ -259,15 +259,34 @@ assert(data:Capture())
 assert(#data:GetCharacter(data:GetKey()).newItemTracking.pendingOrder == countBeforeMissing,
  'recovering missing metadata must rebaseline rather than invent acquisitions')
 
-local windowFile = assert(io.open('Modules/Bags/InventoryWindow.lua', 'r'))
-local windowSource = windowFile:read('*a')
-windowFile:close()
-assert(windowSource:find(
- 'local liveSnapshot=current and lastCaptureSucceeded and not capturePending', 1, true
-))
-assert(windowSource:find('local pool=liveSnapshot and liveSlots or cachedSlots', 1, true))
-assert(windowSource:find('makeSlot(liveSnapshot,item)', 1, true))
-assert(windowSource:find('STALE SNAPSHOT', 1, true))
-assert(windowSource:find("events:RegisterEvent('ITEM_PUSH')", 1, true))
+GetInventoryItemID=function(_,slot) if slot==1 then return 987 end end
+GetInventoryItemLink=function(_,slot) if slot==1 then return 'item:987' end end
+GetInventoryItemTexture=function(_,slot) if slot==1 then return 765 end end
+GetInventoryItemQuality=function(_,slot) if slot==1 then return 3 end end
+assert(data:Capture())
+local equipped=data:GetEquippedItems(data:GetKey())
+assert(#equipped==1 and equipped[1].equipped and equipped[1].equipmentSlot==1
+ and equipped[1].id==987 and equipped[1].link=='item:987' and equipped[1].icon==765
+ and equipped[1].quality==3 and equipped[1].bag==nil and equipped[1].slot==nil,
+ 'equipped gear must be recorded separately from live bag slots')
+assert(#data:GetItems(data:GetKey())==1,'equipped gear must not enter the bag snapshot')
+ArmoryPrototypeDB.inventoryCache.characters['Other-Realm']={
+ bags={},equipped={[1]={id=987,link='item:987',icon=765,quality=3}}
+}
+local cachedEquipment=data:GetEquippedItems('Other-Realm')
+assert(#cachedEquipment==1 and cachedEquipment[1].offline and cachedEquipment[1].equipmentSlot==1,
+ 'other characters must expose read-only cached equipment')
+GetInventoryItemLink=function() return nil end
+assert(not data:Capture() and data:GetEquippedItems(data:GetKey())[1].id==987,
+ 'unverified equipment links must not replace the previous snapshot')
+GetInventoryItemLink=function(_,slot) if slot==1 then return 'item:987' end end
+failCapture=true
+assert(not data:Capture())
+assert(data:GetEquippedItems(data:GetKey())[1].id==987,
+ 'a failed capture must retain the previous equipped snapshot')
+failCapture=false
+GetInventoryItemID=function() return nil end
+assert(data:Capture() and #data:GetEquippedItems(data:GetKey())==0,
+ 'removing equipment must clear the captured slot')
 
 print('Inventory data capture tests passed.')

@@ -95,6 +95,19 @@ local function itemBinding(bag,slot,equipment)
  return bound,warbound
 end
 local equipmentSetErrorReported=false
+local equipmentVisualErrors={}
+local function equipmentVisual(name,fn,slot)
+ if type(fn)~='function' then return nil end
+ local ok,value=pcall(fn,'player',slot)
+ if not ok then
+  if not equipmentVisualErrors[name] then
+   equipmentVisualErrors[name]=true
+   print('Armory: Could not read equipped item '..name..': '..tostring(value))
+  end
+  return nil
+ end
+ return safe(value)
+end
 local function equipmentSetMembership(bag,slot)
  if type(C_Container.GetContainerItemEquipmentSetInfo)~='function' then return nil end
  local ok,value=pcall(C_Container.GetContainerItemEquipmentSetInfo,bag,slot)
@@ -367,7 +380,7 @@ function D:Capture()
  local snapshot={}
  for field,value in pairs(old) do snapshot[field]=value end
  snapshot.name=safe(UnitName('player'));snapshot.realm=safe(GetRealmName())
- snapshot.class=select(2,UnitClass('player'));snapshot.updated=time();snapshot.bags={}
+ snapshot.class=select(2,UnitClass('player'));snapshot.updated=time();snapshot.bags={};snapshot.equipped={}
  snapshot.professions={}
  if type(old.professions)=='table' then
   for field,value in pairs(old.professions) do snapshot.professions[field]=value end
@@ -479,6 +492,10 @@ function D:Capture()
       local captured={identity=identity,guid=guid,signature=itemSignature,count=1,link=link,id=validID,
        order=1000+slot,bindStatus=bound and 'BOUND' or (warbound and 'WARBOUND' or nil),
        warbound=warbound}
+      local icon=equipmentVisual('icon',GetInventoryItemTexture,slot)
+      local quality=equipmentVisual('quality',GetInventoryItemQuality,slot)
+      snapshot.equipped[slot]={id=validID,link=link,icon=icon,quality=quality,guid=guid,
+       identity=identity,signature=itemSignature,isBound=bound,warbound=warbound}
       owned[identity]=captured
       ownedOrder[#ownedOrder+1]=captured
      end
@@ -541,6 +558,27 @@ function D:GetItems(key)
   end
  end
  table.sort(items,function(a,b) if a.bag~=b.bag then return a.bag<b.bag end return a.slot<b.slot end)
+ return items
+end
+function D:GetEquippedItems(key)
+ if secret(key) then return {} end
+ local character=self:GetCharacter(key or self:GetKey())
+ local equipment=character and character.equipped
+ if secret(equipment) or type(equipment)~='table' then return {} end
+ local items={}
+ for slot,item in pairs(equipment) do
+  if isPositiveInteger(slot) and slot<=19 and not secret(item) and type(item)=='table'
+   and isPositiveInteger(safe(item.id)) then
+   local facts=ns.ItemClassification and ns.ItemClassification:GetItemFacts(item)
+   items[#items+1]={id=item.id,link=safe(item.link),icon=safe(item.icon),
+    quality=safe(item.quality) or (facts and safe(facts.quality)),
+    name=facts and safe(facts.itemName),count=1,equipped=true,equipmentSlot=slot,
+    guid=safe(item.guid),identity=safe(item.identity),
+    signature=safe(item.signature),isBound=safe(item.isBound),warbound=safe(item.warbound),
+    offline=key and key~=self:GetKey()}
+  end
+ end
+ table.sort(items,function(a,b) return a.equipmentSlot<b.equipmentSlot end)
  return items
 end
 function D:GetNewItems(key,maxAge)

@@ -1,5 +1,5 @@
 local frames, pending, sold = {}, {}, {}
-local visible, calls, armed = true, {}, false
+local visible, calls, armed, metadataReady = true, {}, false, false
 local slots = {
  [0] = {
   [1]={itemID=101,stackCount=2,quality=0,isLocked=false,hasNoValue=false},
@@ -55,7 +55,7 @@ C_Container={
 C_Item={
  GetItemInfo=function(link)
   local id=tonumber(link:match('%d+'))
-  local price=id~=106 and 10 or nil
+  local price=(id~=106 or metadataReady) and 10 or nil
   return 'Item',link,0,1,1,'Misc','Junk',20,'',1,price,15
  end,
  RequestLoadItemDataByID=function() end,
@@ -67,7 +67,7 @@ assert(ns.JunkManager:SetProtected(103,true))
 assert(ns.JunkManager:SetManualJunk(105,true))
 assert(loadfile('Core/EnhancedQoL.lua'))('ArmoryPrototype',ns)
 ns.EnhancedQoL:SetSellGrey(true)
-local function fire(event) frames[1].OnEvent(frames[1],event) end
+local function fire(event,...) frames[1].OnEvent(frames[1],event,...) end
 local function flush()
  local callbacks=pending
  pending={}
@@ -89,5 +89,13 @@ slots[0][2]=nil
 fire('MERCHANT_SHOW')
 flush()
 assert(#sold==3 and sold[3]==105,'manual non-grey selling requires a separate opt-in')
+metadataReady=true
+fire('ITEM_DATA_LOAD_RESULT',106,true)
+flush()
+assert(#sold==3 and slots[0][6], 'metadata completion must not start a second sale in the same session')
+fire('MERCHANT_CLOSED')
+fire('MERCHANT_SHOW')
+flush()
+assert(#sold==4 and sold[4]==106,'resolved items must be reconsidered in the next merchant session')
 fire('MERCHANT_CLOSED')
 print('Independent junk-selling integration tests passed.')

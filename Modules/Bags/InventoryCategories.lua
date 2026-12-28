@@ -3,10 +3,10 @@ local _,ns=...
 ns.InventoryCategories=ns.InventoryCategories or {}
 local C=ns.InventoryCategories
 C.order={
- 'Equipment','Equipment Sets','Upgrade Candidates','Bind on Equip','Soulbound','Warbound',
+ 'Equipped Gear','Equipment','Equipment Sets','Upgrade Candidates','Bind on Equip','Soulbound','Warbound',
  'Weapons','Armor','Accessories','Profession Tools','Profession Equipment',
  'Consumables','Food and Drink','Potions','Flasks','Containers',
- 'Crafting','Crafting Reagents','Enchantments','Gems','Optional Reagents',
+ 'Crafting','Crafting Reagents','Profession Knowledge','Enchantments','Gems','Optional Reagents',
  'Crafting / Herbs','Crafting / Ore and Stone','Crafting / Cloth',
  'Crafting / Leather and Scales','Crafting / Gems',
  'Crafting / Enchanting Materials','Crafting / Engineering Materials',
@@ -25,6 +25,10 @@ C.order={
 }
 C.legacyAliases={Hearthstones='Consumables',Quest='Quest Items',Other='Miscellaneous'}
 local function secret(v) return type(issecretvalue)=='function' and issecretvalue(v) end
+-- Individually verified knowledge-granting item IDs; unlisted items use normal classification.
+local professionKnowledgeItems={
+ [201712]=true, [202011]=true, [245763]=true, [259190]=true, [274515]=true,
+}
 local function enumValue(enumName,name,fallback)
  local values=Enum and Enum[enumName]
  local value=type(values)=='table' and values[name]
@@ -32,6 +36,7 @@ local function enumValue(enumName,name,fallback)
  return fallback
 end
 local function classifyItem(item)
+ if not secret(item.equipped) and item.equipped==true then return 'Equipped Gear' end
  local quality=item.quality
  local poor=type(quality)=='number' and not secret(quality) and quality==0
  local facts=ns.ItemClassification and ns.ItemClassification:GetItemFacts(item)
@@ -43,6 +48,9 @@ local function classifyItem(item)
  end
  local quest=enumValue('ItemClass','Questitem',12)
  if classID==quest or (not secret(item.questItem) and item.questItem==true) then return 'Quest Items' end
+ if not secret(item.id) and type(item.id)=='number' and professionKnowledgeItems[item.id] then
+  return 'Profession Knowledge'
+ end
  if not secret(item.inEquipmentSet) and item.inEquipmentSet==true then return 'Equipment Sets' end
  if not secret(item.canUpgrade) and item.canUpgrade==true then return 'Upgrade Candidates' end
  if facts and facts.isToy==true then return 'Toys' end

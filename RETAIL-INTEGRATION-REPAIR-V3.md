@@ -1,26 +1,31 @@
-# Retail integration repair V3: incomplete
+# Retail integration repair V3: validation report
 
 ## Release status
 
-**Not ready for deployment or Retail testing.** Automated mock and static
-checks pass, but two requested categories remain incomplete and live Retail
-bank, merchant and UI behavior is unverified. This is partial source work,
-not a release candidate. No V3 deployment has been made.
+**Automated validation passed; Retail verification is pending.** Both remaining
+category paths are implemented with the limitations below. Profession
+Knowledge recognizes only five individually verified item IDs; other items
+use their ordinary category rather than an inferred classification. Actual
+Retail behavior is not verified. No V3 deployment has been made.
 
 Branch: `integration/master-reconciliation`
 
-Starting HEAD: `345ec0c0597bdb3f4d5baa6dd9fd92c3b302ca87`
+Original V3 starting HEAD: `345ec0c0597bdb3f4d5baa6dd9fd92c3b302ca87`
 
-V3 commit: the commit containing this report; obtain its SHA with
+Final-completion baseline: `7677e5a5731fbcfc5b98674f13cde84440dc764c`
+
+Final-completion commit: the commit containing this report; obtain its SHA with
 `git log -1 --format=%H -- RETAIL-INTEGRATION-REPAIR-V3.md`.
+The SHA is also supplied in the final response. A committed file cannot
+contain its own commit hash without changing that hash.
 
 The installed addon is
 `C:\Program Files\World of Warcraft\_retail_\Interface\AddOns\ArmoryPrototype`.
 The separate `ArmoryPrototype_ArtPack`, SavedVariables, account settings, main
 branch and development branches were not modified. The installed client reports
 version `12.1.7.71586`; the addon TOC targets interface `120107`. WoW was
-running at the last check (PID 13784). Deployment was withheld because WoW is
-running and the V3 acceptance criteria are incomplete.
+running at the last check (PID 13784). Deployment was withheld while WoW
+was running; the installed addon was not changed.
 
 The pre-change recovery point is
 `C:\Dev\ArmoryBackups\retail-v3-recovery-20261228-082907`. All 230 listed
@@ -48,10 +53,10 @@ new bag capture.
 
 Current built-in category labels, in initial order:
 
-- Equipment, Equipment Sets, Upgrade Candidates, Bind on Equip, Soulbound,
+- Equipped Gear, Equipment, Equipment Sets, Upgrade Candidates, Bind on Equip, Soulbound,
   Warbound, Weapons, Armor, Accessories, Profession Tools, Profession
   Equipment, Consumables, Food and Drink, Potions, Flasks and Containers.
-- Crafting, Crafting Reagents, Enchantments, Gems, Optional Reagents;
+- Crafting, Crafting Reagents, Profession Knowledge, Enchantments, Gems, Optional Reagents;
   Crafting / Herbs, Ore and Stone, Cloth, Leather and Scales, Gems,
   Enchanting Materials, Engineering
   Materials, Inscription Materials, Cooking Ingredients, and Other Reagents.
@@ -67,13 +72,78 @@ Quest, equipment-set, upgrade-eligible, toy and binding groupings use
 positively verified metadata. Upgrade Candidates means eligible for the
 item-upgrade system, not an asserted improvement over equipped gear.
 Profession subcategories use the item profession subclass, not a claim that
-all reagents are mapped to every profession that uses them. **Profession
-Knowledge** and a distinct **Equipped Gear** view remain unimplemented:
-no reliable general knowledge-item signal was established, and equipped
-items are not bag slots and require a separately designed read-only or
-equipment-aware view. Unknown information stays visible rather than being
-classified by guesswork. Complete classification and actual client API
-behavior remain unverified in Retail.
+all reagents are mapped to every profession that uses them.
+
+Equipped Gear uses a separate equipment-slot snapshot from the Retail player
+inventory APIs. In category view it is rendered through read-only buttons, not
+container-item buttons; live tooltips use the equipment slot, while stale or
+other-character snapshots use cached links. Unified bag view and junk scans
+remain bag-only. Equipped gear in old offline snapshots appears after that
+character has been captured with this version.
+
+Profession Knowledge recognizes item IDs `201712`, `202011`, `245763`,
+`259190`, and `274515`, verified individually using their published item
+effects. The list is deliberately incomplete and requires maintenance as
+items are added. Name matching alone never identifies an item as knowledge.
+Unlisted or unavailable metadata falls back to the existing item-type or
+Unclassified category. Custom assignments and custom rules take precedence
+over built-ins; equipped, quest, knowledge, equipment set and upgrade
+priority within built-ins is deterministic.
+
+## Requested category coverage matrix
+
+The statuses describe implemented code and mocked/static coverage, not live
+Retail verification. "Limited" identifies the actual boundaries.
+
+| Requested category | Status |
+| --- | --- |
+| Equipment | Implemented with limitations: generic fallback; known equipment is grouped more specifically. |
+| Weapons | Implemented |
+| Armor | Implemented |
+| Accessories | Implemented |
+| Consumables | Implemented |
+| Food and Drink | Implemented |
+| Potions | Implemented |
+| Flasks | Implemented |
+| Enchantments | Implemented |
+| Gems | Implemented |
+| Quest Items | Implemented |
+| Toys | Implemented with limitations: only positively verified toy metadata. |
+| Mount-related Items | Implemented |
+| Containers | Implemented |
+| Miscellaneous | Implemented |
+| Junk | Implemented; category assignment does not authorize sales. |
+| Crafting Materials | Implemented with limitations: Crafting and Crafting / material groups; incomplete profession-to-reagent mapping. |
+| Optional Reagents | Implemented |
+| Crafting Reagents | Implemented with limitations: confirmed reagent-class metadata; other materials use specific material groups. |
+| Profession Equipment | Implemented |
+| Profession Knowledge | Implemented with limitations: five verified IDs only; safe fallback for all others. |
+| Recipes | Implemented with profession-specific and Other groups. |
+| Profession Tools | Implemented |
+| Alchemy | Implemented with limitations: profession-item subclass and recipes. |
+| Blacksmithing | Implemented with limitations: profession-item subclass and recipes. |
+| Enchanting | Implemented with limitations: profession-item subclass and recipes. |
+| Engineering | Implemented with limitations: profession-item subclass and recipes. |
+| Herbalism | Implemented with limitations: profession-item subclass; herbs have a separate material group. |
+| Inscription | Implemented with limitations: profession-item subclass and recipes. |
+| Jewelcrafting | Implemented with limitations: profession-item subclass and recipes. |
+| Leatherworking | Implemented with limitations: profession-item subclass and recipes. |
+| Mining | Implemented with limitations: profession-item subclass; ore has a separate material group. |
+| Skinning | Implemented with limitations: profession-item subclass; leather has a separate material group. |
+| Tailoring | Implemented with limitations: profession-item subclass and recipes. |
+| Cooking | Implemented with limitations: profession-item subclass and recipes. |
+| Fishing | Implemented with limitations: profession-item subclass and recipes. |
+| Equipped Gear | Implemented with limitations: read-only category view; old offline caches need a fresh capture. |
+| Equipment Sets | Implemented with limitations: verified bag-set membership only; equipped items take precedence. |
+| Bind on Equip | Implemented with limitations: verified weapon/armor binding metadata. |
+| Soulbound | Implemented with limitations: verified weapon/armor binding metadata. |
+| Warbound | Implemented with limitations: verified weapon/armor binding metadata. |
+| Upgrade Candidates | Implemented with limitations: Blizzard item-upgrade-system eligibility, not a comparison of item levels or an assertion of a better item. |
+
+Unknown items are visible in Unclassified or their known fallback category.
+Custom categories, assignments, priority, search, stable sorting, hidden
+category fallback, and profile persistence are exercised by the existing
+category regression tests. No Baganator or Bagnon dependency was added.
 
 ## Junk, inventory status and merchant handling
 
@@ -101,6 +171,10 @@ Merchant close now emits at most one confirmed personal-repair summary. It
 does not fabricate junk proceeds or unavailable repair values. Guild/personal
 repair settings remain. Mocked tests do not establish that actual sales,
 repair accounting or server response timing behave correctly in Retail.
+An audit additionally corrected a fail-open edge case: missing or invalid
+non-nullable quest flags now prevent automatic sale. Item category alone never
+authorizes a sale. Unknown item data is not sold; data arriving after the
+one sale attempt is considered on a subsequent merchant session.
 
 ## Profiles, bank, minimap and tooltips
 
@@ -152,10 +226,31 @@ is a bounded architectural comparison, not a comprehensive third-party audit.
 
 The public [Blizzard generated container API documentation](https://raw.githubusercontent.com/Gethe/wow-ui-source/live/Interface/AddOns/Blizzard_APIDocumentationGenerated/ContainerDocumentation.lua)
 describes table-valued `GetContainerItemInfo` and `GetContainerItemQuestInfo`,
-including the checked fields, and `UseContainerItem`. This public live branch
-is supporting API evidence, not proof of the exact installed client behavior.
+including the non-nullable quest booleans, and `UseContainerItem`. Equipped
+item sources include [GetInventoryItemLink](https://warcraft.wiki.gg/wiki/API:GetInventoryItemLink)
+and [GetInventoryItemQuality](https://warcraft.wiki.gg/wiki/API:GetInventoryItemQuality).
+Knowledge item effects were checked at [201712](https://www.wowhead.com/item=201712),
+[202011](https://www.wowhead.com/item=202011),
+[245763](https://www.wowhead.com/item=245763),
+[259190](https://www.wowdb.com/items/259190-thalassian-whetstone) and
+[274515](https://www.wowdb.com/items/274515-demystifyin-blacksmithing).
+These public sources are supporting evidence, not proof of the exact installed
+client behavior.
 
-## Files changed
+## Files changed in final-completion commit
+
+- `Modules/Bags/InventoryCategories.lua`
+- `Modules/Bags/InventoryData.lua`
+- `Modules/Bags/InventoryWindow.lua`
+- `Modules/Bags/JunkManager.lua`
+- `tests/inventory_categories.lua`
+- `tests/inventory_data_capture.lua`
+- `tests/inventory_packing.lua`
+- `tests/junk_manager.lua`
+- `tests/junk_selling.lua`
+- `RETAIL-INTEGRATION-REPAIR-V3.md`
+
+## Files changed in the previous V3 baseline
 
 Modified:
 
@@ -207,29 +302,23 @@ Deleted:
 - Final automated failures: **none**. During development, the new inventory
   test initially failed due to a test-harness assertion placed inside its event
   loop; the test was corrected and subsequently passed.
-- Not executed: real in-game Retail tests; live bank transfers and merchant
+- Not executed: actual in-game Retail tests; live bank transfers and merchant
   sales; visual/hit-testing of Settings and Layout Editor; real minimap
-  rendering/drag/reload; profession-knowledge and equipped-gear category
-  acceptance tests, because those categories are not implemented.
+  rendering/drag/reload; verification of every profession-knowledge item.
 
 The passing tests use mocks or static checks except for reading and loading
 the real optional Art Pack registration. They do not prove Retail operation.
 
 ## Remaining work and Retail checklist
 
-1. Establish a reliable profession-knowledge item signal and implement and
-   test that category; design and test a safe equipped-gear view without
-   treating equipped slots as live bag slots.
-2. Verify all required live bank/tab/transfer and cached read-only behavior,
-   Blizzard UI restoration, merchant sales, Settings/Layout Editor hit-testing,
-   minimap behavior and tooltip display in Retail.
-3. Rerun all automated checks after the missing functionality is completed
-   and prepare a complete staged candidate.
-4. Before any deployment, independently recheck that WoW is closed, verify a
+1. Maintain the verified knowledge-item ID list; unlisted items intentionally
+   fall back rather than being guessed from a name.
+2. Before any deployment, independently recheck that WoW is closed, verify a
    new installed-addon backup, preserve the Art Pack and SavedVariables, stage
    and hash-verify the candidate, replace with rollback protection, and verify
    installed hashes.
-5. In Retail, manually test inventory, categories and search; protected, grey,
+3. In Retail, manually test inventory, categories and search; equipped gear
+   and knowledge items; protected, grey,
    non-grey and unresolved merchant items; merchant close and repair messages;
    personal/reagent/Warband bank tabs and transfers; cached offline browsing;
    shared profiles and Layout Editor; minimap shape/theme/drag/reload; and item

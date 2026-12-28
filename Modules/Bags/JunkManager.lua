@@ -185,11 +185,11 @@ function M:EvaluateSlot(bag, slot)
     if tonumber(linkedID) ~= id then return nil, 'Item identity mismatch' end
     local questOK, quest = pcall(containers.GetContainerItemQuestInfo, bag, slot)
     if not questOK or secret(quest) or type(quest) ~= 'table'
-        or secret(quest.isQuestItem) or secret(quest.questID) or secret(quest.isActive) then
+        or secret(quest.isQuestItem) or type(quest.isQuestItem) ~= 'boolean'
+        or secret(quest.questID) or secret(quest.isActive) or type(quest.isActive) ~= 'boolean' then
         return nil, 'Quest information unavailable'
     end
-    if (quest.isQuestItem ~= nil and quest.isQuestItem ~= false)
-        or quest.questID ~= nil or (quest.isActive ~= nil and quest.isActive ~= false) then
+    if quest.isQuestItem or quest.questID ~= nil or quest.isActive then
         return nil, 'Quest item'
     end
     local setOK, inSet = pcall(containers.GetContainerItemEquipmentSetInfo, bag, slot)

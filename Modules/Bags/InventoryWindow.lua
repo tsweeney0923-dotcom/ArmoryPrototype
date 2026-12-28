@@ -156,12 +156,15 @@ local function refreshItemTooltip(itemID)
  end
  GameTooltip:Hide()
  GameTooltip:SetOwner(button,'ANCHOR_RIGHT')
- if button.item.link and GameTooltip.SetHyperlink then
+ if button.item.equipped and button.armoryLiveSnapshot and GameTooltip.SetInventoryItem then
+  GameTooltip:SetInventoryItem('player',button.item.equipmentSlot)
+ elseif button.item.link and GameTooltip.SetHyperlink then
   GameTooltip:SetHyperlink(button.item.link)
  else
   GameTooltip:SetText(button.item.name or 'Item')
  end
- if button.item.offline then GameTooltip:AddLine('Cached inventory - may be outdated',1,.7,.3) end
+ if button.item.equipped then GameTooltip:AddLine('Equipped gear (read-only)',.75,.75,.75) end
+ if not button.armoryLiveSnapshot then GameTooltip:AddLine('Cached inventory - may be outdated',1,.7,.3) end
  addItemTooltipDetails(button)
  if button.armoryIndicatorDetails and button.armoryIndicatorDetails~='' then
   GameTooltip:AddLine('Indicators: '..button.armoryIndicatorDetails,.85,.85,.85)
@@ -224,9 +227,12 @@ local function makeSlot(live,item)
   b:SetScript('OnEnter',function(self)
    if not self.item or not GameTooltip then return end
    GameTooltip:SetOwner(self,'ANCHOR_RIGHT')
-   if self.item.link and GameTooltip.SetHyperlink then GameTooltip:SetHyperlink(self.item.link)
+   if self.item.equipped and self.armoryLiveSnapshot and GameTooltip.SetInventoryItem then
+    GameTooltip:SetInventoryItem('player',self.item.equipmentSlot)
+   elseif self.item.link and GameTooltip.SetHyperlink then GameTooltip:SetHyperlink(self.item.link)
    else GameTooltip:AddLine(self.item.name or 'Cached item') end
-   GameTooltip:AddLine('Cached inventory - may be outdated',1,.7,.3)
+   if self.item.equipped then GameTooltip:AddLine('Equipped gear (read-only)',.75,.75,.75) end
+   if not self.armoryLiveSnapshot then GameTooltip:AddLine('Cached inventory - may be outdated',1,.7,.3) end
    GameTooltip:Show()
   end)
   b:SetScript('OnLeave',function()if GameTooltip then GameTooltip:Hide() end end)
@@ -236,7 +242,7 @@ local function makeSlot(live,item)
   b:HookScript('OnEnter',function(self)
    if not self.item then return end
    selectedItemButton=self
-   selectedItem=self.item
+   selectedItem=not self.item.equipped and self.item or nil
    if not GameTooltip then return end
    addItemTooltipDetails(self)
    if self.armoryIndicatorDetails and self.armoryIndicatorDetails~='' then
@@ -352,6 +358,9 @@ function W:Refresh(reflowOnly, captureCurrent)
   items,snapshot=getAccountStorageItems(selectedKey=='WARBAND' and 'WARBAND' or selectedKey)
  else
   items=D:GetItems(key)
+  if mode=='category' and D.GetEquippedItems then
+   for _,item in ipairs(D:GetEquippedItems(key)) do items[#items+1]=item end
+  end
  end
  displayedItemIDs={}
  for _,item in ipairs(items) do
@@ -416,7 +425,7 @@ function W:Refresh(reflowOnly, captureCurrent)
   local itemCell=SIZE+GAP
   COLS=math.max(1,math.floor((viewportWidth+GAP)/itemCell))
   content:SetWidth(viewportWidth)
-  local y,used,headerCount=0,0,0
+  local y,liveUsed,cachedUsed,headerCount=0,0,0,0
   local function drawHeader(label,x,top,width,indent)
    headerCount=headerCount+1
    local h=getHeader(headerCount);h:ClearAllPoints()
@@ -458,11 +467,13 @@ function W:Refresh(reflowOnly, captureCurrent)
   end
   local function drawItems(list,x,top,columns)
    for i,item in ipairs(list) do
-    used=used+1
-    local pool=liveSnapshot and liveSlots or cachedSlots
-    local b=pool[used]
-    if not b then b=makeSlot(liveSnapshot,item);pool[used]=b end
-    if liveSnapshot then
+    local liveItem=liveSnapshot and not item.equipped
+    local pool,index
+    if liveItem then liveUsed=liveUsed+1;pool,index=liveSlots,liveUsed
+    else cachedUsed=cachedUsed+1;pool,index=cachedSlots,cachedUsed end
+    local b=pool[index]
+    if not b then b=makeSlot(liveItem,item);pool[index]=b end
+    if liveItem then
      resetNewItemVisuals(b)
      local parent=getLiveBagParent(item.bag)
      if b:GetParent()~=parent then b:SetParent(parent) end
@@ -482,7 +493,7 @@ function W:Refresh(reflowOnly, captureCurrent)
      b.border:SetBackdrop({edgeFile='Interface\\Tooltips\\UI-Tooltip-Border',edgeSize=borderSize})
      b.armoryBorderSize=borderSize
     end
-    if liveSnapshot and type(SetItemButtonCount)=='function' then
+    if liveItem and type(SetItemButtonCount)=='function' then
      SetItemButtonCount(b,type(n)=='number' and n>1 and n or nil)
      if b.Count then b.Count:Hide() end
     end
@@ -762,10 +773,8 @@ function W:Refresh(reflowOnly, captureCurrent)
     y=y+SIZE+GAP+9
    end
   end
-  local activeSlots=liveSnapshot and liveSlots or cachedSlots
-  local inactiveSlots=liveSnapshot and cachedSlots or liveSlots
-  for i=used+1,#activeSlots do activeSlots[i]:Hide() end
-  for i=1,#inactiveSlots do inactiveSlots[i]:Hide() end
+  for i=liveUsed+1,#liveSlots do liveSlots[i]:Hide() end
+  for i=cachedUsed+1,#cachedSlots do cachedSlots[i]:Hide() end
  for i=headerCount+1,#headers do headers[i]:Hide() end
   return math.max(100,y+5)
  end

@@ -43,6 +43,12 @@ item.hasNoValue=false
 quest.isQuestItem=true
 assert(not manager:EvaluateSlot(0,1),'quest items must be rejected')
 quest.isQuestItem=false
+quest.isQuestItem=nil
+assert(not manager:EvaluateSlot(0,1),'missing quest-item status must fail closed')
+quest.isQuestItem=false
+quest.isActive=nil
+assert(not manager:EvaluateSlot(0,1),'missing quest activation status must fail closed')
+quest.isActive=false
 quest.questID=42
 assert(not manager:EvaluateSlot(0,1),'quest-starting items must be rejected')
 quest.questID=nil
@@ -57,6 +63,8 @@ link='item:124'
 assert(not manager:EvaluateSlot(0,1),'mismatched links must be rejected')
 link='item:123'
 item.quality=2
+ns.InventoryCategories={Classify=function() return 'Junk' end}
+assert(not manager:EvaluateSlot(0,1),'category classification alone must never authorize a sale')
 assert(manager:SetManualJunk(123,true))
 assert(not manager:EvaluateSlot(0,1),'manual non-grey selling defaults off')
 assert(manager:SetAllowManual(true))
