@@ -50,9 +50,12 @@ local function scheduleJunkSale()
             return
         end
         if not shown then return end
-        if type(C_Container) ~= 'table' or type(C_Container.GetContainerNumSlots) ~= 'function'
+        if not ns.Triage or type(ns.Triage.CanAutoVendor) ~= 'function'
+            or type(C_Container) ~= 'table'
+            or type(C_Container.GetContainerNumSlots) ~= 'function'
             or type(C_Container.GetContainerItemInfo) ~= 'function'
-            or type(C_Container.UseContainerItem) ~= 'function' then
+            or type(C_Container.UseContainerItem) ~= 'function'
+            or type(C_Container.GetContainerItemLink) ~= 'function' then
             print('Armory QoL: bag APIs unavailable; junk sale skipped.')
             return
         end
@@ -63,13 +66,22 @@ local function scheduleJunkSale()
                 for slot = 1, count do
                     local itemOK, item = pcall(C_Container.GetContainerItemInfo, bag, slot)
                     if itemOK and type(item) == 'table' then
-                        item.bag = bag
-                        item.slot = slot
-                        local safe = true
-                        if ns.Triage and ns.Triage.CanAutoVendor then
-                            safe = ns.Triage:CanAutoVendor(item)
+                        local itemID = safeNumber(item.itemID)
+                        local quality = safeNumber(item.quality)
+                        local linkOK, link = pcall(C_Container.GetContainerItemLink, bag, slot)
+                        local candidate = {
+                            id = itemID,
+                            quality = quality,
+                            count = safeNumber(item.stackCount),
+                            isLocked = item.isLocked,
+                            hasNoValue = item.hasNoValue,
+                            hyperlink = linkOK and link or nil,
+                            bag = bag,
+                            slot = slot,
+                        }
+                        if ns.Triage:CanAutoVendor(candidate) then
+                            pcall(C_Container.UseContainerItem, bag, slot)
                         end
-                        if safe then pcall(C_Container.UseContainerItem, bag, slot) end
                     end
                 end
             end

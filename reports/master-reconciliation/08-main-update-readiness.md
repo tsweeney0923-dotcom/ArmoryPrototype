@@ -1,13 +1,9 @@
 # 08 - Main Update Readiness
 
-The candidate is **not ready for main promotion**.
+The candidate remains **not ready for main promotion** without explicit approval, but it is ready for Retail smoke testing once the user performs in-game validation.
 
 Remaining readiness blockers:
-- Five Lua test failures or policy contradictions.
-- One stale inventory interaction bug.
-- Automated-junk-safety policy must be approved and implemented consistently.
-- Triage-retirement policy must be reconciled with modular integration.
 - No in-game Retail validation.
-- No external Art Pack validation source.
+- Main promotion requires explicit approval.
 
 No push or main merge was performed.

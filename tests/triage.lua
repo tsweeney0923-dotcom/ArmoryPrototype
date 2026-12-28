@@ -343,6 +343,8 @@ C_Container = {
     soldCalls = soldCalls + 1
   end,
 }
+C_Timer = {After = function(_, callback) callback() end}
+MerchantFrame = {IsShown = function() return true end}
 
 T:SetProtected(grey, true)
 local enhancedFrames = {}
@@ -360,7 +362,8 @@ enhancedFrames[1].OnEvent(enhancedFrames[1], 'MERCHANT_SHOW')
 assert(soldCalls == 0, 'Enhanced QoL must not sell a Triage-protected grey item')
 
 T:SetProtected(grey, false)
+enhancedFrames[1].OnEvent(enhancedFrames[1], 'MERCHANT_CLOSED')
 enhancedFrames[1].OnEvent(enhancedFrames[1], 'MERCHANT_SHOW')
-assert(soldCalls == 6, 'unprotected verified grey item should remain eligible for optional selling')
+assert(soldCalls == 6, 'unprotected verified grey item should remain eligible for optional selling (actual '..tostring(soldCalls)..')')
 
 print('Obsidian Triage tests passed')

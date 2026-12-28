@@ -1053,8 +1053,12 @@ function T:Evaluate(item)
 end
 
 function T:CanAutoVendor(item)
-    if not item or item.quality ~= 0 then return false, 'not-a-grey-item' end
-    if item.isLocked == true or item.hasNoValue == true then return false, 'item-restricted' end
+    if not item or secret(item.id) or type(item.id) ~= 'number' or item.id <= 0 then
+        return false, 'item-identity-unavailable'
+    end
+    if secret(item.quality) or item.quality ~= 0 then return false, 'not-a-grey-item' end
+    if secret(item.isLocked) or secret(item.hasNoValue) then return false, 'item-restricted'
+    elseif item.isLocked ~= false or item.hasNoValue ~= false then return false, 'item-restricted' end
     if InCombatLockdown and InCombatLockdown() then return false, 'combat-lockdown' end
     local evaluation = self:Evaluate(item)
     if evaluation.protected or evaluation.activeQuest or evaluation.reservation

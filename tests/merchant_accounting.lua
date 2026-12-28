@@ -20,7 +20,12 @@ CreateFrame=function()
 end
 C_Timer={After=function(_,callback) pending[#pending+1]=callback end}
 MerchantFrame={IsShown=function() return true end}
-C_MerchantFrame={SellAllJunkItems=function() sales=sales+1 end}
+C_Container={
+ GetContainerNumSlots=function() return 1 end,
+ GetContainerItemInfo=function() return {itemID=123,stackCount=1,quality=0,isLocked=false,hasNoValue=false} end,
+ GetContainerItemLink=function() return 'item:123' end,
+ UseContainerItem=function() sales=sales+1 end,
+}
 CanMerchantRepair=function() return true end
 GetRepairAllCost=function() return cost,true end
 GetMoney=function() return balance end
@@ -29,7 +34,9 @@ RepairAllItems=function()
  if repairResult=='success' then balance=balance-cost;cost=0 end
 end
 ArmoryPrototypeDB={}
-local ns={}
+local ns={Triage={CanAutoVendor=function(_,item)
+ return item.id==123 and item.quality==0 and item.isLocked==false and item.hasNoValue==false
+end}}
 loadfile('Core/EnhancedQoL.lua')('ArmoryPrototype',ns)
 local q=ns.EnhancedQoL
 local events=frames[1]
@@ -49,7 +56,7 @@ fire('MERCHANT_SHOW')
 fire('MERCHANT_SHOW')
 assert(repairs==1,'repeated show events must not repeat a repair request')
 flush()
-assert(sales==1,'automatic junk selling must remain enabled')
+assert(sales==6,'automatic junk selling must remain enabled')
 balance=balance+20000
 fire('MERCHANT_CLOSED')
 assert(output():find('Repairs: 0g 5s 0c reconciled personal spending',1,true))
@@ -62,7 +69,7 @@ cost=500
 repairResult='unchanged'
 fire('MERCHANT_SHOW')
 flush()
-assert(sales==1,'automatic selling must remain off')
+assert(sales==6,'automatic selling must remain off')
 fire('MERCHANT_CLOSED')
 assert(output():find('Repairs: unavailable',1,true),'an unconfirmed repair must not use the quoted amount')
 assert(not output():find('reconciled personal',1,true))

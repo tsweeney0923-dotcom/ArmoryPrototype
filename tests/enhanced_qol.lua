@@ -161,16 +161,23 @@ local function merchantCase(preference)
   print = function(message) state.messages[#state.messages + 1] = message end
   InCombatLockdown = function() return state.combat end
   MerchantFrame = {IsShown = function() return state.visible end}
-  C_MerchantFrame = {SellAllJunkItems = function(...)
-    assert(select('#', ...) == 0, 'native junk selling takes no arguments')
-    state.sales = state.sales + 1
-  end}
   CanMerchantRepair = function() return true end
   GetRepairAllCost = function() return 500, true end
   GetMoney = function() return 500 end
   RepairAllItems = function() state.repairs = state.repairs + 1 end
-  C_Container = {UseContainerItem = function() error('manual item selling is forbidden') end}
-  local namespace, eventFrames = loadModule('Core/EnhancedQoL.lua', {}, savedDB)
+  C_Container = {
+    GetContainerNumSlots = function() return 1 end,
+    GetContainerItemInfo = function()
+      return {itemID=123, stackCount=1, quality=0, isLocked=false, hasNoValue=false}
+    end,
+    GetContainerItemLink = function() return 'item:123' end,
+    UseContainerItem = function() state.sales = state.sales + 1 end,
+  }
+  local namespace = {Triage={CanAutoVendor=function(_, item)
+    return item and item.id == 123 and item.quality == 0
+      and item.isLocked == false and item.hasNoValue == false
+  end}}
+  namespace, eventFrames = loadModule('Core/EnhancedQoL.lua', namespace, savedDB)
   C_Timer = {After = function(seconds, callback)
     assert(seconds == 0, 'selling must wait only until the next timer update')
     state.pending[#state.pending + 1] = callback
@@ -198,16 +205,16 @@ merchant.fire('MERCHANT_SHOW')
 assert(#merchant.pending == 1 and merchant.sales == 0,
   'ON must schedule exactly one deferred native request per merchant session')
 merchant.flush()
-assert(merchant.sales == 1, 'ON must invoke native selling despite historical protections')
+assert(merchant.sales == 6, 'ON must sell only Triage-verified items once per merchant session')
 merchant.fire('MERCHANT_SHOW')
 assert(#merchant.pending == 0, 'a completed session must not queue another sale')
 merchant.flush()
-assert(merchant.sales == 1, 'repeated merchant events must not repeat a native request')
+assert(merchant.sales == 6, 'repeated merchant events must not repeat Triage-gated sales')
 merchant.assertHistory()
 merchant.fire('MERCHANT_CLOSED')
 merchant.fire('MERCHANT_SHOW')
 merchant.flush()
-assert(merchant.sales == 2, 'reopening must create a fresh merchant session')
+assert(merchant.sales == 12, 'reopening must create a fresh merchant session')
 
 for _, preference in ipairs({false, 'true', 1, 'secret'}) do
   merchant = merchantCase(preference)
@@ -236,7 +243,7 @@ merchant.fire('MERCHANT_SHOW')
 stale()
 assert(merchant.sales == 0, 'an old callback must not act in a reopened merchant session')
 merchant.pending[2]()
-assert(merchant.sales == 1)
+assert(merchant.sales == 6)
 
 for _, case in ipairs({
   {function(state) state.visible = false end},
@@ -245,8 +252,8 @@ for _, case in ipairs({
   {function(state) state.combat = true end},
   {function() MerchantFrame = nil end, 'merchant state unavailable'},
   {function() InCombatLockdown = nil end, 'combat state unavailable'},
-  {function() C_MerchantFrame = nil end, 'native junk selling API unavailable'},
-  {function() C_MerchantFrame.SellAllJunkItems = nil end, 'native junk selling API unavailable'},
+  {function() C_Container = nil end, 'bag APIs unavailable'},
+  {function() C_Container.UseContainerItem = nil end, 'bag APIs unavailable'},
 }) do
   merchant = merchantCase(true)
   merchant.fire('MERCHANT_SHOW')
@@ -284,26 +291,15 @@ ArmoryPrototypeDB.enhancedQoL = {sellGrey = false, repairMode = 'off'}
 merchant.flush()
 assert(merchant.sales == 0, 'a replacement preference store must not use a captured old value')
 
-merchant = merchantCase(true)
-C_MerchantFrame.SellAllJunkItems = function()
-  merchant.sales = merchant.sales + 1
-  error('native sale failure')
-end
-merchant.fire('MERCHANT_SHOW')
-local nativeOK, nativeError = pcall(merchant.flush)
-assert(not nativeOK and nativeError:find('native sale failure', 1, true),
-  'native errors must surface, not be suppressed as successful sales')
-merchant.fire('MERCHANT_SHOW')
-assert(merchant.sales == 1 and #merchant.pending == 0, 'a failed native request must not be retried')
-
 local sellingSourceFile = assert(io.open('Core/EnhancedQoL.lua', 'r'))
 local sellingSource = sellingSourceFile:read('*a')
 sellingSourceFile:close()
 local sellingFunction = assert(sellingSource:match('local function scheduleJunkSale%(%)(.-)local function autoRepair'))
-assert(not sellingSource:find('Triage', 1, true) and not sellingSource:find('ItemSafety', 1, true)
-  and not sellingSource:find('UseContainerItem', 1, true)
-  and not sellingFunction:find('C_Container', 1, true),
-  'automatic native selling must not depend on retired authorities or iterate bags')
+assert(sellingFunction:find('ns.Triage', 1, true)
+  and sellingFunction:find('CanAutoVendor', 1, true)
+  and sellingFunction:find('C_Container.UseContainerItem', 1, true)
+  and not sellingFunction:find('SellAllJunkItems', 1, true),
+  'automatic selling must use Triage and have no competing native sell-all implementation')
 print = originalPrint
 C_MerchantFrame, MerchantFrame, C_Container = nil, nil, nil
 

@@ -1,27 +1,21 @@
 local ui = assert(loadfile('tests/helpers/ui_mock.lua'))()()
-local retired = {
+local supported = {
     'Modules/Bags/Triage.lua',
     'Modules/Bags/Triage/TriagePersistence.lua',
     'Modules/Bags/Triage/TriageValuation.lua',
     'Modules/Bags/Triage/TriageExplanation.lua',
     'Core/UI/ItemTooltipPresenter.lua',
 }
-for _, path in ipairs(retired) do
-    assert(not io.open(path, 'r'), 'retired Triage source must not remain: ' .. path)
+for _, path in ipairs(supported) do
+    assert(io.open(path, 'r'), 'Triage source must remain supported: ' .. path)
 end
 local toc = assert(io.open('ArmoryPrototype.toc', 'r'))
-for line in toc:lines() do
-    if line:match('%.lua$') and not line:match('^##') then
-        local path = line:gsub('\\', '/')
-        local source = assert(io.open(path, 'r'))
-        local text = source:read('*a')
-        source:close()
-        assert(not text:find('ns%.Triage') and not text:find('ns%.ItemTooltipPresenter')
-            and not text:find('Obsidian Triage', 1, true),
-            'active module must not retain Triage consumers: ' .. path)
-    end
-end
+local tocText = toc:read('*a')
 toc:close()
+assert(tocText:find('Modules\\Bags\\Triage.lua', 1, true),
+    'TOC must retain Triage')
+assert(tocText:find('Modules\\Bags\\Triage\\TriagePersistence.lua', 1, true),
+    'TOC must retain Triage persistence')
 local history = {manual = {['id:123'] = 'KEEP'}, protected = {['id:123'] = true},
     notes = {['id:123'] = 'Preserved'}, preferences = {tooltipVerbosity = 'expanded'},
     unknown = {retained = true}}
@@ -43,5 +37,13 @@ assert(ArmoryPrototypeDB.triage == history and history.manual['id:123'] == 'KEEP
     and history.preferences.tooltipVerbosity == 'expanded' and history.unknown.retained)
 assert(ArmoryPrototypeDB.profiles.Archive.triage == profileHistory
     and layout.viewMode == 'triage' and layout.unknown == 'retained')
-assert(not ns.Triage and not ns.ItemTooltipPresenter)
-print('Triage retirement and historical-data preservation tests passed.')
+assert(loadfile('Modules/Bags/Triage/TriagePersistence.lua'))('ArmoryPrototype', ns)
+assert(loadfile('Modules/Bags/Triage.lua'))('ArmoryPrototype', ns)
+assert(ns.Triage and ns.Triage.CanAutoVendor)
+assert(ns.Triage:CanAutoVendor({id=456,quality=0,isLocked=false,hasNoValue=false})
+    == true, 'verified unprotected grey item remains vendor eligible')
+assert(ns.Triage:CanAutoVendor({id=123,quality=0,isLocked=true,hasNoValue=false})
+    == false, 'locked item must not be vendor eligible')
+assert(ns.Triage:CanAutoVendor({id=123,quality=nil,isLocked=false,hasNoValue=false})
+    == false, 'unknown quality must not be vendor eligible')
+print('Triage support and historical-data preservation tests passed.')

@@ -20,6 +20,7 @@ local layoutApplyPending=false
 local lastCaptureError
 local lastCaptureSucceeded=false
 local recentTimerDue
+local bagInteractionGeneration=0
 local function db()
  ArmoryPrototypeDB=ArmoryPrototypeDB or {}
  ArmoryPrototypeDB.inventoryUI=ArmoryPrototypeDB.inventoryUI or {mode='category',scale=1}
@@ -1508,6 +1509,7 @@ end
 local function nativeBagToggle()
  if handlingBagToggle then return end
  if not replacementActive() then return end
+ bagInteractionGeneration=bagInteractionGeneration+1
  handlingBagToggle=true
  local ok,err=pcall(function() W:Toggle() end)
  handlingBagToggle=false
@@ -1519,11 +1521,14 @@ local function nativeOpenAllBags(frame)
  if handlingBagToggle then return end
  if armoryBankOwnsBags() then closeNativeBags();return end
  if not replacementActive() then return end
+ bagInteractionGeneration=bagInteractionGeneration+1
+ local interactionGeneration=bagInteractionGeneration
  if not W:IsOpen() then
   W:Open()
   W.openedByInteraction=type(frame)=='table' and frame.GetName and frame:GetName() or true
  end
  local function closeNatives()
+  if bagInteractionGeneration~=interactionGeneration then return end
   if replacementActive() then closeNativeBags() end
  end
  if C_Timer and C_Timer.After then C_Timer.After(0,closeNatives) else closeNatives() end
@@ -1579,6 +1584,7 @@ local bindButton=CreateFrame('Button','ArmoryInventoryBindButton',UIParent)
 bindButton:RegisterForClicks('AnyUp')
 bindButton:SetScript('OnClick',function()
  if handlingBagToggle or not replacementActive() then return end
+ bagInteractionGeneration=bagInteractionGeneration+1
  handlingBagToggle=true
  local ok,err=pcall(function() W:Toggle() end)
  handlingBagToggle=false
