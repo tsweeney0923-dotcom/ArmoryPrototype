@@ -50,11 +50,30 @@ local function scheduleJunkSale()
             return
         end
         if not shown then return end
-        if type(C_MerchantFrame) ~= 'table' or type(C_MerchantFrame.SellAllJunkItems) ~= 'function' then
-            print('Armory QoL: native junk selling API unavailable; sale skipped.')
+        if type(C_Container) ~= 'table' or type(C_Container.GetContainerNumSlots) ~= 'function'
+            or type(C_Container.GetContainerItemInfo) ~= 'function'
+            or type(C_Container.UseContainerItem) ~= 'function' then
+            print('Armory QoL: bag APIs unavailable; junk sale skipped.')
             return
         end
-        C_MerchantFrame.SellAllJunkItems()
+        for bag = 0, 5 do
+            local countOK, count = pcall(C_Container.GetContainerNumSlots, bag)
+            count = countOK and safeNumber(count) or nil
+            if count then
+                for slot = 1, count do
+                    local itemOK, item = pcall(C_Container.GetContainerItemInfo, bag, slot)
+                    if itemOK and type(item) == 'table' then
+                        item.bag = bag
+                        item.slot = slot
+                        local safe = true
+                        if ns.Triage and ns.Triage.CanAutoVendor then
+                            safe = ns.Triage:CanAutoVendor(item)
+                        end
+                        if safe then pcall(C_Container.UseContainerItem, bag, slot) end
+                    end
+                end
+            end
+        end
     end)
 end
 local function autoRepair()

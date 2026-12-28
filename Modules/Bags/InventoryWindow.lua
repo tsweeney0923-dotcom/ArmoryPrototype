@@ -1509,8 +1509,9 @@ local function nativeBagToggle()
  if handlingBagToggle then return end
  if not replacementActive() then return end
  handlingBagToggle=true
- W:Toggle()
+ local ok,err=pcall(function() W:Toggle() end)
  handlingBagToggle=false
+ if not ok then error(err) end
  closeNativeBags()
 end
 -- Bank, vendor and other interactions open bags through OpenAllBags, not the toggles.
@@ -1579,8 +1580,9 @@ bindButton:RegisterForClicks('AnyUp')
 bindButton:SetScript('OnClick',function()
  if handlingBagToggle or not replacementActive() then return end
  handlingBagToggle=true
- W:Toggle()
+ local ok,err=pcall(function() W:Toggle() end)
  handlingBagToggle=false
+ if not ok then error(err) end
  closeNativeBags()
 end)
 local bindingsPending=false
