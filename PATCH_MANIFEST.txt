@@ -1,0 +1,47 @@
+ARMORY CAST BAR + UTILITY BAR - DEVELOPMENT REVIEW PACKAGE
+
+Base: ArmoryPrototype-main (2).zip (Shared Lua 4.0 main snapshot)
+Preserved Cast Bar branch: ArmoryPrototype-CastBar-Preserved.zip
+Status: SOURCE-LEVEL PROTOTYPE; DO NOT MERGE OR DEPLOY WITHOUT AGENT AND RETAIL REVIEW.
+
+FILES (relative to repository root):
+MODIFIED | ArmoryPrototype.toc | SHA256 9b30797ddcb308c773d713a5b04122a56030807187b3e26e0464b2586fc585e4
+MODIFIED | Core/ModuleManager.lua | SHA256 7a3e8c5a078a6d8461772cf6e6f56337c733a6cd4aae0ab6b34c2dde74e632b4
+MODIFIED | Modules/CastBars/CastBarBlizzard.lua | SHA256 c6fc5fd71a2ba37b046b86926dcb80ed8ab1c7e9c2caad01b86afeade62c9128
+MODIFIED | Modules/CastBars/CastBarManager.lua | SHA256 d5cf6a4baf57352b565af19c7aedceed292860e4b55ffe8cd871fad87edfae72
+NEW | Modules/UtilityBar/UtilityBar.lua | SHA256 5c571b67e6d9bf6ab370fbdd5519c6ce6d8c441d228683c6e63c0c9ed2f4c673
+MODIFIED | UI/SettingsPanel.lua | SHA256 a00e9f7e4597edb383cf7cc911b87a184c13edb6f49769dee0e63ffe2821567d
+NEW | tests/utility_bar.lua | SHA256 0284559fa59a89e3605716a7d064207dfac75f5a4f0d99917552091eb411cec8
+
+IMPLEMENTED:
+- CastBarBlizzard: alpha-only native ownership, no event unregistration.
+- CastBarManager: player suppression delegated to the bridge.
+- UtilityBar: capped discovery, profile-named preferences, manual item ID, favorites, exclusions, primary/drawer, secure action templates.
+- SettingsPanel: Utility Bar navigation, discovery toggles, item ID management.
+- ModuleManager: Utility Bar enablement under existing module authority.
+- LayoutManager: movable UtilityBar registration.
+- Shared4: UtilityBar service registered for discovery.
+
+TESTS RUN:
+- Lua 5.4 syntax compilation: five changed Lua files passed.
+- Utility Bar state test: passed under Lua 5.4 (no WoW client).
+- TOC validation: passed, 128 Lua references.
+- Public API contract script: blocked by missing baseline Core/ProfileManager.lua in the source ZIP; not a pass.
+- Retail in-game and secure-action testing: NOT RUN.
+- Full existing Lua regression suite: NOT RUN.
+
+KNOWN GAPS / HOLD:
+- Secure item, toy and mount activation must be checked against actual Retail behavior and Blizzard source.
+- Toy discovery may be unavailable if C_ToyBox.GetToyIDs is not provided; fail closed.
+- Manual reordering, per-entry enablement UI, robust combat state driver handling, and complete reset/profile integration are not implemented.
+- Castbar alpha-only approach requires login, reload, profile, combat, interruption and channel acceptance testing.
+- Existing saved profile data is not migrated.
+- Utility Bar is a development candidate, NOT a release-ready implementation.
+
+INTEGRATION:
+1. Have agent verify branch is feature/castbar-utility-integration at expected main ancestry.
+2. Back up all replacement paths and inspect differences before copying.
+3. Copy only listed paths; never overwrite unreviewed newer changes.
+4. Run complete Lua tests, syntax, TOC, API, Settings, CastBar and secure-action mocks.
+5. Test in Retail development installation only after source review; do not deploy automatically.
+6. Keep PR unmerged until remaining gaps are resolved.

@@ -7,6 +7,8 @@ local rebaselineAfterBank=false
 local pushHints={}
 local queueToken=0
 local captureQueued=false
+local liveSnapshotAvailable=false
+local lastCaptureFailed=false
 local function secret(v) return type(issecretvalue)=='function' and issecretvalue(v)==true end
 local function safe(v) if secret(v) then return nil end return v end
 local function root()
@@ -91,6 +93,72 @@ local function itemBinding(bag,slot,equipment)
   if success and type(value)=='boolean' and not secret(value) then warbound=value end
  end
  return bound,warbound
+end
+local equipmentSetErrorReported=false
+local equipmentVisualErrors={}
+local function equipmentVisual(name,fn,slot)
+ if type(fn)~='function' then return nil end
+ local ok,value=pcall(fn,'player',slot)
+ if not ok then
+  if not equipmentVisualErrors[name] then
+   equipmentVisualErrors[name]=true
+   print('Armory: Could not read equipped item '..name..': '..tostring(value))
+  end
+  return nil
+ end
+ return safe(value)
+end
+local function equipmentSetMembership(bag,slot)
+ if type(C_Container.GetContainerItemEquipmentSetInfo)~='function' then return nil end
+ local ok,value,names=pcall(C_Container.GetContainerItemEquipmentSetInfo,bag,slot)
+ if not ok then
+  if not equipmentSetErrorReported then
+   equipmentSetErrorReported=true
+   print('Armory: Could not read equipment-set membership: '..tostring(value))
+  end
+  return nil
+ end
+ if not secret(value) and type(value)=='boolean' then
+  if value and not secret(names) and type(names)=='string' and names~='' then
+   return value,names
+  end
+  return value
+ end
+ return nil
+end
+local questInfoErrorReported=false
+local function questItemStatus(bag,slot)
+ if type(C_Container.GetContainerItemQuestInfo)~='function' then return nil end
+ local ok,info=pcall(C_Container.GetContainerItemQuestInfo,bag,slot)
+ if not ok then
+  if not questInfoErrorReported then
+   questInfoErrorReported=true
+   print('Armory: Could not read item quest information: '..tostring(info))
+  end
+  return nil
+ end
+ if secret(info) or type(info)~='table'
+  or secret(info.isQuestItem) or secret(info.questID) or secret(info.isActive) then return nil end
+ if info.isQuestItem==true or info.questID~=nil or info.isActive==true then return true end
+ if info.isQuestItem==false and info.isActive==false then return false end
+ return nil
+end
+local upgradeErrorReported=false
+local function canUpgradeItem(bag,slot)
+ if type(ItemLocation)~='table' or type(ItemLocation.CreateFromBagAndSlot)~='function'
+  or type(C_ItemUpgrade)~='table' or type(C_ItemUpgrade.CanUpgradeItem)~='function' then return nil end
+ local ok,location=pcall(ItemLocation.CreateFromBagAndSlot,ItemLocation,bag,slot)
+ if not ok or secret(location) or not location then return nil end
+ local success,value=pcall(C_ItemUpgrade.CanUpgradeItem,location)
+ if not success then
+  if not upgradeErrorReported then
+   upgradeErrorReported=true
+   print('Armory: Could not read item upgrade eligibility: '..tostring(value))
+  end
+  return nil
+ end
+ if not secret(value) and type(value)=='boolean' then return value end
+ return nil
 end
 local function addTotal(totals,itemSignature,count)
  if not itemSignature or not isPositiveInteger(count) then return false end
@@ -283,6 +351,11 @@ function D:GetCharacter(key)
 end
 function D:GetCurrent() return self:GetCharacter(self:GetKey()) end
 function D:IsCapturePending() return captureQueued end
+function D:GetBagSnapshot()
+ local current=self:GetCurrent()
+ if not current or type(current.bags)~='table' then return nil end
+ return current.bags, captureQueued or not liveSnapshotAvailable or lastCaptureFailed
+end
 function D:IsRecentTrackingEnabled()
  local cfg=ArmoryPrototypeDB and ArmoryPrototypeDB.inventoryUI
  return type(cfg)~='table' or cfg.recentTrackingEnabled~=false
@@ -312,7 +385,7 @@ function D:Capture()
  local snapshot={}
  for field,value in pairs(old) do snapshot[field]=value end
  snapshot.name=safe(UnitName('player'));snapshot.realm=safe(GetRealmName())
- snapshot.class=select(2,UnitClass('player'));snapshot.updated=time();snapshot.bags={}
+ snapshot.class=select(2,UnitClass('player'));snapshot.updated=time();snapshot.bags={};snapshot.equipped={}
  snapshot.professions={}
  if type(old.professions)=='table' then
   for field,value in pairs(old.professions) do snapshot.professions[field]=value end
@@ -361,8 +434,8 @@ function D:Capture()
      invalidateTracking(old)
      return false,'invalid-bag-item-record'
     end
-    local fieldsOK,id,count,icon,name,link,quality=pcall(function()
-     return item.itemID,item.stackCount,item.iconFileID,item.itemName,item.hyperlink,item.quality
+    local fieldsOK,id,count,icon,name,link,quality,hasNoValue,containerBound=pcall(function()
+     return item.itemID,item.stackCount,item.iconFileID,item.itemName,item.hyperlink,item.quality,item.hasNoValue,item.isBound
     end)
     if not fieldsOK then
      invalidateTracking(old)
@@ -373,17 +446,22 @@ function D:Capture()
      invalidateTracking(old)
      return false,'incomplete-item-quantity'
     end
-    icon,name,link,quality=safe(icon),safe(name),safe(link),safe(quality)
+    icon,name,link,quality,hasNoValue=safe(icon),safe(name),safe(link),safe(quality),safe(hasNoValue)
     if not link and type(C_Container.GetContainerItemLink)=='function' then
      local linkOK,containerLink=pcall(C_Container.GetContainerItemLink,bag,slot)
      if linkOK then link=safe(containerLink) end
     end
     local identity,guid=self:GetLiveItemIdentity(bag,slot,id,link)
     local bound,warbound=itemBinding(bag,slot,false)
+    if bound==nil and not secret(containerBound) and type(containerBound)=='boolean' then bound=containerBound end
+    local inEquipmentSet,equipmentSetNames=equipmentSetMembership(bag,slot)
+    local canUpgrade=canUpgradeItem(bag,slot)
+    local questItem=questItemStatus(bag,slot)
     local itemSignature=signature(id,link)
-    slots[slot]={id=id,count=count,icon=icon,name=name,link=link,quality=quality,guid=guid,
+    slots[slot]={id=id,count=count,icon=icon,name=name,link=link,quality=quality,hasNoValue=hasNoValue,guid=guid,
      signature=itemSignature,identity=identity,bindStatus=bound and 'BOUND' or (warbound and 'WARBOUND' or nil),
-     warbound=warbound}
+     isBound=bound,warbound=warbound,inEquipmentSet=inEquipmentSet,equipmentSetNames=equipmentSetNames,
+     canUpgrade=canUpgrade,questItem=questItem}
     if not itemSignature then
      trackingComplete=false
     else
@@ -420,6 +498,10 @@ function D:Capture()
       local captured={identity=identity,guid=guid,signature=itemSignature,count=1,link=link,id=validID,
        order=1000+slot,bindStatus=bound and 'BOUND' or (warbound and 'WARBOUND' or nil),
        warbound=warbound}
+      local icon=equipmentVisual('icon',GetInventoryItemTexture,slot)
+      local quality=equipmentVisual('quality',GetInventoryItemQuality,slot)
+      snapshot.equipped[slot]={id=validID,link=link,icon=icon,quality=quality,guid=guid,
+       identity=identity,signature=itemSignature,isBound=bound,warbound=warbound}
       owned[identity]=captured
       ownedOrder[#ownedOrder+1]=captured
      end
@@ -449,8 +531,15 @@ function D:Capture()
  characters[key]=snapshot
  local cache=root()
  cache.revision=(type(cache.revision)=='number' and cache.revision or 0)+1
- if ns.EnhancedQoL and ns.EnhancedQoL.Refresh then ns.EnhancedQoL:Refresh() end
  return true
+end
+local captureSnapshot=D.Capture
+function D:Capture()
+ local ok,reason=captureSnapshot(self)
+ if ok then liveSnapshotAvailable=true end
+ lastCaptureFailed=not ok
+ if ns.EnhancedQoL and ns.EnhancedQoL.Refresh then ns.EnhancedQoL:Refresh() end
+ return ok,reason
 end
 function D:GetItems(key)
  if secret(key) then return {} end
@@ -468,12 +557,35 @@ function D:GetItems(key)
    items[#items+1]={bag=bag,slot=slot,id=item.id,count=item.count,icon=item.icon,
     name=item.name,link=item.link,quality=item.quality,guid=guid,
     signature=itemSignature,identity=identity,
-    bindStatus=item.bindStatus,warbound=item.warbound,
+    bindStatus=item.bindStatus,isBound=safe(item.isBound),warbound=item.warbound,
+    inEquipmentSet=safe(item.inEquipmentSet),equipmentSetNames=safe(item.equipmentSetNames),
+    canUpgrade=safe(item.canUpgrade),questItem=safe(item.questItem),
     enchanting=c.professions and c.professions.enchanting==true,
     offline=key and key~=self:GetKey()}
   end
  end
  table.sort(items,function(a,b) if a.bag~=b.bag then return a.bag<b.bag end return a.slot<b.slot end)
+ return items
+end
+function D:GetEquippedItems(key)
+ if secret(key) then return {} end
+ local character=self:GetCharacter(key or self:GetKey())
+ local equipment=character and character.equipped
+ if secret(equipment) or type(equipment)~='table' then return {} end
+ local items={}
+ for slot,item in pairs(equipment) do
+  if isPositiveInteger(slot) and slot<=19 and not secret(item) and type(item)=='table'
+   and isPositiveInteger(safe(item.id)) then
+   local facts=ns.ItemClassification and ns.ItemClassification:GetItemFacts(item)
+   items[#items+1]={id=item.id,link=safe(item.link),icon=safe(item.icon),
+    quality=safe(item.quality) or (facts and safe(facts.quality)),
+    name=facts and safe(facts.itemName),count=1,equipped=true,equipmentSlot=slot,
+    guid=safe(item.guid),identity=safe(item.identity),
+    signature=safe(item.signature),isBound=safe(item.isBound),warbound=safe(item.warbound),
+    offline=key and key~=self:GetKey()}
+  end
+ end
+ table.sort(items,function(a,b) return a.equipmentSlot<b.equipmentSlot end)
  return items
 end
 function D:GetNewItems(key,maxAge)
@@ -575,13 +687,19 @@ function D:SearchAll(term)
 end
 local event=CreateFrame('Frame')
 for _,e in ipairs({'PLAYER_ENTERING_WORLD','BAG_UPDATE_DELAYED','PLAYER_REGEN_ENABLED',
- 'PLAYER_EQUIPMENT_CHANGED','ITEM_PUSH','BANKFRAME_OPENED','BANKFRAME_CLOSED'}) do
+ 'PLAYER_EQUIPMENT_CHANGED','EQUIPMENT_SETS_CHANGED','QUEST_LOG_UPDATE','ITEM_PUSH','BANKFRAME_OPENED','BANKFRAME_CLOSED'}) do
  event:RegisterEvent(e)
 end
 local function queue(delay)
  queueToken=queueToken+1
  local token=queueToken
  captureQueued=true
+ if ns.EnhancedQoL and ns.EnhancedQoL.Refresh then ns.EnhancedQoL:Refresh() end
+ if not C_Timer or type(C_Timer.After)~='function' then
+  print('Armory: Inventory scan timer unavailable; attempting an immediate scan.')
+  D:Capture()
+  return
+ end
  C_Timer.After(delay or .5,function()
   if token~=queueToken then return end
   captureQueued=false

@@ -1,0 +1,43 @@
+local _,ns=...
+
+-- Sources and priority rationale are recorded in docs/CASTBAR_UTILITYBAR.md.
+ns.UtilityClassificationData={
+ version=2,
+ categories={
+  HEALTH_POT={'healing'},MANA_POT={'mana'},FOOD={'food'},WATER={'drinks'},
+  COMBO_FOOD={'food','drinks'},MAGE_FOOD={'food','drinks'},FEAST={'feasts'},
+  HEARTHSTONE={'hearthstones'},BANDAGE={'healing'},BUFF={'buffs'},QUEST={'quest'},
+  UNKNOWN={'custom'},
+ },
+ items={
+  [241305]={category='HEALTH_POT',priority=10},
+  [241304]={category='HEALTH_POT',priority=20},
+  [271883]={category='HEALTH_POT',priority=30},
+  [271884]={category='HEALTH_POT',priority=40},
+  [258138]={category='HEALTH_POT'},
+  [211878]={category='HEALTH_POT'},[211879]={category='HEALTH_POT'},[211880]={category='HEALTH_POT'},
+  [241301]={category='MANA_POT',priority=10},[241300]={category='MANA_POT',priority=20},
+  [212239]={category='MANA_POT'},[212240]={category='MANA_POT'},[212241]={category='MANA_POT'},
+  [242296]={category='FOOD'},[242297]={category='WATER'},[260261]={category='WATER'},
+  [242303]={category='COMBO_FOOD'},[113509]={category='MAGE_FOOD'},[65499]={category='MAGE_FOOD'},
+  [242273]={category='FEAST'},[242745]={category='FEAST'},[275266]={category='FEAST'},
+  [6948]={category='HEARTHSTONE'},[110560]={category='HEARTHSTONE'},[140192]={category='HEARTHSTONE'},
+  [28585]={category='HEARTHSTONE'},[142298]={category='HEARTHSTONE'},
+  [64488]={category='HEARTHSTONE'},[93672]={category='HEARTHSTONE'},
+  [162973]={category='HEARTHSTONE'},[163045]={category='HEARTHSTONE'},
+  [165669]={category='HEARTHSTONE'},[165802]={category='HEARTHSTONE'},
+  [166746]={category='HEARTHSTONE'},[166747]={category='HEARTHSTONE'},
+  [168907]={category='HEARTHSTONE'},[172179]={category='HEARTHSTONE'},
+  [180290]={category='HEARTHSTONE'},[182773]={category='HEARTHSTONE'},
+  [183716]={category='HEARTHSTONE'},[184353]={category='HEARTHSTONE'},
+  [188952]={category='HEARTHSTONE'},[190196]={category='HEARTHSTONE'},
+  [190237]={category='HEARTHSTONE'},[200630]={category='HEARTHSTONE'},
+  [206195]={category='HEARTHSTONE'},[208704]={category='HEARTHSTONE'},
+  [228940]={category='HEARTHSTONE'},[263933]={category='HEARTHSTONE'},
+  [281136]={category='HEARTHSTONE'},[281615]={category='HEARTHSTONE'},
+ },
+ spells={
+  [1234768]='HEALTH_POT',[1295247]='HEALTH_POT',[1236648]='MANA_POT',[1262857]='HEALTH_POT',
+  [167152]='MAGE_FOOD',[1291791]='WATER',[1259656]='FEAST',[8690]='HEARTHSTONE',
+ },
+}

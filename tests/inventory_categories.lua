@@ -35,15 +35,39 @@ local itemData={
  [43]={class=8,subclass=0,name='Enhancement item'},
  [44]={class=3,subclass=0,name='Gem item'},
  [45]={class=15,subclass=2,name='Companion pet item'},
- [46]={class=15,subclass=0,name='Junk item'},
+ [46]={class=15,subclass=0,name='Miscellaneous item'},
  [47]={class=7,subclass=9,name='Unassigned herb'},
- [48]={name='Legacy collection'}
+ [48]={name='Legacy collection'},
+ [49]={class=2,subclass=7,name='Sword'},
+ [50]={class=4,subclass=0,name='Ring',equip='INVTYPE_FINGER'},
+ [51]={class=0,subclass=3,name='Flask'},
+ [52]={class=0,subclass=5,name='Food'},
+ [53]={class=1,subclass=0,name='Bag'},
+ [54]={class=4,subclass=0,name='Tool',equip='INVTYPE_PROFESSION_TOOL'},
+ [55]={class=4,subclass=0,name='Profession gear',equip='INVTYPE_PROFESSION_GEAR'},
+ [56]={class=7,subclass=18,name='Optional reagent'},
+ [57]={class=15,subclass=4,name='Toy'},
+ [58]={class=15,subclass=6,name='Mount equipment'},
+ [59]={class=9,subclass=9,name='Fishing recipe'},
+ [60]={class=5,subclass=0,name='Crafting reagent',crafting=true},
+ [61]={class=15,subclass=4,name='Thalassian Treatise on Blacksmithing'},
+ [62]={class=15,subclass=0,name='Glittering Phoenix Ember',quality=3},
+ [63]={class=15,subclass=0,name='A Rolled-Up Pillow',quality=1},
+ [64]={class=15,subclass=0,name='Pending item',pending=true},
+ [201712]={class=15,subclass=4,name='Notebook of Crafting Knowledge'},
+ [202011]={class=15,subclass=4,name='Elementally Charged Stone'},
+ [245763]={class=15,subclass=4,name='Thalassian Treatise on Blacksmithing'},
+ [259190]={class=15,subclass=4,name='Thalassian Whetstone'},
+ [274515]={class=15,subclass=4,name='Demystifyin Blacksmithing'}
 }
+for subclass=0,12 do
+ itemData[100+subclass]={class=16,subclass=subclass,name='Profession item'}
+end
 
 Enum={
  ItemClass={
   Consumable=0,Weapon=2,Gem=3,Armor=4,Reagent=5,Tradegoods=7,
-  ItemEnhancement=8,Recipe=9,Questitem=12,Miscellaneous=15,Battlepet=17
+  ItemEnhancement=8,Recipe=9,Questitem=12,Miscellaneous=15,Profession=16,Battlepet=17
  },
  ItemRecipeSubclass={
   Book=0,Leatherworking=1,Tailoring=2,Engineering=3,Blacksmithing=4,
@@ -56,14 +80,16 @@ C_Item={
  GetItemInfoInstant=function(id)
   local data=itemData[id]
   if not data then return nil end
-  return id,'Item type','Item subtype','',1,data.class,data.subclass
+  return id,'Item type','Item subtype',data.equip or '',1,data.class,data.subclass
  end,
  GetItemInfo=function(id)
   local data=itemData[id]
-  if not data then return nil end
-  return data.name,'item:'..id,2,1,1,'Trade Goods','Other',20,'',1
+  if not data or data.pending then return nil end
+  return data.name,'item:'..id,data.quality or 2,1,1,'Trade Goods','Other',20,'',1,0,
+   data.class,data.subclass,nil,nil,nil,data.crafting
  end
 }
+C_ToyBox={GetToyInfo=function(id) if id==57 then return 57,'Toy' end end}
 issecretvalue=function() return false end
 CreateFrame=function()
  return setmetatable({},{
@@ -85,7 +111,10 @@ ArmoryPrototypeDB={inventoryUI={
  }},
  profileGroups={Tester={Quest='Quality',Collections='Type'}}
 }}
-namespace.ProfileManager={GetActiveProfileName=function() return 'Tester' end}
+namespace.ProfileManager={
+ GetActiveProfileName=function() return 'Tester' end,
+ IsSharedProfile=function() return true end
+}
 
 local function loadAddonFile(path)
  local chunk,err=loadfile(path)
@@ -97,6 +126,10 @@ loadAddonFile('Modules/Bags/InventoryCategories.lua')
 loadAddonFile('Modules/Bags/CategoryEngine.lua')
 
 local categories=namespace.InventoryCategories
+assert(categories:SetLayoutOption('itemsPerRow', 8),
+ 'shared profile inventory layout should save without confirmation')
+assert(categories:SetBankLayoutOption('Warband','itemsPerRow', 7),
+ 'shared profile bank layout should save without confirmation')
 assert(categories:GetLayoutSettings().recentCategory == true)
 assert(categories:GetLayoutSettings().recentDuration == 600)
 assert(categories:SetLayoutOption('recentLabels', true))
@@ -143,6 +176,22 @@ end
 local function categoryFor(id,name,quality)
  return categories:Classify({id=id,name=name,quality=quality})
 end
+expect(categories:Classify({id=29,inEquipmentSet=true}),'Equipment Sets','equipment-set membership')
+expect(categories:Classify({id=29,equipped=true,inEquipmentSet=true,canUpgrade=true}),
+ 'Equipped Gear','equipped items take precedence over set and upgrade flags')
+expect(categories:Classify({id=11,equipped=true}),'Manual','explicit assignment takes priority')
+expect(categories:Classify({id=29,inEquipmentSet=true,canUpgrade=true}),'Equipment Sets','set priority')
+expect(categories:Classify({id=29,canUpgrade=true}),'Upgrade Candidates','verified upgrade eligibility')
+expect(categories:Classify({id=29,questItem=true,inEquipmentSet=true}),'Quest Items','live quest status takes priority')
+expect(categories:Classify({id=29,inEquipmentSet=false}),'Armor','non-set equipment')
+expect(categories:Classify({id=999,inEquipmentSet=true}),'Equipment Sets','known set with pending metadata')
+expect(categories:Classify({id=31,inEquipmentSet=true}),'Quest Items','explicit quest assignment takes priority')
+for _,id in ipairs({201712,202011,245763,259190,274515}) do
+ expect(categories:Classify({id=id}),'Profession Knowledge','verified knowledge item '..id)
+end
+expect(categories:Classify({id=61}),'Miscellaneous','item name alone must not imply knowledge')
+expect(categories:Classify({id=999,name='Thalassian Treatise on Blacksmithing'}),
+ 'Unclassified','unknown knowledge-like item must remain visible')
 
 local materialCategories={
  [11]='Crafting / Herbs',
@@ -158,8 +207,8 @@ local materialCategories={
  [21]='Crafting / Other Reagents',
  [22]='Crafting / Other Reagents',
  [42]='Crafting / Other Reagents',
- [43]='Crafting / Other Reagents',
- [44]='Crafting / Gems',
+ [43]='Enchantments',
+ [44]='Gems',
  [47]='Manual'
 }
 for id,expected in pairs(materialCategories) do
@@ -177,21 +226,137 @@ expect(categoryFor(38),'Recipes / Jewelcrafting','jewelcrafting recipe')
 expect(categoryFor(39),'Recipes / Leatherworking','leatherworking recipe')
 expect(categoryFor(40),'Recipes / Tailoring','tailoring recipe')
 expect(categoryFor(41),'Recipes / Cooking','cooking recipe')
+expect(categoryFor(59),'Recipes / Fishing','fishing recipe')
+expect(categoryFor(60),'Crafting Reagents','verified crafting reagent')
+local professionNames={
+ [0]='Blacksmithing','Leatherworking','Alchemy','Herbalism','Cooking','Mining','Tailoring',
+ 'Engineering','Enchanting','Fishing','Skinning','Jewelcrafting','Inscription'
+}
+for subclass=0,12 do
+ expect(categoryFor(100+subclass),'Profession / '..professionNames[subclass],
+  'profession subclass '..subclass)
+end
 expect(categoryFor(24),'Recipes / Other Professions','generic recipe')
 expect(categoryFor(25),'Recipes / Other Professions','unrequested profession recipe')
 expect(categoryFor(26),'Recipes / Other Professions','recipe missing subtype')
-expect(categoryFor(27),'Collections','mount collection')
+expect(categoryFor(27),'Mount-related Items','mount item')
+expect(categoryFor(58),'Mount-related Items','mount equipment')
+expect(categoryFor(57),'Toys','verified toy')
 expect(categoryFor(45),'Collections','companion pet collection')
 expect(categoryFor(28),'Collections','battle pet')
-expect(categoryFor(46),'Junk','junk subclass')
-expect(categoryFor(29),'Equipment','equipment class')
-expect(categoryFor(30),'Consumables','consumable class')
+expect(categoryFor(46),'Miscellaneous','non-grey junk subclass')
+expect(categoryFor(62),'Miscellaneous','rare miscellaneous junk subtype')
+expect(categoryFor(63),'Miscellaneous','common miscellaneous junk subtype')
+expect(categoryFor(64),'Miscellaneous','miscellaneous with pending quality')
+expect(categoryFor(62,nil,0),'Junk','grey quality takes precedence over subtype')
+local junkSearch=categories:CompileSearch('junk')
+local notJunkSearch=categories:CompileSearch('NOT junk')
+assert(not junkSearch({id=62,name='Junk',quality=3}), 'name must not override junk quality')
+assert(not junkSearch({id=63,quality=1}) and notJunkSearch({id=63,quality=1}))
+assert(not junkSearch({id=64}) and not notJunkSearch({id=64}),
+ 'unknown quality must match neither junk nor NOT junk')
+assert(junkSearch({id=62,link='item:62',quality=0}))
+assert(not junkSearch({id=62,link='item:62',quality=3}),
+ 'junk search must use each item record rather than a cached slot quality')
+assert(categories:AssignItem(62,'Junk') and categories:AssignItem(64,'Junk'))
+expect(categoryFor(62),'Miscellaneous','non-grey manual junk assignment')
+expect(categoryFor(64),'Miscellaneous','unknown-quality manual junk assignment')
+assert(categories:GetCategoryConfig().assignments[62]=='Junk'
+ and categories:GetCategoryConfig().assignments[64]=='Junk',
+ 'ineligible assignments must remain saved')
+local custom=categories:GetCategoryConfig().custom
+custom[#custom+1]={name='Junk',rule='name:glittering phoenix',priority=100}
+expect(categoryFor(62),'Miscellaneous','non-grey legacy custom junk rule')
+expect(categoryFor(62,nil,0),'Junk','grey manual junk assignment')
+assert(categories:UnassignItem(62))
+expect(categoryFor(62,nil,0),'Junk','grey legacy custom junk rule')
+custom[#custom]=nil
+assert(categories:UnassignItem(64))
+itemData[64].pending=false
+itemData[64].quality=0
+categories:InvalidateSearchMetadata(64)
+expect(categoryFor(64),'Junk','resolved grey quality')
+assert(categories:CompileSearch('junk')({id=64}), 'resolved grey quality must match junk search')
+expect(categoryFor(29),'Armor','armor class')
+expect(categoryFor(30),'Potions','potion subclass')
+expect(categoryFor(49),'Weapons','weapon class')
+expect(categoryFor(50),'Accessories','accessory equip slot')
+expect(categoryFor(51),'Flasks','flask subclass')
+expect(categoryFor(52),'Food and Drink','food subclass')
+expect(categoryFor(53),'Containers','container class')
+expect(categoryFor(54),'Profession Tools','profession tool slot')
+expect(categoryFor(55),'Profession Equipment','profession equipment slot')
+expect(categoryFor(56),'Optional Reagents','optional reagent subclass')
 expect(categoryFor(31),'Quest Items','legacy assignment')
 expect(categoryFor(32),'Miscellaneous','miscellaneous class')
 expect(categoryFor(999,nil,0),'Junk','cached poor quality')
-expect(categoryFor(999),'Miscellaneous','missing metadata')
-expect(categories:Classify({}),'Miscellaneous','missing item ID')
+expect(categoryFor(999),'Unclassified','missing metadata')
+expect(categories:Classify({}),'Unclassified','missing item ID')
+local unresolved={id=999,name='Unresolved'}
+expect(categories:Group({unresolved}).Unclassified[1],unresolved,'unresolved item stays visible')
+assert(not categories:SetHidden('Unclassified',true),'unclassified items must remain visible')
 expect(categories:GetGroupBy('Quest Items'),'Quality','legacy group-by setting')
+
+do
+ local rule='search: name:reagent AND quality>=rare AND NOT name:cloth'
+ assert(categories:ValidateRule(rule))
+ for _,invalid in ipairs({'search:', 'search: AND name:ore', 'search: name:ore OR',
+  'search: name:ore AND NOT', 'search: quality>=unknown', 'search: unknown:value'}) do
+  assert(not categories:ValidateRule(invalid), 'invalid rule must be rejected: '..invalid)
+ end
+ assert(categories:CreateCategory('Rare Reagents',rule))
+ assert(categories:SetPriority('Rare Reagents',10))
+ assert(categories:CreateCategory('Ore or Gems','search: name:ore OR name:jewel'))
+ assert(categories:SetPriority('Ore or Gems',5))
+ assert(categories:PreviewImport(categories:ExportConfig()),'compound rules should survive export validation')
+ expect(categoryFor(13,'Ore reagent',3),'Rare Reagents','higher-priority compound rule')
+ expect(categoryFor(13,'Ore reagent',2),'Ore or Gems','OR rule fallback')
+ expect(categoryFor(12,'Cloth reagent',3),'Crafting / Cloth','NOT excludes matching item')
+ expect(categoryFor(11,'Herb reagent',3),'Manual','manual assignment wins over compound rule')
+ local count,samples=categories:PreviewRule(rule,{
+  {id=13,name='Ore reagent',quality=3},
+  {id=12,name='Cloth reagent',quality=3},
+  {id=999,name='Unresolved reagent'}
+ })
+ assert(count==1 and samples[1]=='Ore reagent', 'preview must use the saved rule semantics')
+ assert(categories:CreateCategory('Not Rare','search: NOT quality>=rare'))
+ expect(categoryFor(999,'Unknown'),'Unclassified','unknown quality must not match NOT quality')
+ assert(categories:DeleteCategory('Not Rare'))
+ assert(categories:DeleteCategory('Ore or Gems'))
+ assert(categories:DeleteCategory('Rare Reagents'))
+end
+expect(categories:GroupKey({inEquipmentSet=true,equipmentSetNames='Tank, Damage'},nil,'Equipment Set'),
+ 'Tank, Damage','equipment-set labels use Blizzard metadata')
+expect(categories:GroupKey({inEquipmentSet=true},nil,'Equipment Set'),'Unknown',
+ 'missing equipment-set names remain visible')
+expect(categories:GroupKey({inEquipmentSet=false,equipmentSetNames='Old Set'},nil,'Equipment Set'),
+ 'Unknown','unverified set names are not used')
+expect(categories:GroupKey({},nil,'Quality'),'Unknown','missing quality must not be presented as common')
+expect(categories:GroupKey({quality=1},nil,'Quality'),'Common','known common quality')
+
+local originalProfileName=namespace.ProfileManager.GetActiveProfileName
+local selectedProfile='Tester'
+namespace.ProfileManager.GetActiveProfileName=function() return selectedProfile end
+namespace.ProfileManager.Initialize=function()
+ return {profiles={Tester={},Other={},Locked={protected=true},Default={}}}
+end
+assert(categories:SetPreviewGroupBy('Preview Test','Equipment Set'))
+selectedProfile='Other'
+expect(categories:GetGroupBy('Preview Test'),'None','group preview must not leak between profiles')
+assert(categories:ApplyPreview())
+assert(ArmoryPrototypeDB.inventoryUI.profileGroups.Other['Preview Test']==nil)
+selectedProfile='Locked'
+assert(categories:SetPreviewGroupBy('Preview Test','Quality'))
+assert(not categories:ApplyPreview(),'protected profiles must reject group changes')
+selectedProfile='Default'
+assert(not categories:ApplyPreview(),'default profile must reject group changes')
+selectedProfile='Tester'
+expect(categories:GetGroupBy('Preview Test'),'Equipment Set','original profile retains its preview')
+assert(categories:ApplyPreview())
+expect(ArmoryPrototypeDB.inventoryUI.profileGroups.Tester['Preview Test'],'Equipment Set',
+ 'group preview saves to its own profile')
+namespace.ProfileManager.GetActiveProfileName=originalProfileName
+namespace.ProfileManager.Initialize=nil
 
 local names=categories:GetAllNames()
 local nameCounts={}
@@ -217,7 +382,7 @@ expect(categories:Group({{id=31}}).Miscellaneous[1].id,31,'hidden legacy categor
 do
  local oldInfo=C_Item.GetItemInfo
  local calls,loaded=0,false
- Enum.ItemBind={OnEquip=2,ToWoWAccount=7,ToBnetAccount=8,ToBnetAccountUntilEquipped=9}
+ Enum.ItemBind={OnAcquire=1,OnEquip=2,OnUse=3,ToWoWAccount=7,ToBnetAccount=8,ToBnetAccountUntilEquipped=9}
  EXPANSION_NAME9='Dragonflight'
  C_Item.GetItemInfo=function(id)
   if id==9000 or id=='item:9000' then
@@ -232,6 +397,10 @@ do
  C_Item.GetDetailedItemLevelInfo=function(id) if id=='item:9000' then return 225 end end
  local armor={id=9000,link='item:9000',name='Dragon Armor',quality=4}
  local cached={id=9000,link='item:9000',name='Dragon Armor',quality=4,offline=true}
+ expect(categories:Classify({id=9000,link='item:9000',isBound=false}),'Bind on Equip','unbound BoE')
+ expect(categories:Classify({id=9000,link='item:9000',isBound=true}),'Soulbound','bound BoE')
+ expect(categories:Classify({id=9000,link='item:9000',isBound=true,warbound=true}),'Warbound','warbound precedence')
+ expect(categories:Classify(armor),'Armor','unknown binding remains ordinary armor')
  local indicators=categories:CompileIndicators({
   indicatorItemLevel=true,indicatorBoe=true,indicatorBoa=true,
   indicatorWarbound=true,indicatorQuest=true,indicatorJunk=true

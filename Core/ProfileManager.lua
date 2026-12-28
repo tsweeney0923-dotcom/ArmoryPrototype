@@ -157,6 +157,7 @@ local function DefaultConfiguration()
         },
         actionBars = actionBars,
         castBars = castBars,
+        utilityBar = ns.UtilityBar and ns.UtilityBar:GetDefaultConfig() or nil,
         questTracker = {
             preferredEngine = 'blizzard',
         },
@@ -238,6 +239,9 @@ function manager:CreateProfile(name, sourceName)
     sourceName = sourceName or 'Default'
     local source = profiles[sourceName]
     if not source then return false, 'Source profile not found.' end
+    if sourceName ~= 'Default' and ns.UtilityBar and ns.UtilityBar.GetProfileConfig then
+        ns.UtilityBar:GetProfileConfig(sourceName)
+    end
     local settings = sourceName == 'Default'
         and DefaultConfiguration()
         or SanitizeProfileConfiguration(source.settings)
@@ -266,6 +270,9 @@ function manager:UpdateProfileSettings(name, settings)
     if profile.protected then return false, 'Protected profile.' end
     local updated = DeepCopy(settings)
     local existing = type(profile.settings) == 'table' and profile.settings or {}
+    if updated.utilityBar == nil and existing.utilityBar ~= nil then
+        updated.utilityBar = DeepCopy(existing.utilityBar)
+    end
     if existing.enhancedQoLPlus ~= nil then
         updated.enhancedQoLPlus = DeepCopy(existing.enhancedQoLPlus)
     end
@@ -289,6 +296,7 @@ function manager:RenameProfile(oldName, newName)
     if ProfileNameExists(profiles, newName, oldName) then return false, 'Profile already exists.' end
     local profile = profiles[oldName]
     if profile.protected then return false, 'Protected profile.' end
+    if ns.UtilityBar and ns.UtilityBar.GetProfileConfig then ns.UtilityBar:GetProfileConfig(oldName) end
     local dismissed = system.sharedEditPromptDismissed
     dismissed[newName] = dismissed[oldName]
     dismissed[oldName] = nil
@@ -452,6 +460,7 @@ local function CaptureConfiguration()
         layoutGrid = DeepCopy(db.layoutGrid or {}),
         actionBars = DeepCopy(db.actionBars or {}),
         castBars = DeepCopy(db.castBars or {}),
+        utilityBar = ns.UtilityBar and DeepCopy(ns.UtilityBar:GetConfig()) or nil,
         questTracker = DeepCopy(db.questTracker or {}),
         whispers = CaptureWhisperPrefs(db.whispers),
         priorityMode = db.priorityMode or 'recommended',
@@ -489,7 +498,7 @@ local function CaptureLayoutConfiguration(existing)
     result.layoutGrid = DeepCopy(db.layoutGrid or {})
     if type(db.minimapModule) == 'table' then
         if type(result.minimapModule) ~= 'table' then result.minimapModule = {} end
-        CopyLayoutFields(result.minimapModule, db.minimapModule, {'x', 'y', 'customPosition'})
+        CopyLayoutFields(result.minimapModule, db.minimapModule, {'x', 'y', 'customPosition', 'shape', 'followTheme'})
     end
     if type(db.actionBars) == 'table' then
         if type(result.actionBars) ~= 'table' then result.actionBars = {} end
@@ -527,27 +536,21 @@ local function CaptureLayoutConfiguration(existing)
     return result
 end
 
-function manager:SaveCurrentToProfile(name, confirmedShared)
+function manager:SaveCurrentToProfile(name)
     if name == 'Default' then
         return false, 'Default is read-only. Create a copy to customize.'
     end
 
     local profile = self:Initialize().profiles[name]
     if not profile or profile.protected then return false, 'Profile not editable.' end
-    if self:IsSharedProfile(name) and not confirmedShared then
-        return false, 'Shared profile: confirm changes or create an independent copy.'
-    end
     local configuration = CaptureLayoutConfiguration(profile.settings)
     return self:UpdateProfileSettings(name, configuration)
 end
 
-function manager:SaveModulePreferences(name, preferences, confirmedShared)
+function manager:SaveModulePreferences(name, preferences)
     if name == 'Default' then return false, 'Default is read-only.' end
     local profile = self:Initialize().profiles[name]
     if not profile or profile.protected then return false, 'Profile not editable.' end
-    if self:IsSharedProfile(name) and not confirmedShared then
-        return false, 'Shared profile: confirm changes or create an independent copy.'
-    end
     if type(preferences) ~= 'table' then return false, 'Invalid module preferences.' end
     if type(profile.settings) ~= 'table' then return false, 'Invalid profile settings.' end
     local saved = profile.settings.modules
@@ -639,6 +642,7 @@ function manager:ApplyProfile(name)
         db.bankWindowPos = nil
         if type(db.minimapModule) == 'table' then
             db.minimapModule.x, db.minimapModule.y, db.minimapModule.customPosition = nil, nil, false
+            db.minimapModule.shape, db.minimapModule.followTheme = 'Circle', nil
         end
         if ns.MinimapModule and ns.MinimapModule.ResetPosition then
             ns.MinimapModule:ResetPosition()
@@ -659,6 +663,12 @@ function manager:ApplyProfile(name)
         if type(cfg.minimapModule) == 'table' then
             if type(db.minimapModule) ~= 'table' then db.minimapModule = {} end
             CopyLayoutFields(db.minimapModule, cfg.minimapModule, {'x', 'y', 'customPosition'})
+            if cfg.minimapModule.shape == 'Circle' or cfg.minimapModule.shape == 'Square' then
+                db.minimapModule.shape = cfg.minimapModule.shape
+            end
+            if type(cfg.minimapModule.followTheme) == 'boolean' then
+                db.minimapModule.followTheme = cfg.minimapModule.followTheme
+            end
         end
         if type(cfg.layouts) == 'table' then ReplaceTable('layouts', cfg.layouts) end
         ReplaceTable('layoutGrid', cfg.layoutGrid)
@@ -684,6 +694,7 @@ function manager:ApplyProfile(name)
     end
     lastAppliedProfile = name
     ApplySavedLayouts()
+    if ns.MinimapModule and ns.MinimapModule.RefreshProfile then ns.MinimapModule:RefreshProfile() end
     if ns.ScaleManager then
         ns.ScaleManager:DiscardPreview()
         ns.ScaleManager:RefreshFrames(false)
@@ -693,6 +704,13 @@ function manager:ApplyProfile(name)
         if ns.CastBars.Initialize then ns.CastBars:Initialize() end
         if ns.CastBars.SyncBlizzardOwnership then ns.CastBars:SyncBlizzardOwnership('profile-apply') end
         if ns.CastBars.RefreshAll then ns.CastBars:RefreshAll() end
+    end
+    if self:GetActiveProfileName() == name and ns.UtilityBar then
+        if ns.UtilityBar.OnProfileChanged then ns.UtilityBar:OnProfileChanged()
+        else
+            ns.UtilityBar:Discover()
+            ns.UtilityBar:Refresh()
+        end
     end
     if self:GetActiveProfileName() == name
         and ns.InventoryWindow and ns.InventoryWindow.ApplyLayoutSettings then
@@ -794,6 +812,9 @@ function manager:ResetProfile(name, confirmed)
         for _, field in ipairs({'profilePositions', 'profileLayouts', 'characterBankLayouts', 'warbandBankLayouts'}) do
             if type(inventory[field]) == 'table' then inventory[field][name] = nil end
         end
+    end
+    if ns.UtilityBar and ns.UtilityBar.GetDefaultConfig then
+        cfg.utilityBar = ns.UtilityBar:GetDefaultConfig()
     end
     if self:GetActiveProfileName() == name then return self:ApplyProfile(name) end
     return true

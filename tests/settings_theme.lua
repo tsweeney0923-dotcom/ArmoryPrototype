@@ -135,6 +135,72 @@ assert(ns.OpenSettingsPage('Appearance', 'Themes'))
 local apply = assert(buttonStartingWith('Apply'))
 local resetPage = assert(buttonStartingWith('Reset Page'))
 
+local function closeEnough(actual, expected)
+    return math.abs(actual - expected) < 0.001
+end
+local backgroundPoints = window.themeBackground.points
+assert(backgroundPoints.TOPLEFT[4] == -6 and backgroundPoints.TOPLEFT[5] == 6
+    and backgroundPoints.BOTTOMRIGHT[4] == 6 and backgroundPoints.BOTTOMRIGHT[5] == -6,
+    'Settings artwork must extend beyond each edge of the window')
+local appearanceNav
+for _, widget in ipairs(widgets) do
+    if widget.navKind == 'category' and widget.caption:GetText() == 'Appearance' then
+        appearanceNav = widget
+        break
+    end
+end
+assert(appearanceNav, 'Appearance navigation item was not rendered')
+local navChild = appearanceNav:GetParent()
+local navScroll = navChild:GetParent()
+local footerText
+for _, widget in ipairs(widgets) do
+    if widget.parent == window and widget:GetText():find('^Addon Version:') then
+        footerText = widget
+        break
+    end
+end
+assert(footerText, 'Settings footer text was not rendered')
+local function assertChromeLayout(width, height)
+    window:SetSize(width, height)
+    local divider = (width + 12) * 371 / 1536 - 6
+    local header = (height + 12) * 127 / 1024 - 6
+    local footer = (height + 12) * 104 / 1024 - 6
+    local viewport = window.contentScroll.points
+    assert(closeEnough(viewport.TOPLEFT[4], divider + 16)
+        and closeEnough(viewport.TOPLEFT[5], -header - 14)
+        and closeEnough(viewport.BOTTOMRIGHT[5], footer + 20),
+        'content must remain clear of the artwork dividers during resizing')
+    assert(closeEnough(navScroll.points.TOPLEFT[5], -header - 12)
+        and closeEnough(navScroll.points.BOTTOMLEFT[5], footer + 10)
+        and navScroll.points.TOPLEFT[4] + navScroll:GetWidth() < divider,
+        'navigation must remain between the artwork dividers')
+    assert(appearanceNav:GetWidth() <= navChild:GetWidth()
+        and appearanceNav.caption:GetWidth() < appearanceNav:GetWidth(),
+        'navigation controls and labels must fit their resized sidebar')
+    local reset = assert(buttonStartingWith('Reset to Defaults'))
+    local closeButton = assert(buttonStartingWith('Close'))
+    local resetRight = reset.points.BOTTOMLEFT[4] + reset:GetWidth()
+    local actionsLeft = width + closeButton.points.BOTTOMRIGHT[4] - closeButton:GetWidth() - 8 - apply:GetWidth()
+        - 8 - resetPage:GetWidth()
+    assert(resetRight + 8 <= actionsLeft,
+        'footer controls must not overlap as the window is resized')
+    assert(closeButton.points.BOTTOMRIGHT[5] + closeButton:GetHeight() <= footer - 3,
+        'footer controls must remain below the artwork divider')
+    assert(navScroll:GetVerticalScroll() <= math.max(0, navChild:GetHeight() - navScroll:GetHeight()),
+        'navigation scroll must be clamped after resizing')
+end
+window.resizeHandle.scripts.OnDragStart(window.resizeHandle)
+assert(window.sizing == 'BOTTOMRIGHT')
+assertChromeLayout(1120, 820)
+assert(footerText:IsShown())
+assertChromeLayout(700, 600)
+navScroll:SetVerticalScroll(100000)
+assertChromeLayout(522, 400)
+assert(not footerText:IsShown(), 'footer text must yield space to actions in a narrow window')
+assertChromeLayout(1120, 820)
+assert(footerText:IsShown(), 'footer text must return when the window is widened')
+window.resizeHandle.scripts.OnDragStop(window.resizeHandle)
+
 local positionX, positionY = saved.settingsX, saved.settingsY
 UIParent:SetSize(800, 600)
 window:SetScale(1.5)
@@ -162,14 +228,14 @@ for _, name in ipairs({'Reset Page', 'Apply', 'Close', 'Reset to Defaults'}) do
     assert(button.height == 28)
 end
 local close = assert(buttonStartingWith('Close'))
-assert(close.points.BOTTOMRIGHT[4] == -18 and close.points.BOTTOMRIGHT[5] == 13)
+assert(close.points.BOTTOMRIGHT[4] <= -18)
 local resetPage = assert(buttonStartingWith('Reset Page'))
 assert(resetPage.points.RIGHT[2] == apply and apply.points.RIGHT[2] == close)
-assert(window.width - 18 - close.width - 8 - apply.width - 8 - resetPage.width >= 0,
+assert(window.width + close.points.BOTTOMRIGHT[4] - close.width - 8 - apply.width - 8 - resetPage.width >= 0,
     'all three lower footer buttons must fit inside a small window')
 local resetDefaults = assert(buttonStartingWith('Reset to Defaults'))
-assert(resetDefaults.points.BOTTOMLEFT[5] >= 13 + close.height,
-    'Reset to Defaults must occupy a separate non-overlapping footer row')
+assert(resetDefaults.points.BOTTOMLEFT[5] == close.points.BOTTOMRIGHT[5],
+    'footer actions must share the reserved footer row')
 UIParent:SetSize(1024, 720)
 window.scripts.OnEvent(window, 'DISPLAY_SIZE_CHANGED')
 assert(window.width * 1.5 < 1024 and window.height * 1.5 < 720,
@@ -186,8 +252,8 @@ local nestedLabel = nested:CreateFontString()
 nestedLabel.GetBottom = function() return -1250 end
 nestedLabel.GetRight = function() return 1800 end
 window:SetSize(900, 700)
-assert(window.contentScroll.scrollChild.height >= 1196
-    and window.contentScroll.scrollChild.width >= 1594,
+assert(window.contentScroll.scrollChild.height >= 1178
+    and window.contentScroll.scrollChild.width >= 1572,
     'content measurement must include visible nested controls and regions past parent bounds')
 local nestedScroll = CreateFrame('ScrollFrame', nil, nestedParent)
 nestedScroll:SetSize(80, 40)
@@ -199,8 +265,8 @@ local nestedChrome = CreateFrame('Frame', nil, nestedScroll)
 nestedChrome.GetBottom = function() return -1400 end
 nestedChrome.GetRight = function() return 1900 end
 window:SetSize(900, 701)
-assert(window.contentScroll.scrollChild.height >= 1346
-    and window.contentScroll.scrollChild.width >= 1694
+assert(window.contentScroll.scrollChild.height >= 1328
+    and window.contentScroll.scrollChild.width >= 1672
     and window.contentScroll.scrollChild.height < 2000
     and window.contentScroll.scrollChild.width < 2000,
     'nested scroll chrome must count without inflating bounds from its scrolling content')
@@ -330,24 +396,28 @@ ns.ModuleManager = nil
 assert(loadfile('UI/CategorySettings.lua'))('ArmoryPrototype', ns)
 local categoryEditable = true
 local categoryState = {priority = 0, sort = 'default', pinned = false,
-    hidden = false, collapsed = false, view = 'flat', group = 'None'}
+    hidden = false, collapsed = false, view = 'flat', group = 'None', rule = 'name:kept rule'}
 local pendingGroup
 ns.ArmoryCategorySelected = 'Test Category'
 ns.InventoryCategories = {
     CreateCategory = function() return false end,
     ActiveEditableProfile = function()
         if categoryEditable then return 'Layout A' end
-        return nil, 'Shared profile requires confirmation.'
+        return nil, 'Protected profiles are read-only.'
     end,
-    NeedsSharedLayoutConfirmation = function() return not categoryEditable end,
-    ConfirmSharedLayoutEditing = function() categoryEditable = true; return true end,
     CategoryExists = function() return true end,
     IsCustom = function() return true end,
     IsBuiltin = function() return false end,
     GetAllNames = function() return {'Test Category'} end,
     PreviewCategory = function() return 0, {} end,
     GetAssignments = function() return {101, 102} end,
-    GetRule = function() return 'name:kept rule' end,
+    GetRule = function() return categoryState.rule end,
+    ValidateRule = function(_, rule)
+        if rule == 'bad' then return false, 'Invalid rule.' end
+        return true
+    end,
+    PreviewRule = function() return 2, {'First', 'Second'} end,
+    SetRule = function(_, _, rule) categoryState.rule = rule; return true end,
     SORT_MODES = {'default', 'name', 'quality', 'count', 'ilvl'},
     GetPriority = function() return categoryState.priority end,
     SetPriority = function(_, _, value) categoryState.priority = value; return true end,
@@ -362,6 +432,7 @@ ns.InventoryCategories = {
     GetGroupBy = function() return pendingGroup or categoryState.group end,
     SetPreviewGroupBy = function(_, _, value) pendingGroup = value; return true end,
     ApplyPreview = function() categoryState.group = pendingGroup; pendingGroup = nil end,
+    DiscardPreview = function() pendingGroup = nil end,
     PreviewDescription = function() return 'Preview' end,
     GetLayoutSettings = function() return {categoryPresentation = categoryState.view} end,
     SetLayoutOption = function(_, key, value)
@@ -390,22 +461,56 @@ sort.scripts.OnClick(sort)
 menuCallbacks[3]()
 assert(categoryState.sort == 'quality')
 local group = assert(buttonStartingWith('Group By:'))
+local oldInventoryWindow, oldBankWindow = ns.InventoryWindow, ns.BankWindow
+local inventoryRefreshes, bankRefreshes = 0, 0
+ns.InventoryWindow = {Refresh = function() inventoryRefreshes = inventoryRefreshes + 1 end}
+ns.BankWindow = {Refresh = function() bankRefreshes = bankRefreshes + 1 end}
 group.scripts.OnClick(group)
 menuCallbacks[2]()
 assert(pendingGroup == 'Expansion' and categoryState.group == 'None',
     'category dropdown conversion must preserve Group By preview semantics')
+assert(inventoryRefreshes == 1 and bankRefreshes == 1,
+    'changing Group By must refresh open inventory and bank views')
+local cancelGroup = assert(buttonStartingWith('Cancel Group By Preview'))
+cancelGroup.scripts.OnClick(cancelGroup)
+assert(not pendingGroup and categoryState.group == 'None'
+    and inventoryRefreshes == 2 and bankRefreshes == 2,
+    'canceling Group By must refresh the saved grouping')
+group = assert(buttonStartingWith('Group By:'))
+group.scripts.OnClick(group)
+menuCallbacks[2]()
 local applyGroup = assert(buttonStartingWith('Apply Group By'))
 applyGroup.scripts.OnClick(applyGroup)
 assert(categoryState.group == 'Expansion')
+local dialogs = {}
+window.categoryDialog = {Open = function(_, options) dialogs[#dialogs+1] = options end}
+buttonStartingWith('Edit Search Rule').scripts.OnClick(buttonStartingWith('Edit Search Rule'))
+assert(dialogs[1].okLabel == 'Preview')
+local ok, message = dialogs[1].onOK('bad')
+assert(ok == false and message == 'Invalid rule.' and categoryState.rule == 'name:kept rule')
+assert(dialogs[1].onOK('search: name:ore AND quality>=rare') == 'keep-open')
+assert(dialogs[2].message:find('2 stack(s)', 1, true) and categoryState.rule == 'name:kept rule',
+    'rule preview must not save before confirmation')
+activeProfile = 'Layout B'
+assert(dialogs[2].onOK() == false and categoryState.rule == 'name:kept rule',
+    'a profile switch must prevent saving a stale preview')
+activeProfile = 'Layout A'
+dialogs[2].onOK()
+assert(categoryState.rule == 'search: name:ore AND quality>=rare', 'confirmed rules must save')
+categoryState.rule = 'name:kept rule'
+window.categoryDialog = nil
 local view = assert(buttonStartingWith('View:'))
 view.scripts.OnClick(view)
 menuCallbacks[2]()
 assert(categoryState.view == 'hierarchical')
+local refreshesBeforeReset = inventoryRefreshes
 resetPage.scripts.OnClick(resetPage)
 assert(categoryState.priority == 0 and categoryState.sort == 'default'
     and not categoryState.pinned and not categoryState.hidden
     and not categoryState.collapsed and categoryState.view == 'flat')
 assert(pendingGroup == 'None' and categoryState.group == 'Expansion')
+assert(inventoryRefreshes == refreshesBeforeReset + 1,
+    'resetting category grouping must refresh the inventory preview')
 assert(ns.InventoryCategories:GetRule() == 'name:kept rule'
     and #ns.InventoryCategories:GetAssignments() == 2,
     'Reset Page must not remove category rules or manual assignments')
@@ -418,14 +523,15 @@ assert(ns.OpenSettingsPage('Bags', 'Categories'))
 assert(buttonStartingWith('Pinned')._disabled and buttonStartingWith('Visible')._disabled
     and buttonStartingWith('Priority')._disabled and buttonStartingWith('Sort')._disabled
     and buttonStartingWith('View:')._disabled,
-    'converted category preferences must preserve shared/read-only safeguards')
+    'converted category preferences must preserve read-only safeguards')
 assert(not buttonStartingWith('Collapsed')._disabled,
     'session-only category collapse must remain available')
 resetPage.scripts.OnClick(resetPage)
 assert(categoryState.pinned, 'Reset Page must not change read-only category preferences')
-local confirmCategory = assert(buttonStartingWith('Confirm Shared Profile Editing'))
-confirmCategory.scripts.OnClick(confirmCategory)
+categoryEditable = true
+assert(ns.OpenSettingsPage('Bags', 'Categories'))
 assert(not buttonStartingWith('Pinned')._disabled)
+ns.InventoryWindow, ns.BankWindow = oldInventoryWindow, oldBankWindow
 ns.InventoryCategories = nil
 assert(ns.OpenSettingsPage('Appearance', 'Themes'))
 local emblem = assert(buttonStartingWith('Faction Emblem'))
@@ -505,4 +611,231 @@ for _, subpage in ipairs({'Target', 'Focus'}) do
     end
     assert(found, 'secondary native appearance limitation was not shown')
 end
+ns.CastBars=nil
+
+local utilityProfile,utilityShared='Default',false
+local utilityConfig={auto=true,items=true,mounts=true,toys=true,classificationOverrides={}}
+local utilityEntry={kind='item',id=42,placement='auto',favorite=false,excluded=false}
+local utilitySecond={kind='item',id=43,placement='auto',favorite=false,excluded=false}
+local utilityCalls={}
+local utilityCategory={id='healing',name='Healing',settings={assigned={},excluded={}}}
+local mountCategory={id='mounts',name='Mounts',settings={assigned={},excluded={}}}
+local customCategory={id='custom:1',name='Travel',settings={assigned={},excluded={}}}
+local utilityCategories={utilityCategory,mountCategory,customCategory}
+local mountEntry={kind='mount',id=301,available=true,usable=true}
+ns.ProfileManager={
+    GetActiveProfileName=function() return utilityProfile end,
+    IsSharedProfile=function() return utilityShared end,
+    GetProfileUsage=function() return {{},{}} end,
+    Initialize=function() end,
+    GetCharacterData=function() return {profile=utilityProfile,specProfiles={}} end,
+    GetProfile=function() return {} end,
+    GetProfiles=function() return {Default={},Editable={},Other={}} end,
+}
+ns.UtilityBar={
+    GetConfig=function() return utilityConfig end,
+    GetEntries=function()
+        return utilitySecond.favorite and {utilitySecond,utilityEntry} or {utilityEntry,utilitySecond}
+    end,
+    SetOption=function(_,name,value) utilityConfig[name]=value;return true end,
+    GetCategories=function() return utilityCategories end,
+    GetCategoryEntries=function(_,id)
+        if id=='mounts' then return {mountEntry} end
+        if id=='healing' then return {{kind='item',id=42,available=true,usable=true},{kind='item',id=43,available=true,usable=true}} end
+        return {}
+    end,
+    GetCategoryChoices=function(self,id,includeExcluded)
+        local choices=self:GetCategoryEntries(id)
+        local category=id=='healing' and utilityCategory or mountCategory
+        local result={}
+        for _,entry in ipairs(choices) do
+            if includeExcluded or not category.settings.excluded[entry.kind..':'..entry.id] then result[#result+1]=entry end
+        end
+        return result
+    end,
+    GetCategoryState=function(self,id)
+        local choices=self:GetCategoryChoices(id)
+        local category=id=='healing' and utilityCategory or mountCategory
+        local icon=choices[1]
+        for _,entry in ipairs(choices) do
+            if entry.kind..':'..entry.id==category.settings.preferredIcon then icon=entry end
+        end
+        return {entries=choices,icon=icon,discoveredCount=#choices,eligibleCount=#choices,usableCount=#choices}
+    end,
+    GetCategoryIcon=function() return 123 end,
+    GetEntryName=function(_,entry) return entry.kind=='mount' and 'Localized Mount' or 'Localized Item '..entry.id end,
+    SetCategoryOption=function(_,id,option,value)
+        for _,category in ipairs(utilityCategories) do
+            if category.id==id then category.settings[option]=value;return true end
+        end
+        return false
+    end,
+    SetClassificationOverride=function(_,id,kind,itemID)
+        utilityConfig.classificationOverrides[kind..':'..itemID]=id or false
+        utilityCalls.override=id or 'auto';return true
+    end,
+    SetCategoryExclusion=function(_,id,kind,itemID,value)
+        local category=id=='healing' and utilityCategory or mountCategory
+        category.settings.excluded[kind..':'..itemID]=value or nil;return true
+    end,
+    SetCategoryEntry=function() return true end,
+    SetPlacement=function(_,kind,id,value)
+        assert(kind=='item');utilityCalls.placement=value;utilityCalls.id=id;return true
+    end,
+    Favorite=function(_,kind,id,value)
+        assert(kind=='item');local entry=id==42 and utilityEntry or utilitySecond
+        entry.favorite=value;return true
+    end,
+}
+local function chooseUtility(prefix, label)
+    local control=assert(buttonStartingWith(prefix))
+    assert(control.controlKind=='dropdown',prefix..' must use the shared dropdown')
+    control.scripts.OnClick(control)
+    for i,choice in ipairs(menuChoices) do
+        if choice:gsub('^%* ',''):gsub('|T.-|t%s*','')==label then menuCallbacks[i]();return end
+    end
+    error('Missing dropdown option: '..label)
+end
+assert(ns.OpenSettingsPage('Utility Bar','General'))
+buttonStartingWith('Automatic discovery').scripts.OnClick()
+assert(utilityConfig.auto,'the Default profile must reject Utility Bar changes')
+assert(ns.OpenSettingsPage('Utility Bar','Categories'))
+buttonStartingWith('Use only in this category').scripts.OnClick()
+assert(not utilityCalls.override,'the Default profile must reject classification changes')
+utilityProfile='Editable'
+assert(ns.OpenSettingsPage('Utility Bar','Entries'))
+assert(buttonStartingWith('Assign to category'),'category assignment must be available without moving an entry')
+assert(ns.OpenSettingsPage('Utility Bar','General'))
+buttonStartingWith('Automatic discovery').scripts.OnClick()
+assert(not utilityConfig.auto,'editable profile must accept Utility Bar changes')
+assert(ns.OpenSettingsPage('Utility Bar','Categories'))
+buttonStartingWith('Category enabled').scripts.OnClick()
+assert(utilityCategory.settings.enabled==false,'category toggle must reach the Utility Bar')
+chooseUtility('Preferred action','Localized Item 42')
+assert(utilityCategory.settings.preferred=='item:42','preferred action control must reach the Utility Bar')
+chooseUtility('Preferred icon','Localized Item 43')
+assert(utilityCategory.settings.preferredIcon=='item:43' and utilityCategory.settings.preferred=='item:42',
+    'icon and action preferences must be independent')
+utilityCategory.settings.automatic=false
+assert(ns.OpenSettingsPage('Utility Bar','Categories'))
+chooseUtility('Preferred action','Automatic')
+assert(utilityCategory.settings.preferred==nil and utilityCategory.settings.automatic==true,
+    'Automatic action must restore automatic selection')
+buttonStartingWith('Use only in this category').scripts.OnClick()
+assert(utilityCalls.override=='healing','category override must reach the Utility Bar')
+buttonStartingWith('Use only in this category').scripts.OnClick()
+assert(utilityCalls.override=='auto','automatic membership must be restorable in Settings')
+buttonStartingWith('Exclude entry').scripts.OnClick()
+assert(utilityCategory.settings.excluded['item:42'])
+buttonStartingWith('Exclude entry').scripts.OnClick()
+assert(not utilityCategory.settings.excluded['item:42'],'category exclusion must be reversible')
+assert(not buttonStartingWith('Quick Use'),'the obsolete reversed-click setting must not be shown')
+buttonStartingWith('Strongest first').scripts.OnClick()
+assert(utilityCategory.settings.strongestFirst==false)
+chooseUtility('Category','Mounts')
+buttonStartingWith('Keep last used mount').scripts.OnClick()
+assert(mountCategory.settings.keepLastUsed==true,'last-used mount setting must reach the Utility Bar')
+local mountChoices=assert(buttonStartingWith('Entry')).choices
+assert(#mountChoices==1 and mountChoices[1][2]:find('Localized Mount',1,true),
+    'category entries must not show unrelated items')
+assert(ns.OpenSettingsPage('Utility Bar','Popups'))
+assert(buttonStartingWith('Category').value=='mounts','category selection must persist across pages')
+chooseUtility('Direction','Right')
+assert(mountCategory.settings.direction=='RIGHT','popup direction control must reach the Utility Bar')
+buttonStartingWith('Automatic priority').scripts.OnClick()
+assert(mountCategory.settings.automatic==false,'manual priority must be selectable in Settings')
+local layoutCategories={
+ {id='healing',name='Healing',settings={}},
+ {id='hidden',name='Hidden',settings={enabled=false}},
+ {id='mana',name='Mana',settings={}},
+ {id='food',name='Food',settings={}},
+}
+ns.UtilityBar.GetCategories=function() return layoutCategories end
+ns.UtilityBar.MoveCategoryBefore=function(_,id,before)
+ utilityCalls.move={id,before}
+ return true
+end
+methods.StartMoving=function(self) self.moving=true end
+GetCursorPosition=function() return 350,0 end
+assert(ns.OpenSettingsPage('Utility Bar','Layout'))
+local layoutCard
+for _,widget in ipairs(widgets) do
+ if widget.utilityCategoryID=='healing' and widget:IsShown() then layoutCard=widget end
+ assert(not (widget.utilityCategoryID=='hidden' and widget:IsShown()),'disabled categories must not appear')
+end
+assert(layoutCard and layoutCard.scripts.OnDragStart and layoutCard.scripts.OnDragStop)
+layoutCard.scripts.OnDragStart(layoutCard)
+layoutCard.scripts.OnUpdate(layoutCard,0)
+local insertion
+for _,widget in ipairs(widgets) do
+ if widget.color and widget.color[1]==1 and widget.color[2]==.8 and widget:IsShown() then insertion=widget end
+end
+assert(insertion,'dragging must display an insertion marker')
+utilityShared=true
+layoutCard.scripts.OnDragStop(layoutCard)
+assert(utilityCalls.move[1]=='healing' and utilityCalls.move[2]==nil,
+    'a shared-profile drop must persist without confirmation')
+assert(not window.sharedProfileDialog and not buttonStartingWith('Assign to Character'))
+for _,widget in ipairs(widgets) do
+ if widget.utilityCategoryID=='healing' and widget:IsShown() then layoutCard=widget end
+end
+layoutCard.scripts.OnDragStart(layoutCard)
+layoutCard.scripts.OnUpdate(layoutCard,0)
+layoutCard.scripts.OnDragStop(layoutCard)
+assert(ns.OpenSettingsPage('Utility Bar','General'))
+assert(ns.OpenSettingsPage('General','Profiles'))
+assert(buttonStartingWith('Assign to Character'))
+assert(not layoutCard:IsShown(),'switching pages must hide the old layout preview')
+assert(ns.OpenSettingsPage('Utility Bar','Layout'))
+assert(not buttonStartingWith('Assign to Character'),'profile controls must not remain on the layout page')
+for _,widget in ipairs(widgets) do
+ if widget.utilityCategoryID=='healing' and widget:IsShown() then layoutCard=widget end
+end
+layoutCard.scripts.OnDragStart(layoutCard)
+layoutCard.scripts.OnUpdate(layoutCard,0)
+utilityProfile='Changed'
+utilityCalls.move=nil
+layoutCard.scripts.OnDragStop(layoutCard)
+assert(not utilityCalls.move,'profile switches must cancel the drag')
+utilityProfile='Editable'
+utilityShared=false
+assert(ns.OpenSettingsPage('Utility Bar','General'))
+assert(not layoutCard:IsShown(),'navigation must hide the preview')
+ns.OpenSettings();assert(not window:IsShown())
+ns.OpenSettings();assert(window:IsShown())
+assert(not layoutCard:IsShown(),'reopening must not restore stale preview controls')
+for _=1,3 do
+ assert(ns.OpenSettingsPage('General','Profiles'))
+ assert(ns.OpenSettingsPage('Utility Bar','Layout'))
+ assert(not buttonStartingWith('Assign to Character'),'repeated navigation leaked profile controls')
+end
+layoutCategories[#layoutCategories+1]={id='extra1',name='Extra One',settings={}}
+layoutCategories[#layoutCategories+1]={id='extra2',name='Extra Two',settings={}}
+layoutCategories[#layoutCategories+1]={id='extra3',name='Extra Three',settings={}}
+assert(ns.OpenSettingsPage('Utility Bar','Layout'))
+for _,widget in ipairs(widgets) do
+ if widget.utilityCategoryID=='healing' and widget:IsShown() then layoutCard=widget end
+end
+local viewport=layoutCard.parent.parent
+assert(viewport.width==490 and viewport.scrollChild.width>viewport.width and layoutCard.width<=viewport.width)
+buttonStartingWith('Scroll right').scripts.OnClick()
+assert(viewport:GetHorizontalScroll()>0,'layout preview must scroll horizontally')
+buttonStartingWith('Scroll left').scripts.OnClick()
+assert(viewport:GetHorizontalScroll()==0,'layout preview must scroll back')
+ns.UtilityBar.GetCategories=function() return utilityCategories end
+assert(ns.OpenSettingsPage('Utility Bar','Categories'))
+chooseUtility('Category','Travel')
+assert(buttonStartingWith('Category').value=='custom:1','custom categories must be selectable')
+utilityProfile='Other'
+utilityCategories={mountCategory}
+assert(ns.OpenSettingsPage('Utility Bar','Categories'))
+assert(buttonStartingWith('Category').value=='mounts','missing categories must not leak across profiles')
+utilityProfile='Editable'
+utilityCategories={utilityCategory,mountCategory,customCategory}
+assert(ns.OpenSettingsPage('Utility Bar','Entries'))
+chooseUtility('Entry','Localized Item 43')
+buttonStartingWith('Favorite').scripts.OnClick()
+assert(utilitySecond.favorite,'entry favorite control must reach the Utility Bar')
+buttonStartingWith('Favorite').scripts.OnClick()
+assert(not utilitySecond.favorite,'selection must follow the entry when favorites change its order')
 print('Settings theme tests passed.')

@@ -64,9 +64,10 @@ function M:RefreshUnit(unit)
  end
  local cfg=self:GetSettings(unit)
  if not self:IsEnabled() or not cfg.enabled then
-  f.cast=nil;f:Hide();self:UpdateBlizzard(unit,'disabled')
+  f.cast=nil;f:Hide()
+  local restored=self:UpdateBlizzard(unit,'disabled')
   if D and D.enabled then D:Record('refresh',unit,nil,'disabled') end
-  return
+  return restored
  end
  local cast,reason=self:ReadCast(unit)
  if not cast then
@@ -80,9 +81,16 @@ function M:RefreshUnit(unit)
    if D and D.enabled then D:Record('refresh',unit,classification,'stop-pending') end
    return
   end
-  f.cast=nil;f:Hide();self:UpdateBlizzard(unit,reason=='restricted' and 'restricted' or 'idle')
-  if D and D.enabled then D:Record('refresh',unit,classification,classification) end
-  return
+  f.cast=nil
+  local unavailable=reason=='restricted' or reason=='unavailable'
+  local updated=self:UpdateBlizzard(unit,unavailable and 'restricted' or 'idle')
+  local lastSafe=unavailable and not updated and InCombatLockdown and InCombatLockdown()
+   and self.BlizzardBridge and self.BlizzardBridge.owned and f:IsShown()
+  if lastSafe then
+   f.castSerial=(f.castSerial or 0)+1;f.lastCast=nil;f.interrupted=nil
+  else f:Hide() end
+  if D and D.enabled then D:Record('refresh',unit,classification,lastSafe and 'last-safe' or classification) end
+  return updated
  end
  -- ============================================================
 -- RESTORE NORMAL CAST APPEARANCE
@@ -104,12 +112,19 @@ f.cast = cast
  if cast.icon then f.icon:SetTexture(cast.icon);f.icon:Show() else f.icon:Hide() end
  f.bar:SetMinMaxValues(0,cast.finish-cast.start)
  f:Show()
- self:UpdateBlizzard(unit,'custom')
+ local owned=self:UpdateBlizzard(unit,'custom')
+ if owned==false and not (InCombatLockdown and InCombatLockdown()) then f:Hide() end
  if D and D.enabled then D:Record('refresh',unit,'custom') end
+ return owned
 end
 function M:RefreshAll()
  if not self.built then return end
- for _,unit in ipairs(self.units) do self:RefreshUnit(unit) end
+ local playerResult
+ for _,unit in ipairs(self.units) do
+  local result=self:RefreshUnit(unit)
+  if unit=='player' then playerResult=result end
+ end
+ return playerResult
 end
 local timer=CreateFrame('Frame')
 timer:SetScript('OnUpdate',function(_,elapsed)

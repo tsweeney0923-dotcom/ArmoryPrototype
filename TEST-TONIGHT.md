@@ -8,9 +8,12 @@
 - [ ] Test inventory hotkey, bank NPC, account Inventory/Bank tabs and cached read-only content.
 - [ ] View cached Warband Bank, close Inventory, and reopen using the inventory key and then a bank NPC; each opening must show live character bags. Confirm the snapshot is still accessible and read-only.
 - [ ] View Warband Bank while live, then check its cached currency and recorded timestamp. An unavailable balance must not appear as zero.
-- [ ] Select All Items; test grouping in Bags > Inventory, search, collapsing groups, resizing, and profile switching. Confirm Categories and Triage still work.
+- [ ] Select All Items; verify one grid in bag and slot order, search, resizing, and profile switching. Use Cleanup Bags to test Blizzard's bag sort. In Categories, test per-category Group By preview, Apply, Cancel, and subgroup collapsing.
+- [ ] In Categories, preview and save a custom rule using `search:`, confirm assignment and priority behavior, and group Equipment Sets by Equipment Set. Check that unavailable set names remain visible under Unknown.
+- [ ] Switch themes with Inventory open; confirm the background and slot appearance update, quality borders remain visible, and the optional Art Pack is not required.
 - [ ] Check minimap menu Settings / Layout Editor / Whispers and character-name conversation list.
 - [ ] Verify Action Bar abilities, cooldowns, hotkeys and secure buttons during combat.
+- [ ] With Blizzard bars locked, hold the configured pickup modifier and drag an Armory action without activating it. Verify mouse clicks activate on release and modified/unmodified keybinds honor the key-down setting, including in combat.
 - [ ] Confirm original Blizzard UI restores when Armory modules are disabled.
 
 ## Enhanced QoL Settings

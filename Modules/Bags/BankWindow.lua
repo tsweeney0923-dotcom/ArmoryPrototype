@@ -189,8 +189,8 @@ local function makeButton(parent)
     border:SetBackdropBorderColor(.25, .25, .25, .35)
     button.border = border
     button:SetScript('OnLeave', function()
-        GameTooltip:Hide()
-        ResetCursor()
+        if GameTooltip then GameTooltip:Hide() end
+        if type(ResetCursor) == 'function' then ResetCursor() end
     end)
     return button
 end
@@ -199,7 +199,7 @@ local function addItemLocations(button)
     if not ns.ItemLocations or not button.item then return end
     local item=button.item
     ns.ItemLocations:Append(item,false,function()
-        if button.item==item and button:IsShown() and button:IsMouseOver() and GameTooltip:IsShown() then
+        if GameTooltip and button.item==item and button:IsShown() and button:IsMouseOver() and GameTooltip:IsShown() then
             ns.ItemLocations:Append(item,false)
             GameTooltip:Show()
         end
@@ -210,10 +210,15 @@ local function configureLiveButton(button)
     button:RegisterForClicks('LeftButtonUp', 'RightButtonUp')
     button:RegisterForDrag('LeftButton')
     button:SetScript('OnEnter', function(self)
-        if not self.containerID or not self.slot then
+        if not self.containerID or not self.slot or not GameTooltip then
             return
         end
         GameTooltip:SetOwner(self, 'ANCHOR_RIGHT')
+        if not self.item then
+            GameTooltip:SetText('Empty bank slot')
+            GameTooltip:Show()
+            return
+        end
         if liveMode and self.containerID ~= liveTab then
             -- Tabs other than the selected one are shown from the cache; read-only.
             if self.item and self.item.link and GameTooltip.SetHyperlink then
@@ -321,7 +326,7 @@ end
 
 local function configureCachedButton(button)
     button:SetScript('OnEnter', function(self)
-        if not self.item then
+        if not self.item or not GameTooltip then
             return
         end
         GameTooltip:SetOwner(self, 'ANCHOR_RIGHT')
@@ -465,7 +470,11 @@ local function refreshManagementPanel()
     end
     local snapshot = getSnapshot()
     local tabIDs = liveMode and liveTabIDs(currentBankType()) or {}
-    if not liveMode and snapshot and snapshot.tabIDs then
+    local layouts = ns.InventoryCategories
+    local layout = layouts and layouts.GetBankLayoutSettings
+        and layouts:GetBankLayoutSettings(isAccountType(currentBankType()) and 'Warband' or 'Character')
+    local cacheViewDisabled = not liveMode and layout and layout.cacheView == 'liveOnly'
+    if not liveMode and not cacheViewDisabled and snapshot and snapshot.tabIDs then
         tabIDs = snapshot.tabIDs
     end
     local rows = math.max(1, math.ceil(#tabIDs / MANAGEMENT_BUTTONS_PER_ROW))
@@ -689,7 +698,7 @@ function BW:Refresh()
     if cacheViewDisabled then
         tabIDs = {}
     end
-    if not liveMode and snapshot and snapshot.tabIDs then
+    if not liveMode and not cacheViewDisabled and snapshot and snapshot.tabIDs then
         tabIDs = snapshot.tabIDs
     end
     if liveMode and #tabIDs > 0 then
@@ -785,7 +794,7 @@ function BW:Refresh()
             button:SetPoint('TOPLEFT', content, 'TOPLEFT',
                 ((index - 1) % columns) * step,
                 -(top + math.floor((index - 1) / columns) * step))
-            setButtonItem(button, item, item.tabID, item.slotIndex)
+            setButtonItem(button, not item.isEmptySlot and item or nil, item.tabID, item.slotIndex)
             button:SetSize(BANK_ICON_SIZE, BANK_ICON_SIZE)
             button:Show()
             buttonIndex = buttonIndex + 1
@@ -795,7 +804,8 @@ function BW:Refresh()
 
     local function liveItem(tabID, slot)
         local ok, itemInfo = pcall(C_Container.GetContainerItemInfo, tabID, slot)
-        if ok and type(itemInfo) == 'table' and not isSecret(itemInfo) then
+        if not ok or isSecret(itemInfo) then return nil, false end
+        if type(itemInfo) == 'table' then
             return {
                 id = itemInfo.itemID,
                 name = itemInfo.itemName,
@@ -803,9 +813,9 @@ function BW:Refresh()
                 icon = itemInfo.iconFileID,
                 count = itemInfo.stackCount,
                 quality = itemInfo.quality
-            }
+            }, true
         end
-        return nil
+        return nil, itemInfo == nil
     end
 
     local categories = ns.InventoryCategories
@@ -817,20 +827,28 @@ function BW:Refresh()
     local function collectTab(tabID)
         local tab = snapshot and snapshot.tabs and snapshot.tabs[tabID]
         local slotCount = tab and tab.size or 0
+        local slotCountVerified = false
         if liveMode and C_Container.GetContainerNumSlots then
             local ok, count = pcall(C_Container.GetContainerNumSlots, tabID)
-            if ok and type(count) == 'number' and not isSecret(count) then
+            if ok and type(count) == 'number' and not isSecret(count)
+                and count >= 0 and count <= 1000 and count % 1 == 0 then
                 slotCount = count
+                slotCountVerified = true
             end
         end
-        local items = {}
+        local items, emptySlots = {}, {}
         local liveCount = 0
         if liveMode and C_Container.GetContainerItemInfo then
             for slot = 1, slotCount do
-                local item = liveItem(tabID, slot)
+                local item, verified = liveItem(tabID, slot)
                 if item then
                     items[slot] = item
                     liveCount = liveCount + 1
+                elseif verified and slotCountVerified and tabID == liveTab
+                    and liveTransactionsEnabled and filter == '' then
+                    emptySlots[#emptySlots + 1] = {
+                        tabID = tabID, slotIndex = slot, isEmptySlot = true
+                    }
                 end
             end
         end
@@ -855,7 +873,7 @@ function BW:Refresh()
                 list[#list + 1] = item
             end
         end
-        return list, tab, slotCount
+        return list, tab, slotCount, emptySlots
     end
 
     local function categoryHeader()
@@ -883,11 +901,13 @@ function BW:Refresh()
     local useCategories = layouts and layouts.GetViewMode and layouts:GetViewMode() == 'category'
         and layouts.Group and layouts.GetOrder
     if useCategories then
-        local all = {}
+        local all, emptySlots = {}, {}
         for _, tabID in ipairs(shownTabs) do
-            for _, item in ipairs((collectTab(tabID))) do
+            local items, _, _, empty = collectTab(tabID)
+            for _, item in ipairs(items) do
                 all[#all + 1] = item
             end
+            for _, slot in ipairs(empty) do emptySlots[#emptySlots + 1] = slot end
         end
         local groups = layouts:Group(all)
         for _, name in ipairs(layouts:GetOrder()) do
@@ -937,9 +957,25 @@ function BW:Refresh()
                 end
             end
         end
+        if #emptySlots > 0 then
+            local header = headers[headerIndex]
+            if not header then
+                header = text(content, '', 13)
+                headers[headerIndex] = header
+            end
+            headerIndex = headerIndex + 1
+            header:ClearAllPoints()
+            header:SetPoint('TOPLEFT', content, 'TOPLEFT', 0, -y)
+            header:SetText('Free Slots')
+            header:SetTextColor(accent())
+            header:Show()
+            y = y + 24
+            y = y + placeItems(emptySlots, y)
+        end
     else
         for _, tabID in ipairs(shownTabs) do
-            local list, tab = collectTab(tabID)
+            local list, tab, _, emptySlots = collectTab(tabID)
+            for _, slot in ipairs(emptySlots) do list[#list + 1] = slot end
             local tabName = tab and tab.name or ('Bank Tab ' .. tostring(tabID))
             local header = headers[headerIndex]
             if not header then

@@ -70,12 +70,17 @@ local slots={}
 for i=1,20 do slots[i]={id=i,name='Item '..i,count=1,quality=1} end
 local snapshot={tabIDs={1},tabs={[1]={name='Tab',size=50,slots=slots}}}
 local categories={}
+local cacheView='all'
+local categoryMode=false
 function categories:GetBankLayoutSettings()
- return {windowWidth=500,windowHeight=500,horizontalSpacing=4,verticalSpacing=8}
+ return {windowWidth=500,windowHeight=500,horizontalSpacing=4,verticalSpacing=8,cacheView=cacheView}
 end
 function categories:TrackWindowResizeBounds() end
 function categories:ClampToScreen() end
-function categories:GetViewMode() return 'unified' end
+function categories:GetViewMode() return categoryMode and 'category' or 'unified' end
+function categories:Group(items) return {Miscellaneous=items} end
+function categories:GetOrder() return {'Miscellaneous'} end
+function categories:IsCollapsed() return false end
 local ns={InventoryCategories=categories,ModuleManager={IsEnabled=function() return true end},
  BankData={GetSnapshot=function() return snapshot end}}
 assert(loadfile('UI/PanelTemplate.lua'))('ArmoryPrototype',ns)
@@ -104,6 +109,11 @@ function GameTooltip:AddLine(value) tooltipLines[#tooltipLines+1]=value end
 function GameTooltip:Show() end
 cachedButton.scripts.OnEnter(cachedButton)
 assert(tooltipLines[#tooltipLines]=='Cached bank item - may be outdated')
+local tooltip=GameTooltip
+GameTooltip=nil
+cachedButton.scripts.OnEnter(cachedButton)
+cachedButton.scripts.OnLeave(cachedButton)
+GameTooltip=tooltip
 search:SetText('no match')
 search.scripts.OnTextChanged(search)
 assert(not scroll.ScrollBar.shown, 'filtered bank content should not reserve empty slots')
@@ -121,19 +131,89 @@ event.scripts.OnEvent(event,'PLAYER_REGEN_ENABLED')
 assert(not scroll.ScrollBar.shown and scroll.offset==0)
 search:SetText('')
 search.scripts.OnTextChanged(search)
+cacheView='liveOnly'
+ns.BankWindow:Refresh()
+for _,item in ipairs(frames) do
+ assert(not (item.item and item.shown),'live-only mode must not display cached bank items')
+end
+cacheView='all'
+ns.BankWindow:Refresh()
 ns.BankWindow:Toggle()
 snapshot.tabIDs={1,2}
 snapshot.tabs[2]={name='Other tab',size=1,slots={{id=42,name='Cached other tab item'}}}
-BankFrame={IsShown=function() return true end, GetActiveBankType=function() return 1 end}
+local selectedTab,bankShown=1,true
+BankFrame={
+ IsShown=function() return bankShown end,
+ GetActiveBankType=function() return 1 end,
+ SetAlpha=function(self,value) self.alpha=value end,
+ BankPanel={
+  IsShown=function() return true end,
+  GetActiveBankType=function() return 1 end,
+  GetSelectedTabID=function() return selectedTab end,
+ }
+}
 C_Bank={FetchPurchasedBankTabIDs=function() return {1,2} end}
-C_Container={GetContainerNumSlots=function() return 1 end, GetContainerItemInfo=function() return nil end}
+local pickups,uses={},{}
+local failEmptyRead=false
+C_Container={
+ GetContainerNumSlots=function(tab) return tab==1 and 2 or 1 end,
+ GetContainerItemInfo=function(tab,slot)
+  if failEmptyRead and tab==1 and slot==2 then error('slot unavailable') end
+  if tab==1 and slot==1 then return {itemID=101,itemName='Live item',stackCount=1} end
+  if tab==2 and selectedTab==2 then return {itemID=42,itemName='Live second tab',stackCount=1} end
+ end,
+ PickupContainerItem=function(tab,slot) pickups[#pickups+1]={tab,slot} end,
+ UseContainerItem=function(tab,slot,_,bankType) uses[#uses+1]={tab,slot,bankType} end,
+}
 ns.BankWindow:Toggle()
-local otherTabButton
+local otherTabButton,liveButton,emptyButton
 for _,item in ipairs(frames) do
  if item.item and item.item.id==42 and item.shown then otherTabButton=item end
+ if item.item and item.item.id==101 and item.shown then liveButton=item end
+ if item.containerID==1 and item.slot==2 and not item.item and item.shown then emptyButton=item end
 end
-assert(otherTabButton, 'non-selected cached bank tab must be displayed')
+assert(otherTabButton and liveButton and emptyButton,
+ 'live items, empty deposit slots, and non-selected cached tabs must be displayed')
 tooltipLines={}
 otherTabButton.scripts.OnEnter(otherTabButton)
 assert(tooltipLines[#tooltipLines]=='Select this tab to use this item')
+otherTabButton.scripts.OnClick(otherTabButton,'LeftButton')
+assert(#pickups==0,'non-selected tabs must be read-only')
+liveButton.scripts.OnClick(liveButton,'LeftButton')
+liveButton.scripts.OnClick(liveButton,'RightButton')
+emptyButton.scripts.OnReceiveDrag(emptyButton)
+assert(#pickups==2 and pickups[1][1]==1 and pickups[1][2]==1
+ and pickups[2][1]==1 and pickups[2][2]==2,
+ 'live items must be withdrawable and verified empty slots must accept deposits')
+assert(#uses==1 and uses[1][1]==1 and uses[1][2]==1 and uses[1][3]==1)
+categoryMode=true
+ns.BankWindow:Refresh()
+emptyButton=nil
+for _,item in ipairs(frames) do
+ if item.containerID==1 and item.slot==2 and not item.item and item.shown then emptyButton=item end
+end
+assert(emptyButton,'category view must expose verified empty deposit slots')
+failEmptyRead=true
+ns.BankWindow:Refresh()
+for _,item in ipairs(frames) do
+ assert(not (item.containerID==1 and item.slot==2 and not item.item and item.shown),
+  'an unreadable slot must not be presented as an empty deposit slot')
+end
+failEmptyRead=false
+categoryMode=false
+selectedTab=2
+ns.BankWindow:Refresh()
+for _,item in ipairs(frames) do
+ if item.item and item.item.id==42 and item.shown then otherTabButton=item end
+end
+otherTabButton.scripts.OnClick(otherTabButton,'LeftButton')
+assert(#pickups==3 and pickups[3][1]==2,'native tab changes must enable the selected tab')
+bankShown=false
+otherTabButton.scripts.OnClick(otherTabButton,'LeftButton')
+assert(#pickups==3,'closing the native bank must disable transactions')
+bankShown=true
+ns.BankWindow:SetReplacement(true)
+assert(BankFrame.alpha==0,'enabled replacement must suppress the native presentation')
+ns.BankWindow:SetReplacement(false)
+assert(BankFrame.alpha==1,'disabling replacement must restore the native presentation')
 print('Bank scroll layout tests passed.')

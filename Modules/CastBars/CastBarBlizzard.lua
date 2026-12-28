@@ -20,51 +20,59 @@ local function report(action,unit,result)
  if D and D.enabled then D:Record('bridge',unit,nil,nil,action,result) end
  return result
 end
+local warnings={}
+local function warn(key,message)
+ if not warnings[key] then print(message);warnings[key]=true end
+end
+local function readAlpha(f)
+ if not f or type(f.GetAlpha)~='function' or type(issecretvalue)~='function' then return nil end
+ local ok,value=pcall(f.GetAlpha,f)
+ if not ok or issecretvalue(value) or type(value)~='number' or value~=value then return nil end
+ return value
+end
+-- Alpha-only native ownership: Blizzard retains its own event subscriptions.
+-- No attempt is made to reconstruct unknown event/unit filters.
 function bridge:Acquire()
- if self.owned then return report('acquire','player',true) end
  if inCombat() then return report('acquire','player',false) end
  local f=frame()
- if not f or not f.IsEventRegistered or not f.UnregisterEvent then return report('acquire','player',false) end
- local registered={}
- for _,event in ipairs(events) do
-  local ok,yes=pcall(f.IsEventRegistered,f,event)
-  if ok and yes then registered[#registered+1]=event end
+ if not f or not f.GetAlpha or not f.SetAlpha then return report('acquire','player',false) end
+ if self.owned and self.frame~=f then
+  if not self:Release() then return report('acquire','player',false) end
  end
- local alpha=f:GetAlpha()
- local ok=pcall(function()
-  for _,event in ipairs(registered) do f:UnregisterEvent(event) end
-  f:SetAlpha(0)
- end)
- if not ok then
-  for _,event in ipairs(registered) do pcall(f.RegisterUnitEvent,f,event,'player') end
-  pcall(f.SetAlpha,f,alpha)
-  return report('acquire','player',false)
+ if not self.owned then
+  local alpha=readAlpha(f)
+  if alpha==nil then
+   warn('snapshot','Armory Cast Bars: Cannot safely snapshot the Blizzard cast bar alpha.')
+   return report('acquire','player',false)
+  end
+  self.alpha=alpha; self.frame=f; self.owned=true
+  warnings.snapshot=nil
  end
- self.registered=registered
- self.alpha=alpha
- self.owned=true
- return report('acquire','player',true)
+ local ok=pcall(f.SetAlpha,f,0)
+ ok=ok and readAlpha(f)==0
+ if not ok then warn('acquire','Armory Cast Bars: Could not verify suppression of the Blizzard player cast bar.')
+ else warnings.acquire=nil end
+ return report('acquire','player',ok)
 end
 function bridge:Release()
  if not self.owned then return report('release','player',true) end
  if inCombat() then return report('release','player',false) end
- local f=frame()
- if not f then return report('release','player',false) end
- local ok=pcall(function()
-  for _,event in ipairs(self.registered) do
-   -- The original registration may have been unit-filtered. Re-register
-   -- for player, which is the only unit handled by this Blizzard frame.
-   f:RegisterUnitEvent(event,'player')
-  end
-  f:SetAlpha(self.alpha or 1)
- end)
- if ok then self.owned=false;self.registered={};self.alpha=nil end
+ local f=self.frame
+ if not f or not f.SetAlpha then return report('release','player',false) end
+ local alpha=self.alpha
+ if alpha==nil then return report('release','player',false) end
+ local ok=pcall(f.SetAlpha,f,alpha)
+ ok=ok and readAlpha(f)==alpha
+ if ok then self.owned=false; self.frame=nil; self.alpha=nil end
+ if not ok then warn('release','Armory Cast Bars: Could not verify restoration of the Blizzard player cast bar.')
+ else warnings.release=nil end
  return report('release','player',ok)
 end
 function bridge:Maintain()
  if not self.owned or inCombat() then return end
- local f=frame()
- if f and f:GetAlpha()~=0 then f:SetAlpha(0) end
+ local f=self.frame
+ local alpha=readAlpha(f)
+ if alpha and alpha~=0 then self:Acquire() end
 end
 
 -- Activate after Blizzard has registered its castbar events.
@@ -74,14 +82,6 @@ watcher:RegisterEvent('PLAYER_ENTERING_WORLD')
 watcher:RegisterEvent('PLAYER_REGEN_ENABLED')
 watcher:SetScript('OnEvent',function(_,event)
  if D and D.enabled then D:BeginEvent(event) end
- local active=not ns.ModuleManager or ns.ModuleManager:IsEnabled('CastBars')
- local settings=M.GetSettings and M:GetSettings('player')
- if active and (not settings or settings.enabled) then
-  bridge:Acquire()
-  bridge:Maintain()
- else
-  bridge:Release()
- end
  if M.SyncBlizzardOwnership then M:SyncBlizzardOwnership('bridge-watcher') end
  if D and D.enabled then D:EndEvent() end
 end)

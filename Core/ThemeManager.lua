@@ -465,7 +465,6 @@ function manager:GetTextureForRole(role, themeSelection)
     end
 
     if themeID ~= 'modernarmory' then
-        if themeID == 'darkobsidian' and role:match('^minimap%.') then return nil end
         return self:GetTextureForRole(role, 'modernarmory')
     end
     if self:HasArtPack()
@@ -641,6 +640,9 @@ function manager:Refresh()
     end
     if ns.MinimapModule then
         ns.MinimapModule:RefreshAppearance()
+    end
+    if ns.InventoryWindow and type(ns.InventoryWindow.RefreshAppearance) == 'function' then
+        ns.InventoryWindow:RefreshAppearance()
     end
 end
 

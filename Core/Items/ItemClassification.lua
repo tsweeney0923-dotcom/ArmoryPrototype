@@ -40,6 +40,21 @@ local function validItemID(value)
     return nil
 end
 
+local toyLookupErrorReported = false
+local function isToy(itemID)
+    if not C_ToyBox or type(C_ToyBox.GetToyInfo) ~= 'function' then return nil end
+    local ok, toyID = pcall(C_ToyBox.GetToyInfo, itemID)
+    if not ok then
+        if not toyLookupErrorReported then
+            toyLookupErrorReported = true
+            print('Armory: Could not read toy information: ' .. tostring(toyID))
+        end
+        return nil
+    end
+    if validItemID(toyID) == itemID then return true end
+    return nil
+end
+
 local function validItemLink(value)
     local link = safeString(value)
     if link and (link:match('^item:') or link:find('|Hitem:', 1, true)) then
@@ -293,6 +308,7 @@ function Classification:GetItemFacts(reference, forceRefresh)
         bindType = full.bindType,
         expansionID = full.expansionID,
         isCraftingReagent = full.isCraftingReagent,
+        isToy = isToy(itemID),
         isConsumable = isConsumable,
         isEquipment = isEquipment,
         metadataComplete = type(full.itemName) == 'string'

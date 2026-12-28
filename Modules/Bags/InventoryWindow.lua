@@ -5,7 +5,7 @@ ns.InventoryWindow=ns.InventoryWindow or {}
 local W=ns.InventoryWindow
 local win,scroll,content,search,characterButton,modeButton,cleanupButton,gearButton,subtitle,currencyText,titleText
 local liveSlots,cachedSlots,headers={},{},{}
-local hoveredItemButton
+local selectedItem, selectedItemButton
 local vendorInfoPending = {}
 local liveBagParents={}
 local browser, browserRows=nil,{}
@@ -16,8 +16,10 @@ local SIZE,GAP,COLS=36,4,11
 local MIN_CATEGORY_WIDTH=180
 local headerMeasure
 local layoutApplyPending=false
+local appearancePending=false
 local lastCaptureError
 local lastCaptureSucceeded=false
+local displayedItemIDs={}
 local recentTimerDue
 local bagInteractionGeneration=0
 local function db()
@@ -71,6 +73,42 @@ local function accent()
   if type(r)=='number' and not (issecretvalue and issecretvalue(r)) then return r,g,b end
  end
  return .86,.67,.32
+end
+local function inventoryAppearance()
+ local manager=ns.ThemeManager
+ local tokens=manager and type(manager.GetThemeTokens)=='function' and manager:GetThemeTokens() or nil
+ local texture=manager and type(manager.GetTextureForRole)=='function'
+  and manager:GetTextureForRole('inventory.slot.normal') or nil
+ return tokens,texture
+end
+local function applySlotAppearance(button,tokens,texture)
+ local background=button.armoryBackground
+ if not background then return end
+ if type(texture)=='string' and texture~='' then
+  background:SetTexture(texture)
+ else
+  local color=tokens and tokens.card
+  if type(color)=='table' then
+   background:SetColorTexture(color[1],color[2],color[3],color[4] or 1)
+  else
+   background:SetColorTexture(.08,.09,.11,.96)
+  end
+ end
+ background:SetVertexColor(1,1,1,1)
+end
+function W:RefreshAppearance()
+ if not win then return end
+ if InCombatLockdown and InCombatLockdown() then appearancePending=true;return end
+ appearancePending=false
+ local tokens,texture=inventoryAppearance()
+ local background=tokens and tokens.background
+ if type(background)=='table' then
+  win:SetBackdropColor(background[1],background[2],background[3],background[4] or 1)
+ else
+  win:SetBackdropColor(.045,.05,.07,.96)
+ end
+ for _,button in ipairs(liveSlots) do applySlotAppearance(button,tokens,texture) end
+ for _,button in ipairs(cachedSlots) do applySlotAppearance(button,tokens,texture) end
 end
 local function text(parent,str,size)
  local f=parent:CreateFontString(nil,'OVERLAY','GameFontNormal')
@@ -129,8 +167,25 @@ local function addVendorTooltipDetails(item,price)
   GameTooltip:AddLine('Vendor value per stack: '..moneyText(price*count),.75,.75,.75)
  end
 end
-local function refreshVendorTooltip(itemID)
- local button=hoveredItemButton
+local function addItemTooltipDetails(button)
+ local item=button.item
+ if not item then return end
+ if not (issecretvalue and issecretvalue(item.quality)) and item.quality==0 then
+  addVendorTooltipDetails(item,getVendorPrice(item))
+ end
+ local manager=ns.JunkManager
+ local options,err
+ if manager then options,err=manager:GetPreferences() end
+ local protected
+ if options and manager.IsProtected then protected,err=manager:IsProtected(item.id,item.guid) end
+ if protected then
+  GameTooltip:AddLine('Protected from automatic selling',1,.8,.2)
+ elseif protected==nil then
+  GameTooltip:AddLine('Junk protection unavailable: '..tostring(err or 'review historical protection'),1,.5,.3)
+ end
+end
+local function refreshItemTooltip(itemID)
+ local button=selectedItemButton
  if not button or not button:IsShown() or not button:IsMouseOver()
   or not button.item or button.item.id~=itemID
   or not GameTooltip or not GameTooltip:IsShown() then
@@ -138,19 +193,20 @@ local function refreshVendorTooltip(itemID)
  end
  GameTooltip:Hide()
  GameTooltip:SetOwner(button,'ANCHOR_RIGHT')
- if button.item.link and GameTooltip.SetHyperlink then
+ if button.item.equipped and button.armoryLiveSnapshot and GameTooltip.SetInventoryItem then
+  GameTooltip:SetInventoryItem('player',button.item.equipmentSlot)
+ elseif button.item.link and GameTooltip.SetHyperlink then
   GameTooltip:SetHyperlink(button.item.link)
  else
   GameTooltip:SetText(button.item.name or 'Item')
  end
+ if button.item.equipped then GameTooltip:AddLine('Equipped gear (read-only)',.75,.75,.75) end
  if not button.armoryLiveSnapshot then GameTooltip:AddLine('Cached inventory - may be outdated',1,.7,.3) end
- if not (issecretvalue and issecretvalue(button.item.quality)) and button.item.quality==0 then
-  addVendorTooltipDetails(button.item,getVendorPrice(button.item))
- end
+ addItemTooltipDetails(button)
  if button.armoryIndicatorDetails and button.armoryIndicatorDetails~='' then
   GameTooltip:AddLine('Indicators: '..button.armoryIndicatorDetails,.85,.85,.85)
  end
- if ns.ItemLocations then ns.ItemLocations:Append(button.item,button.armoryLiveSnapshot and not (D.IsCapturePending and D:IsCapturePending())) end
+ if ns.ItemLocations then ns.ItemLocations:Append(button.item,button.armoryLiveSnapshot) end
  GameTooltip:Show()
 end
 local function resetNewItemVisuals(button)
@@ -180,7 +236,10 @@ local function makeSlot(live,item)
   b=CreateFrame('Button',nil,content)
  end
  b:SetSize(SIZE,SIZE)
- local bg=b:CreateTexture(nil,'BACKGROUND');bg:SetAllPoints();bg:SetColorTexture(.08,.09,.11,.96)
+ local bg=b:CreateTexture(nil,'BACKGROUND');bg:SetAllPoints()
+ b.armoryBackground=bg
+ local tokens,texture=inventoryAppearance()
+ applySlotAppearance(b,tokens,texture)
  local icon=b.icon
  if not icon then
   icon=b:CreateTexture(nil,'ARTWORK')
@@ -206,22 +265,26 @@ local function makeSlot(live,item)
  b.armoryIndicators=indicators
  if not live then
   b:SetScript('OnEnter',function(self)
-   if not self.item then return end
+   if not self.item or not GameTooltip then return end
    GameTooltip:SetOwner(self,'ANCHOR_RIGHT')
-   if self.item.link and GameTooltip.SetHyperlink then GameTooltip:SetHyperlink(self.item.link)
+   if self.item.equipped and self.armoryLiveSnapshot and GameTooltip.SetInventoryItem then
+    GameTooltip:SetInventoryItem('player',self.item.equipmentSlot)
+   elseif self.item.link and GameTooltip.SetHyperlink then GameTooltip:SetHyperlink(self.item.link)
    else GameTooltip:AddLine(self.item.name or 'Cached item') end
-   GameTooltip:AddLine('Cached inventory - may be outdated',1,.7,.3)
+   if self.item.equipped then GameTooltip:AddLine('Equipped gear (read-only)',.75,.75,.75) end
+   if not self.armoryLiveSnapshot then GameTooltip:AddLine('Cached inventory - may be outdated',1,.7,.3) end
    GameTooltip:Show()
   end)
-  b:SetScript('OnLeave',function()GameTooltip:Hide()end)
+  b:SetScript('OnLeave',function()if GameTooltip then GameTooltip:Hide() end end)
  end
- if b.HookScript then
+ if b.HookScript and not b._armoryItemEnterHook then
+  b._armoryItemEnterHook=true
   b:HookScript('OnEnter',function(self)
    if not self.item then return end
-   hoveredItemButton=self
-   if not (issecretvalue and issecretvalue(self.item.quality)) and self.item.quality==0 then
-    addVendorTooltipDetails(self.item,getVendorPrice(self.item))
-   end
+   selectedItemButton=self
+   selectedItem=not self.item.equipped and self.item or nil
+   if not GameTooltip then return end
+   addItemTooltipDetails(self)
    if self.armoryIndicatorDetails and self.armoryIndicatorDetails~='' then
     GameTooltip:AddLine('Indicators: '..self.armoryIndicatorDetails,.85,.85,.85)
    end
@@ -231,7 +294,7 @@ local function makeSlot(live,item)
      return self.armoryLiveSnapshot and not (D.IsCapturePending and D:IsCapturePending())
     end
     ns.ItemLocations:Append(item,live(),function()
-     if self.item==item and self:IsShown() and self:IsMouseOver() and GameTooltip:IsShown() then
+     if GameTooltip and self.item==item and self:IsShown() and self:IsMouseOver() and GameTooltip:IsShown() then
       ns.ItemLocations:Append(item,live())
       GameTooltip:Show()
      end
@@ -335,6 +398,15 @@ function W:Refresh(reflowOnly, captureCurrent)
   items,snapshot=getAccountStorageItems(selectedKey=='WARBAND' and 'WARBAND' or selectedKey)
  else
   items=D:GetItems(key)
+  if mode=='category' and D.GetEquippedItems then
+   for _,item in ipairs(D:GetEquippedItems(key)) do items[#items+1]=item end
+  end
+ end
+ displayedItemIDs={}
+ for _,item in ipairs(items) do
+  if type(item.id)=='number' and not (issecretvalue and issecretvalue(item.id)) then
+   displayedItemIDs[item.id]=true
+  end
  end
  local pendingItems=liveSnapshot and mode=='category' and layout.recentCategory and D:GetNewItems(key) or {}
  local recentByIdentity={}
@@ -393,7 +465,7 @@ function W:Refresh(reflowOnly, captureCurrent)
   local itemCell=SIZE+GAP
   COLS=math.max(1,math.floor((viewportWidth+GAP)/itemCell))
   content:SetWidth(viewportWidth)
-  local y,used,headerCount=0,0,0
+  local y,liveUsed,cachedUsed,headerCount=0,0,0,0
   local function drawHeader(label,x,top,width,indent)
    headerCount=headerCount+1
    local h=getHeader(headerCount);h:ClearAllPoints()
@@ -435,11 +507,13 @@ function W:Refresh(reflowOnly, captureCurrent)
   end
   local function drawItems(list,x,top,columns)
    for i,item in ipairs(list) do
-    used=used+1
-    local pool=liveSnapshot and liveSlots or cachedSlots
-    local b=pool[used]
-    if not b then b=makeSlot(liveSnapshot,item);pool[used]=b end
-    if liveSnapshot then
+    local liveItem=liveSnapshot and not item.equipped
+    local pool,index
+    if liveItem then liveUsed=liveUsed+1;pool,index=liveSlots,liveUsed
+    else cachedUsed=cachedUsed+1;pool,index=cachedSlots,cachedUsed end
+    local b=pool[index]
+    if not b then b=makeSlot(liveItem,item);pool[index]=b end
+    if liveItem then
      resetNewItemVisuals(b)
      local parent=getLiveBagParent(item.bag)
      if b:GetParent()~=parent then b:SetParent(parent) end
@@ -459,7 +533,7 @@ function W:Refresh(reflowOnly, captureCurrent)
      b.border:SetBackdrop({edgeFile='Interface\\Tooltips\\UI-Tooltip-Border',edgeSize=borderSize})
      b.armoryBorderSize=borderSize
     end
-    if liveSnapshot and type(SetItemButtonCount)=='function' then
+    if liveItem and type(SetItemButtonCount)=='function' then
      SetItemButtonCount(b,type(n)=='number' and n>1 and n or nil)
      if b.Count then b.Count:Hide() end
     end
@@ -506,8 +580,8 @@ function W:Refresh(reflowOnly, captureCurrent)
      blocks[#blocks+1]={label=countLabel('+ '..name,#list),category=name,sections={}}
     elseif list and #list>0 then
      local block={label=countLabel(name,#list),category=name,sections={}}
-     local grouping=C:GetGroupBy(name)
-     if layout.categoryPresentation=='expansion' and grouping=='None' then grouping='Expansion' end
+     local grouping,explicit=C:GetGroupBy(name)
+     if layout.categoryPresentation=='expansion' and grouping=='None' and not explicit then grouping='Expansion' end
      if grouping=='None' then
       block.sections[1]={items=list}
      else
@@ -530,26 +604,7 @@ function W:Refresh(reflowOnly, captureCurrent)
     end
    end
   elseif #found>0 then
-   local grouping=layout.allItemsGrouping
-   if grouping=='None' then
-    blocks[1]={unified=true,sections={{items=found}}}
-   else
-    local grouped,keys={},{}
-    for _,item in ipairs(found) do
-     local group=C:AllItemsGroupKey(item,grouping)
-     if not grouped[group] then grouped[group]={};keys[#keys+1]=group end
-     grouped[group][#grouped[group]+1]=item
-    end
-    table.sort(keys)
-    for _,group in ipairs(keys) do
-     local collapsed=C:IsAllItemsGroupCollapsed(grouping,group)
-     blocks[#blocks+1]={
-      label=countLabel((collapsed and '+ ' or '')..group,#grouped[group]),
-      allItemsGroup=group,allItemsGrouping=grouping,
-      sections={{items=collapsed and {} or grouped[group]}}
-     }
-    end
-   end
+   blocks[1]={unified=true,sections={{items=found}}}
   end
   if mode=='category' and layout.categoryPresentation~='flat' then
    local roots,byName,parents={},{},{}
@@ -739,10 +794,8 @@ function W:Refresh(reflowOnly, captureCurrent)
     y=y+SIZE+GAP+9
    end
   end
-  local activeSlots=liveSnapshot and liveSlots or cachedSlots
-  local inactiveSlots=liveSnapshot and cachedSlots or liveSlots
-  for i=used+1,#activeSlots do activeSlots[i]:Hide() end
-  for i=1,#inactiveSlots do inactiveSlots[i]:Hide() end
+  for i=liveUsed+1,#liveSlots do liveSlots[i]:Hide() end
+  for i=cachedUsed+1,#cachedSlots do cachedSlots[i]:Hide() end
  for i=headerCount+1,#headers do headers[i]:Hide() end
   return math.max(100,y+5)
  end
@@ -803,6 +856,7 @@ function W:Refresh(reflowOnly, captureCurrent)
   if summary and summary.unknown then
    junkText=summary.junkValue>0 and ('at least '..junkText..' (incomplete)') or 'Unknown (incomplete)'
   end
+  if summary and summary.stale then junkText=junkText..' (stale)' end
   subtitle:SetText('LIVE | '..displayCount..' items | Junk Value: '..junkText)
  end
 end
@@ -1214,8 +1268,53 @@ function W:Build()
    print('Armory: Could not open Inventory Settings.')
   end
  end)
+ local junkButton=CreateFrame('Button',nil,win)
+ junkButton:SetSize(20,20);junkButton:SetPoint('LEFT',gearButton,'RIGHT',7,0)
+ local junkIcon=junkButton:CreateTexture(nil,'ARTWORK');junkIcon:SetAllPoints()
+ junkIcon:SetTexture('Interface\\Icons\\INV_Misc_Coin_01')
+ junkButton:SetScript('OnEnter',function()
+  GameTooltip:SetOwner(junkButton,'ANCHOR_RIGHT')
+  GameTooltip:SetText('Junk Item Controls')
+  GameTooltip:AddLine(selectedItem and 'Manage last hovered item' or 'Hover an item, then choose this control',.75,.75,.75)
+  GameTooltip:Show()
+ end)
+ junkButton:SetScript('OnLeave',function()GameTooltip:Hide()end)
+ junkButton:SetScript('OnClick',function()
+  local manager=ns.JunkManager
+  local item=selectedItem
+  if not item or not manager then
+   print('Armory: Hover an item before opening junk controls.')
+   return
+  end
+  local options,err=manager:GetPreferences()
+  if not options then print('Armory: '..tostring(err));return end
+  if not MenuUtil or not MenuUtil.CreateContextMenu then
+   print('Armory: Junk item menu is unavailable.')
+   return
+  end
+  local id=item.id
+  if type(id)~='number' or (issecretvalue and issecretvalue(id)) then
+   print('Armory: Item identity is unavailable.')
+   return
+  end
+  local protected,protectionError=manager:IsProtected(id,item.guid)
+  if protected==nil then print('Armory: '..tostring(protectionError));return end
+  MenuUtil.CreateContextMenu(junkButton,function(_,root)
+   root:CreateTitle('Junk Item Controls')
+   root:CreateButton(protected and 'Remove Protection' or 'Protect Item',function()
+    local ok,message=manager:SetProtected(id,not protected,item.guid)
+    if not ok then print('Armory: '..tostring(message)) end
+    W:Refresh()
+   end)
+   root:CreateButton(options.manual[id] and 'Remove Junk Designation' or 'Mark as Junk',function()
+    local ok,message=manager:SetManualJunk(id,not options.manual[id])
+    if not ok then print('Armory: '..tostring(message)) end
+    W:Refresh()
+   end)
+  end)
+ end)
  cleanupButton=CreateFrame('Button',nil,win)
- cleanupButton:SetSize(22,22);cleanupButton:SetPoint('LEFT',gearButton,'RIGHT',7,0)
+ cleanupButton:SetSize(22,22);cleanupButton:SetPoint('LEFT',junkButton,'RIGHT',7,0)
  local cleanupIcon=cleanupButton:CreateTexture(nil,'ARTWORK');cleanupIcon:SetAllPoints()
  cleanupIcon:SetTexture('Interface\\Buttons\\UI-RefreshButton')
  cleanupButton:SetScript('OnClick',function()
@@ -1267,6 +1366,7 @@ function W:Build()
  win:SetScript('OnShow',function()W:Refresh()end)
  win:SetScript('OnHide',function()
   selectedKey=nil
+  selectedItem,selectedItemButton=nil,nil
   accountStorage='inventory'
   if browser then browser:Hide() end
   if bagPanel then bagPanel:Hide() end
@@ -1275,6 +1375,7 @@ function W:Build()
  if ns.LayoutManager then ns.LayoutManager:Register('Inventory',win) end
  C:ApplyWindowPosition('inventory',win)
  C:ClampToScreen(win)
+ W:RefreshAppearance()
  if UISpecialFrames then table.insert(UISpecialFrames,win:GetName()) end
  W:SyncViewMode()
 end
@@ -1313,12 +1414,10 @@ function W:IsOpen()
  return win~=nil and win:IsShown()
 end
 function W:Open()
- bagInteractionGeneration=bagInteractionGeneration+1
  self:Build()
  if not win:IsShown() then win:Show() end
 end
 function W:Close()
- bagInteractionGeneration=bagInteractionGeneration+1
  self.openedByInteraction=nil
  if not win then return end
  if win:IsShown() then win:Hide() end
@@ -1326,7 +1425,6 @@ function W:Close()
  if bagPanel then bagPanel:Hide() end
 end
 function W:Toggle()
- bagInteractionGeneration=bagInteractionGeneration+1
  self.openedByInteraction=nil
  self:Build()
  if win:IsShown() then
@@ -1342,17 +1440,20 @@ local vendorRefreshScheduled=false
 local searchMetadataRefreshScheduled=false
 local function refreshVendorData()
  vendorRefreshScheduled=false
- if win and win:IsShown() then W:Refresh(false,true) end
+ if win and win:IsShown() then W:Refresh(false,false) end
  for id in pairs(pendingVendorRefresh) do
   pendingVendorRefresh[id]=nil
-  refreshVendorTooltip(id)
+  refreshItemTooltip(id)
  end
 end
-local events=CreateFrame('Frame');events:RegisterEvent('PLAYER_ENTERING_WORLD');events:RegisterEvent('BAG_UPDATE_DELAYED');events:RegisterEvent('PLAYER_EQUIPMENT_CHANGED');events:RegisterEvent('PLAYER_REGEN_ENABLED');events:RegisterEvent('ITEM_PUSH');events:RegisterEvent('BANKFRAME_OPENED');events:RegisterEvent('BANKFRAME_CLOSED');events:RegisterEvent('GET_ITEM_INFO_RECEIVED');events:RegisterEvent('ITEM_DATA_LOAD_RESULT')
+local events=CreateFrame('Frame');events:RegisterEvent('PLAYER_ENTERING_WORLD');events:RegisterEvent('BAG_UPDATE_DELAYED');events:RegisterEvent('PLAYER_EQUIPMENT_CHANGED');events:RegisterEvent('EQUIPMENT_SETS_CHANGED');events:RegisterEvent('QUEST_LOG_UPDATE');events:RegisterEvent('PLAYER_REGEN_ENABLED');events:RegisterEvent('ITEM_PUSH');events:RegisterEvent('BANKFRAME_OPENED');events:RegisterEvent('BANKFRAME_CLOSED');events:RegisterEvent('GET_ITEM_INFO_RECEIVED');events:RegisterEvent('ITEM_DATA_LOAD_RESULT')
 events:SetScript('OnEvent',function(_,event,itemID,success)
  if event=='GET_ITEM_INFO_RECEIVED' or event=='ITEM_DATA_LOAD_RESULT' then
   local layout=C:GetLayoutSettings()
-  local needsMetadata=filter~='' or (mode=='unified' and layout.allItemsGrouping~='None')
+  local visibleItem=type(itemID)=='number' and not (issecretvalue and issecretvalue(itemID))
+   and displayedItemIDs[itemID]
+  local needsMetadata=(mode=='category' and visibleItem)
+   or filter~=''
    or layout.indicatorItemLevel or layout.indicatorBoe or layout.indicatorBoa
    or layout.indicatorWarbound or layout.indicatorQuest or layout.indicatorJunk
   if needsMetadata and win and win:IsShown() and not searchMetadataRefreshScheduled then
@@ -1378,6 +1479,7 @@ events:SetScript('OnEvent',function(_,event,itemID,success)
   return
  end
  if event=='PLAYER_REGEN_ENABLED' and layoutApplyPending then W:ApplyLayoutSettings() end
+ if event=='PLAYER_REGEN_ENABLED' and appearancePending then W:RefreshAppearance() end
  if win and win:IsShown() then W:Refresh() end
  if bagPanel and bagPanel:IsShown() then updateBagSlots() end
 end)
@@ -1403,34 +1505,34 @@ local function closeNativeBags()
  handlingBagToggle=false
  if not ok then print('Armory: Could not close Blizzard bags: '..tostring(err)) end
 end
-local function toggleArmoryBags()
+local function nativeBagToggle()
  if handlingBagToggle then return end
  if not replacementActive() then return end
  bagInteractionGeneration=bagInteractionGeneration+1
  handlingBagToggle=true
- local ok,err=pcall(W.Toggle,W)
+ local ok,err=pcall(function() W:Toggle() end)
  handlingBagToggle=false
- if not ok then error(err,0) end
+ if not ok then error(err) end
  closeNativeBags()
 end
 -- Bank, vendor and other interactions open bags through OpenAllBags, not the toggles.
 local function nativeOpenAllBags(frame)
  if handlingBagToggle then return end
- bagInteractionGeneration=bagInteractionGeneration+1
  if armoryBankOwnsBags() then closeNativeBags();return end
  if not replacementActive() then return end
+ bagInteractionGeneration=bagInteractionGeneration+1
+ local interactionGeneration=bagInteractionGeneration
  if not W:IsOpen() then
   W:Open()
   W.openedByInteraction=type(frame)=='table' and frame.GetName and frame:GetName() or true
  end
- local generation=bagInteractionGeneration
  local function closeNatives()
-  if generation==bagInteractionGeneration and replacementActive() and W:IsOpen() then closeNativeBags() end
+  if bagInteractionGeneration~=interactionGeneration then return end
+  if replacementActive() then closeNativeBags() end
  end
  if C_Timer and C_Timer.After then C_Timer.After(0,closeNatives) else closeNatives() end
 end
 local function nativeCloseAllBags(frame)
- if not handlingBagToggle then bagInteractionGeneration=bagInteractionGeneration+1 end
  if handlingBagToggle or not W.openedByInteraction then return end
  if frame~=nil and W.openedByInteraction~=(type(frame)=='table' and frame.GetName and frame:GetName()) then return end
  if InCombatLockdown and InCombatLockdown() then return end
@@ -1480,7 +1582,13 @@ local bindOwner=CreateFrame('Frame')
 local bindButton=CreateFrame('Button','ArmoryInventoryBindButton',UIParent)
 bindButton:RegisterForClicks('AnyUp')
 bindButton:SetScript('OnClick',function()
- toggleArmoryBags()
+ if handlingBagToggle or not replacementActive() then return end
+ bagInteractionGeneration=bagInteractionGeneration+1
+ handlingBagToggle=true
+ local ok,err=pcall(function() W:Toggle() end)
+ handlingBagToggle=false
+ if not ok then error(err) end
+ closeNativeBags()
 end)
 local bindingsPending=false
 function W:SyncBindings()
@@ -1503,8 +1611,8 @@ bindEvents:SetScript('OnEvent',function(_,event)
  if event=='PLAYER_REGEN_ENABLED' and not bindingsPending then return end
  W:SyncBindings()
 end)
-if type(ToggleAllBags)=='function' then hooksecurefunc('ToggleAllBags',toggleArmoryBags) end
-if type(ToggleBackpack)=='function' then hooksecurefunc('ToggleBackpack',toggleArmoryBags) end
-if type(ToggleBag)=='function' then hooksecurefunc('ToggleBag',toggleArmoryBags) end
+if type(ToggleAllBags)=='function' then hooksecurefunc('ToggleAllBags',nativeBagToggle) end
+if type(ToggleBackpack)=='function' then hooksecurefunc('ToggleBackpack',nativeBagToggle) end
+if type(ToggleBag)=='function' then hooksecurefunc('ToggleBag',nativeBagToggle) end
 if type(OpenAllBags)=='function' then hooksecurefunc('OpenAllBags',nativeOpenAllBags) end
 if type(CloseAllBags)=='function' then hooksecurefunc('CloseAllBags',nativeCloseAllBags) end

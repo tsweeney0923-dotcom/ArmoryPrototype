@@ -68,6 +68,9 @@ function methods:GetHeight()
     if self.points and self.points.TOPLEFT and self.points.BOTTOMRIGHT then
         return self.parent:GetHeight() + self.points.TOPLEFT[5] - self.points.BOTTOMRIGHT[5]
     end
+    if self.points and self.points.TOPLEFT and self.points.BOTTOMLEFT then
+        return self.parent:GetHeight() + self.points.TOPLEFT[5] - self.points.BOTTOMLEFT[5]
+    end
     return self.height or (self.kind == 'region' and 14 or 100)
 end
 function methods:GetTop() return 0 end

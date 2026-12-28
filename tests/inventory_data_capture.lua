@@ -9,6 +9,10 @@ local stackCount = 2
 local itemBag = 0
 local splitBag, splitCount
 local missingLink = false
+local inEquipmentSet = true
+local equipmentSetNames = 'Tank, Damage'
+local upgradeEligible = true
+local isQuestItem = true
 
 local historical = {notes={example='keep'}, professionCache={itemIndex={old=true}}, unknown={keep=true}}
 ArmoryPrototypeDB = {}
@@ -22,6 +26,8 @@ C_Timer = {
   callbacks[#callbacks + 1] = callback
  end
 }
+ItemLocation={CreateFromBagAndSlot=function(_,bag,slot) return {bag=bag,slot=slot} end}
+C_ItemUpgrade={CanUpgradeItem=function() return upgradeEligible end}
 C_Container = {
  GetContainerNumSlots = function(bag)
   slotCountReads = slotCountReads + 1
@@ -36,10 +42,13 @@ C_Container = {
     iconFileID = 456,
     itemName = 'Test item',
     hyperlink = not missingLink and 'item:123' or nil,
-    quality = 2
+    quality = 2,
+    isBound = false
    }
   end
- end
+ end,
+ GetContainerItemEquipmentSetInfo = function() return inEquipmentSet,equipmentSetNames end,
+ GetContainerItemQuestInfo = function() return {isQuestItem=isQuestItem,isActive=false} end
 }
 UnitFullName = function() return 'Tester', 'Realm' end
 UnitName = function() return 'Tester' end
@@ -79,6 +88,16 @@ assert(recipeScans == 0, 'retired recipe scanning must not run')
 ArmoryPrototypeDB.triage = historical
 assert(statusRefreshes == 1, 'a successful live capture must refresh the junk status')
 assert(data:GetCharacter(data:GetKey()).bags[0].slots[1].count == 2)
+assert(data:GetItems(data:GetKey())[1].inEquipmentSet==true,
+ 'equipment-set membership must be included in the live snapshot')
+assert(data:GetItems(data:GetKey())[1].equipmentSetNames=='Tank, Damage',
+ 'the API-provided equipment-set label must be included in the snapshot')
+assert(data:GetItems(data:GetKey())[1].isBound==false,
+ 'the container binding state must be preserved when location APIs are unavailable')
+assert(data:GetItems(data:GetKey())[1].canUpgrade==true,
+ 'verified upgrade eligibility must be included in the live snapshot')
+assert(data:GetItems(data:GetKey())[1].questItem==true,
+ 'quest item status must be included in the live snapshot')
 local firstSnapshot = data:GetCharacter(data:GetKey())
 local recipes = {{recipeID=7}}
 firstSnapshot.professions.knownRecipes = recipes
@@ -87,6 +106,25 @@ firstSnapshot.unknown = 'keep'
 
 local eventFrame = frames[1]
 assert(eventFrame and eventFrame.OnEvent)
+inEquipmentSet=false
+upgradeEligible=false
+isQuestItem=false
+eventFrame.OnEvent(eventFrame, 'EQUIPMENT_SETS_CHANGED')
+callbacks[#callbacks]()
+assert(data:GetItems(data:GetKey())[1].inEquipmentSet==false,
+ 'equipment-set changes must update the inventory snapshot')
+assert(data:GetItems(data:GetKey())[1].equipmentSetNames==nil,
+ 'stale names must not be retained when an item leaves its sets')
+assert(data:GetItems(data:GetKey())[1].canUpgrade==false)
+assert(data:GetItems(data:GetKey())[1].questItem==false)
+inEquipmentSet=true
+equipmentSetNames=nil
+eventFrame.OnEvent(eventFrame, 'EQUIPMENT_SETS_CHANGED')
+callbacks[#callbacks]()
+assert(data:GetItems(data:GetKey())[1].inEquipmentSet==true
+ and data:GetItems(data:GetKey())[1].equipmentSetNames==nil,
+ 'missing set names must not invalidate verified membership')
+inEquipmentSet=false
 eventFrame.OnEvent(eventFrame, 'BAG_UPDATE_DELAYED')
 local firstQueuedCapture = callbacks[#callbacks]
 assert(data:IsCapturePending() == true)
@@ -121,12 +159,17 @@ assert(slotCountReads == afterDirectCapture, 'direct capture should cancel the p
 
 local original = data:GetCharacter(data:GetKey())
 failCapture = true
+local refreshBeforeFailure = statusRefreshes
 eventFrame.OnEvent(eventFrame, 'BAG_UPDATE_DELAYED')
 queuedCapture = callbacks[#callbacks]
 assert(data:IsCapturePending() == true)
+local _,pendingStale = data:GetBagSnapshot()
+assert(pendingStale,'a queued capture must mark the shared snapshot stale')
 local captured = data:Capture()
 assert(captured == false)
-assert(statusRefreshes == 3, 'a failed capture must not refresh from stale data')
+assert(statusRefreshes == refreshBeforeFailure + 2, 'queue and failure must refresh the stale status')
+local _,failedStale = data:GetBagSnapshot()
+assert(failedStale,'a failed capture must keep the previous snapshot marked stale')
 assert(data:IsCapturePending() == false)
 afterDirectCapture = slotCountReads
 queuedCapture()
@@ -229,15 +272,34 @@ assert(data:Capture())
 assert(#data:GetCharacter(data:GetKey()).newItemTracking.pendingOrder == countBeforeMissing,
  'recovering missing metadata must rebaseline rather than invent acquisitions')
 
-local windowFile = assert(io.open('Modules/Bags/InventoryWindow.lua', 'r'))
-local windowSource = windowFile:read('*a')
-windowFile:close()
-assert(windowSource:find(
- 'local liveSnapshot=current and lastCaptureSucceeded and not capturePending', 1, true
-))
-assert(windowSource:find('local pool=liveSnapshot and liveSlots or cachedSlots', 1, true))
-assert(windowSource:find('makeSlot(liveSnapshot,item)', 1, true))
-assert(windowSource:find('STALE SNAPSHOT', 1, true))
-assert(windowSource:find("events:RegisterEvent('ITEM_PUSH')", 1, true))
+GetInventoryItemID=function(_,slot) if slot==1 then return 987 end end
+GetInventoryItemLink=function(_,slot) if slot==1 then return 'item:987' end end
+GetInventoryItemTexture=function(_,slot) if slot==1 then return 765 end end
+GetInventoryItemQuality=function(_,slot) if slot==1 then return 3 end end
+assert(data:Capture())
+local equipped=data:GetEquippedItems(data:GetKey())
+assert(#equipped==1 and equipped[1].equipped and equipped[1].equipmentSlot==1
+ and equipped[1].id==987 and equipped[1].link=='item:987' and equipped[1].icon==765
+ and equipped[1].quality==3 and equipped[1].bag==nil and equipped[1].slot==nil,
+ 'equipped gear must be recorded separately from live bag slots')
+assert(#data:GetItems(data:GetKey())==1,'equipped gear must not enter the bag snapshot')
+ArmoryPrototypeDB.inventoryCache.characters['Other-Realm']={
+ bags={},equipped={[1]={id=987,link='item:987',icon=765,quality=3}}
+}
+local cachedEquipment=data:GetEquippedItems('Other-Realm')
+assert(#cachedEquipment==1 and cachedEquipment[1].offline and cachedEquipment[1].equipmentSlot==1,
+ 'other characters must expose read-only cached equipment')
+GetInventoryItemLink=function() return nil end
+assert(not data:Capture() and data:GetEquippedItems(data:GetKey())[1].id==987,
+ 'unverified equipment links must not replace the previous snapshot')
+GetInventoryItemLink=function(_,slot) if slot==1 then return 'item:987' end end
+failCapture=true
+assert(not data:Capture())
+assert(data:GetEquippedItems(data:GetKey())[1].id==987,
+ 'a failed capture must retain the previous equipped snapshot')
+failCapture=false
+GetInventoryItemID=function() return nil end
+assert(data:Capture() and #data:GetEquippedItems(data:GetKey())==0,
+ 'removing equipment must clear the captured slot')
 
 print('Inventory data capture tests passed.')

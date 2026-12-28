@@ -103,7 +103,6 @@ function ns.BuildCategorySettings(ctx)
  local pm=ns.ProfileManager
  local profileName=pm and pm.GetActiveProfileName and pm:GetActiveProfileName() or 'Default'
  local editable,lockMessage=cats.ActiveEditableProfile()
- local needsConfirm=not editable and cats:NeedsSharedLayoutConfirmation(profileName)
  local selected=ns.ArmoryCategorySelected
  if not selected or not cats:CategoryExists(selected) then
   selected='Equipment';ns.ArmoryCategorySelected=selected
@@ -117,15 +116,15 @@ function ns.BuildCategorySettings(ctx)
   Render('Bags','Categories')
  end
  local function apply(ok,message)
-  if ok then rerender() else rerender(message or 'Change was not applied.') end
+  if ok then rerender(message) else rerender(message or 'Change was not applied.') end
   if ns.InventoryWindow and ns.InventoryWindow.Refresh then ns.InventoryWindow:Refresh(true) end
   if ns.BankWindow and ns.BankWindow.Refresh then ns.BankWindow:Refresh() end
  end
 
  local status=ns.ArmoryCategoryMessage
  ns.ArmoryCategoryMessage=nil
- info:SetText(status or ('One category configuration for the profile "'..profileName..'" is shared by Inventory, Character Bank, Warband Bank and Account Inventory.'
-  ..'\nAutomatic rules use Retail item class information. Crafting materials and recipes are grouped by their classified subtype; unknown metadata falls back to Miscellaneous or Other Professions. Manual assignments and custom rules keep precedence.'
+ info:SetText(status or ('Profile "'..profileName..'": select a category below. Group By previews; Apply saves.'
+  ..'\nCategories are shared with banks. All Items stays in bag order; grouping never sells items.'
   ..(editable and '' or ' Read-only: '..tostring(lockMessage))))
 
  local function button(text,x,y,width,callback,needsEdit)
@@ -149,7 +148,7 @@ function ns.BuildCategorySettings(ctx)
    local ok,message=reset()
    if not ok then rerender(message or 'Unable to reset category preferences.');return end
   end
-  rerender()
+  apply(true)
  end
 
  -- Row 1: selection and creation
@@ -197,12 +196,6 @@ function ns.BuildCategorySettings(ctx)
    end})
  end,true):SetDisabledState(not editable or not custom)
 
- if needsConfirm then
-  AddButton('Confirm Shared Profile Editing',248,-226,300,function()
-   if cats:ConfirmSharedLayoutEditing(profileName) then rerender() end
-  end,true)
- end
-
  -- Summary
  local items=ns.InventoryData and ns.InventoryData.GetItems and ns.InventoryData:GetItems(ns.InventoryData:GetKey()) or {}
  local count,samples=cats:PreviewCategory(selected,items,4)
@@ -210,24 +203,34 @@ function ns.BuildCategorySettings(ctx)
  local summary=Register(Label(ctx.frame,'',12,.9,.88,.78))
  summary:SetPoint('TOPLEFT',250,-264);summary:SetWidth(660);summary:SetJustifyH('LEFT');summary:SetWordWrap(true)
  summary:SetText(selected..'  |  '..categoryKind..'  |  Priority '..cats:GetPriority(selected)
-  ..'  |  Manual items '..assigned..'  |  Current inventory: '..count..' item(s)'
+  ..'  |  Manual items '..assigned..'  |  Current inventory: '..count..' stack(s)'
   ..(#samples>0 and ('  e.g. '..table.concat(samples,', ')) or '')
   ..(custom and ('\nRule: '..(cats:GetRule(selected)~='' and cats:GetRule(selected) or '(none)')) or ''))
 
  -- Row 2: rule, priority
  button('Edit Search Rule',248,-312,180,function()
-  dialog():Open({title='Search Rule for "'..selected..'"',kind='line',max=200,text=cats:GetRule(selected),
-   message='Terms separated by ; (any term matches). Examples: potion  |  type:armor  |  subtype:cloth  |  slot:head  |  quality>=epic  |  ilvl>=600  |  name:flask. Matching is case-insensitive. Manual assignments win over rules; higher priority wins between rules.',
+  dialog():Open({title='Search Rule for "'..selected..'"',kind='line',max=200,text=cats:GetRule(selected),okLabel='Preview',
+   message='Use ; for alternatives, e.g. name:potion; subtype:food. For AND, OR or NOT start with search:, e.g. search: type:armor AND quality>=rare. Preview before saving.',
    onOK=function(text)
-    local ok,message=cats:SetRule(selected,text)
-    if not ok then return false,message end
+    if text~='' then
+     local ok,message=cats:ValidateRule(text)
+     if not ok then return false,message end
+    end
     local matched,sample=cats:PreviewRule(text,items,4)
-    apply(true)
-    ns.ArmoryCategoryMessage='Rule saved. It matches '..matched..' item(s) in the current inventory'..(#sample>0 and (': '..table.concat(sample,', ')) or '')..'.'
-    Render('Bags','Categories')
+    dialog():Open({title='Preview Rule for "'..selected..'"',kind='confirm',okLabel='Save',
+     message='This rule matches '..matched..' stack(s) from the inventory when the editor opened'
+      ..(#sample>0 and (': '..table.concat(sample,', ')) or '')..'. Assignments and higher-priority rules can change the final category. No items are moved.',
+     onOK=function()
+      local active=pm and pm.GetActiveProfileName and pm:GetActiveProfileName() or 'Default'
+      if active~=profileName then return false,'The active profile changed. Open the editor again.' end
+      local ok,message=cats:SetRule(selected,text)
+      if not ok then return false,message end
+      apply(true,'Rule saved. Preview matched '..matched..' stack(s).')
+     end})
+    return 'keep-open'
    end})
  end,true):SetDisabledState(not editable or not custom)
- ctx.AddNumber('Priority',cats:GetPriority(selected),-99,99,1,436,-312,208,function(value)
+ ctx.AddNumber('Priority (higher wins)',cats:GetPriority(selected),-99,99,1,436,-312,208,function(value)
   apply(cats:SetPriority(selected,value))
  end):SetDisabledState(not editable or not custom)
  local sortChoices={}
@@ -276,11 +279,11 @@ function ns.BuildCategorySettings(ctx)
    end
   end)
  end,true)
- local groupChoices={'None','Expansion','Type','Slot','Quality','Upgrade Track'}
+ local groupChoices={'None','Expansion','Type','Slot','Quality','Upgrade Track','Equipment Set'}
  local groupOptions={}
  for _,option in ipairs(groupChoices) do groupOptions[#groupOptions+1]={option,option} end
  ctx.AddChoice('Group By',cats:GetGroupBy(selected),groupOptions,604,-405,298,function(value)
-  cats:SetPreviewGroupBy(selected,value);rerender()
+  apply(cats:SetPreviewGroupBy(selected,value))
  end)
  local sample=Register(Label(ctx.frame,'Group By preview: '..cats:PreviewDescription(selected)..'  (Apply saves, Cancel discards)',11,.78,.77,.70))
  sample:SetPoint('TOPLEFT',250,-445)
@@ -351,12 +354,10 @@ function ns.BuildCategorySettings(ctx)
 
  -- Row 6: Group By apply/cancel (staged preview)
  AddButton('Apply Group By',248,-525,200,function()
-  local name=profileName
-  if name=='Default' then rerender('Default profile is read-only. Create a profile first.') return end
-  cats:ApplyPreview()
-  apply(true)
+  local ok,message=cats:ApplyPreview()
+  apply(ok,message)
  end,true)
- AddButton('Cancel Group By Preview',456,-525,230,function() cats:DiscardPreview();rerender() end)
+ AddButton('Cancel Group By Preview',456,-525,230,function() cats:DiscardPreview();apply(true) end)
  local presentation=cats:GetLayoutSettings().categoryPresentation
  local presentationLabels={flat='Flat',hierarchical='Hierarchy',expansion='Hierarchy + Expansion'}
  local presentationChoices={}

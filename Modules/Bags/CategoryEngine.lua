@@ -164,8 +164,7 @@ local function baseOrder(cfg)
  for _,def in ipairs(cfg.custom) do add(def.name) end
  return all
 end
--- Display order: pinned categories first, then the saved order. Miscellaneous is never
--- hidden so every item always has a visible home.
+-- Display order: pinned categories first, then the saved order.
 function C:GetAllNames()
  local cfg=self:GetCategoryConfig()
  local base=baseOrder(cfg)
@@ -177,7 +176,7 @@ function C:GetAllNames()
  return pinned
 end
 function C:IsHidden(name)
- return name~='Other' and name~='Miscellaneous'
+ return name~='Other' and name~='Miscellaneous' and name~='Unclassified'
   and settingValue(self:GetCategoryConfig().hidden,name)==true
 end
 function C:GetOrder()
@@ -321,10 +320,22 @@ local function parseRule(rule)
  end
  return terms
 end
+local function searchRule(rule)
+ if type(rule)~='string' then return nil end
+ local prefix,query=rule:match('^%s*(%a+)%s*:%s*(.-)%s*$')
+ if prefix and prefix:lower()=='search' then return query end
+ return nil
+end
 function C:ValidateRule(rule)
  if type(rule)~='string' then return false,'Enter a rule.' end
  if #rule>MAX_RULE then return false,'Rules are limited to '..MAX_RULE..' characters.' end
  if rule:find('[%c|]') then return false,'Rules cannot contain control characters or |.' end
+ local query=searchRule(rule)
+ if query~=nil then
+  local matcher,err=self:CompileSearch(query,true)
+  if not matcher then return false,err end
+  return true
+ end
  local terms,err=parseRule(rule)
  if not terms then return false,err end
  if #terms==0 then return false,'A rule needs at least one term.' end
@@ -361,6 +372,17 @@ local function itemFields(item)
   end
  end
  return fields
+end
+
+local function isPoorQuality(item)
+ local quality=item.quality
+ if secret(quality) then return nil end
+ if type(quality)~='number' then
+  local facts=ns.ItemClassification and ns.ItemClassification:GetItemFacts(item) or nil
+  quality=facts and facts.quality or nil
+ end
+ if not secret(quality) and type(quality)=='number' then return quality==0 end
+ return nil
 end
 
 function C:AllItemsGroupKey(item,grouping)
@@ -450,36 +472,52 @@ local function searchTerm(raw)
  end
  return {field='any',value=term}
 end
-function C:CompileSearch(query)
+function C:CompileSearch(query,strict)
  local raw=type(query)=='string' and query:lower():gsub('^%s+',''):gsub('%s+$','') or ''
- if raw=='' then return function() return true end end
+ if raw=='' then
+  if strict then return nil,'Enter a search after search:.' end
+  return function() return true end
+ end
  local groups,group,words,negate={},{},{},false
  local function finishTerm()
-  if #words==0 then return end
-  group[#group+1]={term=searchTerm(table.concat(words,' ')),negate=negate}
+  if #words==0 then return false,'Expected a search term.' end
+  local text=table.concat(words,' ')
+  local term=searchTerm(text)
+  if strict and term.field=='any' and text:find('[:<>=]') then
+   return false,'Invalid search term: '..text
+  end
+  group[#group+1]={term=term,negate=negate}
   words={};negate=false
+  return true
  end
  for word in raw:gmatch('%S+') do
-  if word=='and' then finishTerm()
+  if word=='and' then
+   local ok,err=finishTerm()
+   if strict and not ok then return nil,err end
   elseif word=='or' then
-   finishTerm()
+   local ok,err=finishTerm()
+   if strict and not ok then return nil,err end
    if #group>0 then groups[#groups+1]=group;group={} end
   elseif word=='not' and #words==0 then negate=not negate
+  elseif word=='not' and strict then return nil,'Use AND NOT between search terms.'
   else words[#words+1]=word end
  end
- finishTerm()
+ local ok,err=finishTerm()
+ if strict and not ok then return nil,err end
  if #group>0 then groups[#groups+1]=group end
- local needItemLevel=false
+ local needItemLevel,hasJunkTerm=false,false
  for _,terms in ipairs(groups) do
   for _,entry in ipairs(terms) do
    if entry.term.field=='ilvl' then needItemLevel=true end
+   if entry.term.field=='junk' then hasJunkTerm=true end
   end
  end
  local cache={}
  return function(item)
   if type(item)~='table' then return false end
   local name=item.name
-  if type(name)=='string' and not secret(name) and name:lower():find(raw,1,true) then return true end
+  if not strict and not hasJunkTerm and type(name)=='string' and not secret(name)
+   and name:lower():find(raw,1,true) then return true end
   local id=item.id
   local key=not secret(item.link) and type(item.link)=='string' and item.link~='' and item.link or nil
   if not key and type(id)=='number' and not secret(id) then
@@ -509,19 +547,7 @@ function C:CompileSearch(query)
     if term.field=='id' then
      if type(id)=='number' and not secret(id) then result=compare(term.op,id,term.value) end
     elseif term.field=='junk' then
-     if fields.quality~=nil and fields.quality==0 then result=true
-     else
-      local classes=Enum and Enum.ItemClass
-      local subclasses=Enum and Enum.ItemMiscellaneousSubclass
-      if fields.classID~=nil and fields.subclassID~=nil
-       and classes and type(classes.Miscellaneous)=='number'
-       and subclasses and type(subclasses.Junk)=='number' then
-       result=fields.classID==classes.Miscellaneous and fields.subclassID==subclasses.Junk
-      elseif fields.quality~=nil and fields.classID~=nil and classes
-       and type(classes.Miscellaneous)=='number' and fields.classID~=classes.Miscellaneous then
-       result=false
-      end
-     end
+     result=isPoorQuality(item)
     elseif term.field=='consumable' or term.field=='quest' then
      local classes=Enum and Enum.ItemClass
      local expected=classes and classes[term.field=='quest' and 'Questitem' or 'Consumable']
@@ -545,6 +571,10 @@ function C:CompileSearch(query)
      end
     elseif term.field=='ilvl' or term.field=='quality' then
      local actual=fields[term.field]
+     if term.field=='quality' then
+      if secret(item.quality) then actual=nil
+      elseif type(item.quality)=='number' then actual=item.quality end
+     end
      if actual~=nil then result=compare(term.op,actual,term.value) end
     elseif term.field=='any' then
      if term.value:match('^%d+$') and type(id)=='number' and not secret(id)
@@ -612,9 +642,12 @@ function C:BuildContext()
  for alias in pairs(C.legacyAliases or {}) do ctx.names[alias]=true end
  for index,def in ipairs(cfg.custom) do
   ctx.names[def.name]=true
-  local terms=parseRule(def.rule)
-  if terms and #terms>0 then
-   ctx.rules[#ctx.rules+1]={name=def.name,terms=terms,priority=tonumber(def.priority) or 0,index=index}
+  local query=searchRule(def.rule)
+  local match=query~=nil and self:CompileSearch(query,true) or nil
+  local terms=query==nil and parseRule(def.rule) or nil
+  if match or (terms and #terms>0) then
+   ctx.rules[#ctx.rules+1]={name=def.name,terms=terms,match=match,
+    priority=tonumber(def.priority) or 0,index=index}
   end
  end
  table.sort(ctx.rules,function(a,b)
@@ -624,18 +657,22 @@ function C:BuildContext()
  return ctx
 end
 local function classifyWith(ctx,item)
- if not item then return 'Miscellaneous' end
+ if not item then return 'Unclassified' end
  local id=item.id
  if type(id)=='number' and not secret(id) then
   local assigned=ctx.cfg.assignments[id]
   if assigned and ctx.names[assigned] then
-   return C.legacyAliases and C.legacyAliases[assigned] or assigned
+   local category=C.legacyAliases and C.legacyAliases[assigned] or assigned
+   if category~='Junk' or isPoorQuality(item)==true then return category end
   end
  end
  if #ctx.rules>0 then
   local fields=itemFields(item)
   for _,rule in ipairs(ctx.rules) do
-   if ruleMatches(rule.terms,fields) then return rule.name end
+   if (rule.name~='Junk' or isPoorQuality(item)==true)
+    and (rule.match and rule.match(item) or rule.terms and ruleMatches(rule.terms,fields)) then
+    return rule.name
+   end
   end
  end
  return builtinClassify(C,item)
@@ -770,8 +807,8 @@ function C:SetPinned(name,value)
 end
 function C:SetHidden(name,value)
  if not self:CategoryExists(name) then return false,'Unknown category.' end
- if name=='Other' or name=='Miscellaneous' then
-  return false,'Miscellaneous always stays visible so every item has a home.'
+ if name=='Other' or name=='Miscellaneous' or name=='Unclassified' then
+  return false,'Miscellaneous and Unclassified always stay visible so every item has a home.'
  end
  return mutate(function(store)
   clearLegacySettings(store.hidden,name)
@@ -847,11 +884,13 @@ function C:PreviewCategory(name,items,limit)
  return count,samples
 end
 function C:PreviewRule(rule,items,limit)
- local terms=parseRule(rule)
- if not terms or #terms==0 then return 0,{} end
+ local query=searchRule(rule)
+ local match=query~=nil and self:CompileSearch(query,true) or nil
+ local terms=query==nil and parseRule(rule) or nil
+ if not match and (not terms or #terms==0) then return 0,{} end
  local count,samples=0,{}
  for _,item in ipairs(items or {}) do
-  if ruleMatches(terms,itemFields(item)) then
+  if match and match(item) or terms and ruleMatches(terms,itemFields(item)) then
    count=count+1
    if #samples<(limit or 5) and type(item.name)=='string' and not secret(item.name) then samples[#samples+1]=item.name end
   end
@@ -947,7 +986,7 @@ local function parseExport(str)
    if not known[entry.a] then return nil,'Line '..entry.line..': unknown category.' end
    store.pinned[entry.a]=true
   elseif entry.kind=='H' then
-   if not known[entry.a] or entry.a=='Other' or entry.a=='Miscellaneous' then
+   if not known[entry.a] or entry.a=='Other' or entry.a=='Miscellaneous' or entry.a=='Unclassified' then
     return nil,'Line '..entry.line..': invalid hidden category.'
    end
    store.hidden[entry.a]=true

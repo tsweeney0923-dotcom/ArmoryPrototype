@@ -129,9 +129,11 @@ local function SavePosition()
     local cx, cy = UIParent:GetCenter()
     local w, h = UIParent:GetWidth(), UIParent:GetHeight()
     if not x or not cx or not w or not h or w <= 0 or h <= 0 then return end
+    local ratio = Minimap:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    if ratio <= 0 then return end
     local s = Settings()
-    s.x = Clamp((x - cx) / w, -0.5, 0.5)
-    s.y = Clamp((y - cy) / h, -0.5, 0.5)
+    s.x = Clamp((x * ratio - cx) / w, -0.5, 0.5)
+    s.y = Clamp((y * ratio - cy) / h, -0.5, 0.5)
     s.customPosition = true
 end
 
@@ -178,11 +180,12 @@ local function ApplyPosition()
     local s = Settings()
     if s.customPosition and type(s.x) == 'number' and type(s.y) == 'number' then
         local w, h = UIParent:GetWidth(), UIParent:GetHeight()
-        if w > 0 and h > 0 then
+        local ratio = Minimap:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        if w > 0 and h > 0 and ratio > 0 then
             Minimap:ClearAllPoints()
             Minimap:SetPoint('CENTER', UIParent, 'CENTER',
-                Clamp(s.x, -0.5, 0.5) * w,
-                Clamp(s.y, -0.5, 0.5) * h)
+                Clamp(s.x, -0.5, 0.5) * w / ratio,
+                Clamp(s.y, -0.5, 0.5) * h / ratio)
         end
     else
         Minimap:ClearAllPoints()
@@ -192,6 +195,13 @@ local function ApplyPosition()
     end
     if handle then handle:SetShown(not s.locked) end
     if ns.UpdateMinimapButtonPosition then ns.UpdateMinimapButtonPosition() end
+end
+
+function module:RefreshProfile()
+    if not initialized then return end
+    local layouts = ArmoryPrototypeDB and ArmoryPrototypeDB.layouts
+    if type(layouts) ~= 'table' or layouts.Minimap == nil then ApplyPosition() end
+    ApplyAppearance()
 end
 
 function module:IsLocked()

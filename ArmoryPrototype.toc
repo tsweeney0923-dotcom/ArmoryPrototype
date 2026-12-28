@@ -76,6 +76,7 @@ Core\UI\WindowDrag.lua
 Core\UI\WindowResize.lua
 Core\UI\WindowFocus.lua
 Core\Settings.lua
+Modules\Bags\JunkManager.lua
 Core\EnhancedQoL.lua
 Core\EnhancedQoLPlus.lua
 Core\ModuleManager.lua
@@ -138,6 +139,9 @@ Modules\CastBars\CastBarEngine.lua
 Modules\CastBars\CastBarDiagnostics.lua
 Modules\CastBars\CastBarBlizzard.lua
 Modules\CastBars\CastBarManager.lua
+Modules\UtilityBar\ClassificationData.lua
+Modules\UtilityBar\Classification.lua
+Modules\UtilityBar\UtilityBar.lua
 Modules\CastBars\CastBar.lua
 Modules\CastBars\CastBarVisuals.lua
 Modules\CastBars\CastBarPreview.lua

@@ -61,6 +61,16 @@ assert(ns.BankData:GetSnapshot(2).money==500, 'money changes should update the s
 C_Bank.FetchDepositedMoney=function() error('unavailable') end
 assert(ns.BankData:Capture(2))
 assert(ns.BankData:GetSnapshot(2).money==500)
+C_Container.GetContainerItemInfo=function()
+ return {itemID=123,stackCount=3,itemName='Bank item',hyperlink='item:123',quality=2}
+end
+C_Item={GetItemInfo=function()
+ return 'Bank item','item:123',2,1,1,'Armor','Misc',20,'INVTYPE_HEAD',98765,1,4,0
+end}
+assert(ns.BankData:Capture(2))
+local bankItem=ns.BankData:GetSnapshot(2).tabs[9].slots[1]
+assert(bankItem.icon==98765 and bankItem.count==3,
+ 'bank metadata fallback must use the icon return, not the equipment slot')
 events.OnEvent(events,'BANKFRAME_CLOSED')
 assert(not ns.BankData:Capture(2), 'closed banks must not be captured')
 print('Bank currency snapshot tests passed.')

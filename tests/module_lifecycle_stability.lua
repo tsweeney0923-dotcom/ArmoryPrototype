@@ -53,6 +53,14 @@ m:ResetDefaults()
 assert(m:IsEnabled('ActionBars') and m:IsEnabled('Bags') and m:IsEnabled('CastBars'))
 assert(not m:NeedsReload(),'live-module defaults must reconcile')
 
+local originalSync=ns.CastBars.SyncBlizzardOwnership
+ns.CastBars.SyncBlizzardOwnership=function() return false end
+assert(not m:Reconcile() and m.pendingReconcile,
+ 'failed cast bar ownership must be reported and remain pending')
+ns.CastBars.SyncBlizzardOwnership=originalSync
+frames[1].OnEvent(frames[1],'PLAYER_REGEN_ENABLED')
+assert(not m.pendingReconcile,'a successful retry must clear pending reconciliation')
+
 local reloaded={}
 loadfile('Core/ModuleManager.lua')('ArmoryPrototype',reloaded)
 reloaded.ModuleManager:Initialize()

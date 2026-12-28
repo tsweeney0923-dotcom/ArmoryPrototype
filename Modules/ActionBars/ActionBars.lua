@@ -38,9 +38,19 @@ local BINDING_SNIPPET=[[
  for i = 1, count do
   local key = self:GetAttribute('armory-key-'..i)
   local button = self:GetAttribute('armory-button-'..i)
-  if key and button then self:SetBindingClick(false, key, button, 'LeftButton') end
+  local click = self:GetAttribute('armory-click-'..i) or 'LeftButton'
+  if key and button then self:SetBindingClick(false, key, button, click) end
  end
 ]]
+-- Mouse clicks use release timing; binding clicks retain the player's key-down setting.
+local ACTION_CLICK_SNIPPET=[[
+ if button == 'ArmoryKeybind' then
+  self:SetAttribute('useOnKeyDown',nil)
+  return 'LeftButton'
+ end
+ self:SetAttribute('useOnKeyDown',false)
+]]
+local dragSafetyWarning=false
 local function combat() return type(InCombatLockdown)~='function' or InCombatLockdown() end
 local function moduleEnabled() return not ns.ModuleManager or ns.ModuleManager:IsEnabled('ActionBars') end
 local function DefaultBarConfig() return {enabled=false,buttons=12,perRow=12,spacing=4,scale=1} end
@@ -422,7 +432,7 @@ local function InstallPressFeedback(button)
  -- A mouse down and a routed secure key click both produce feedback.
  button:HookScript('OnMouseDown',function() pulse() end)
  button:HookScript('PreClick',function(_,mouse,down)
-  if mouse=='Keybind' or mouse=='LeftButton' or mouse=='RightButton' then
+  if mouse=='Keybind' or mouse=='ArmoryKeybind' or mouse=='LeftButton' or mouse=='RightButton' then
    if not down then pulse() end
   end
  end)
@@ -516,6 +526,7 @@ function A:RefreshKeybindingBridge()
     count=count+1
     bindingOwner:SetAttribute('armory-key-'..count,key)
     bindingOwner:SetAttribute('armory-button-'..count,button:GetName())
+    bindingOwner:SetAttribute('armory-click-'..count,button.isStance and 'LeftButton' or 'ArmoryKeybind')
     assigned[key] = true
    end
   end
@@ -683,6 +694,14 @@ function A:BuildBar(index)
  local s=self:GetBarConfig(index)
  if not moduleEnabled() or not s.enabled or combat() then return false end
  if self.frames[index] then return true end
+ if type(SecureHandlerWrapScript)~='function' then
+  if not dragSafetyWarning then
+   print('Armory Action Bars: secure mouse handling unavailable; Blizzard bars were retained.')
+   dragSafetyWarning=true
+  end
+  return false
+ end
+ dragSafetyWarning=false
  local defaultX,defaultY=BlizzardBarCenter(index)
  local f=CreateFrame('Frame','ArmoryPrototypeActionBar'..index,UIParent,'SecureHandlerStateTemplate')
  f:SetPoint('BOTTOM',UIParent,'BOTTOM',0,140+(index-1)*46)
@@ -696,6 +715,7 @@ function A:BuildBar(index)
   b:SetAttribute('type','action');b:SetAttribute('action',slot)
   b:RegisterForClicks('AnyUp','AnyDown')
   b:RegisterForDrag('LeftButton','RightButton')
+  SecureHandlerWrapScript(b,'OnClick',f,ACTION_CLICK_SNIPPET)
   b:SetScript('OnDragStart',StartActionDrag)
   b:SetScript('OnReceiveDrag',ReceiveActionDrag)
   MakeButtonVisuals(b,36,false)
@@ -778,23 +798,28 @@ end
 function A:Initialize()
  if combat() then pendingBarRefresh=true;return false end
  if not moduleEnabled() then self:ApplyBlizzardBarVisibility();return false end
- for i=1,self.BAR_COUNT do if self:GetBarConfig(i).enabled then self:BuildBar(i) end end
+ local ready=true
+ for i=1,self.BAR_COUNT do
+  if self:GetBarConfig(i).enabled and not self:BuildBar(i) then ready=false end
+ end
  if self:GetStanceConfig().enabled then self:BuildStanceBar() end
  self:ApplyBlizzardBarVisibility()
  self:RefreshKeybindingBridge()
- return true
+ return ready
 end
 function A:Refresh()
  if combat() then pendingBarRefresh=true;return false end
+ local ready=true
  for i=1,self.BAR_COUNT do
-  if self:GetBarConfig(i).enabled and not self.frames[i] then self:BuildBar(i)
+  if self:GetBarConfig(i).enabled and not self.frames[i] then
+   if not self:BuildBar(i) then ready=false end
   else self:RefreshBar(i) end
  end
  if self:GetStanceConfig().enabled and not self.stanceFrame then self:BuildStanceBar()
  else self:RefreshStanceBar() end
  self:ApplyBlizzardBarVisibility()
  self:RefreshKeybindingBridge()
- return true
+ return ready
 end
 function A:SetOption(index,key,value)
  if not moduleEnabled() then return false,'Enable Action Bars in Modules and reload first.' end
@@ -808,7 +833,10 @@ function A:SetOption(index,key,value)
   s[key]=value
  else return false end
  if combat() then pendingBarRefresh=true;return true,'Queued until combat ends.' end
- if s.enabled then self:BuildBar(index) end
+ if s.enabled and not self:BuildBar(index) then
+  self:ApplyBlizzardBarVisibility()
+  return false,'Secure action-bar mouse handling is unavailable.'
+ end
  self:RefreshBar(index)
  return true
 end

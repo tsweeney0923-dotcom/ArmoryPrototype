@@ -11,6 +11,7 @@ M.modules={
 
  -- Policy: every implemented module is enabled by default for new installations.
  -- Only missing saved values receive defaults (see Initialize); explicit choices are kept.
+ UtilityBar={name='Utility Bar',description='Hybrid favorites, items, mounts and toys.',implemented=true,defaultEnabled=true},
  CastBars={name='Cast Bars',description='Custom player cast bar; target and focus use Blizzard cast bars.',implemented=true,defaultEnabled=true},
 
  UnitFrames={name='Unit Frames',description='Player, target, party and raid frames.',implemented=false,defaultEnabled=false},
@@ -63,9 +64,20 @@ function M:Reconcile()
  self.runtimeEnabled.ActionBars=saved.ActionBars==true
  self.runtimeEnabled.Bags=saved.Bags==true
  self.runtimeEnabled.CastBars=saved.CastBars==true
+ self.runtimeEnabled.UtilityBar=saved.UtilityBar==true
+ local castBarsReady=true
+ if ns.UtilityBar then
+  if ns.UtilityBar.OnModuleChanged then ns.UtilityBar:OnModuleChanged()
+  elseif ns.UtilityBar.Refresh then ns.UtilityBar:Refresh() end
+ end
  if ns.ActionBars and ns.ActionBars.Refresh then ns.ActionBars:Refresh() end
  if ns.CastBars then
-  if ns.CastBars.SyncBlizzardOwnership then ns.CastBars:SyncBlizzardOwnership('module-reconcile')
+  if ns.CastBars.SyncBlizzardOwnership then
+   castBarsReady=ns.CastBars:SyncBlizzardOwnership('module-reconcile')~=false
+   if not castBarsReady then
+    self.pendingReconcile=true
+    print('Armory Cast Bars: Ownership update failed; retry after combat.')
+   end
   elseif ns.CastBars.RefreshAll then ns.CastBars:RefreshAll() end
  end
  if ns.BankWindow and ns.BankWindow.HideOverlay and not self:IsEnabled('Bags') then
@@ -75,7 +87,7 @@ function M:Reconcile()
   ns.InventoryWindow:Close()
  end
  if ns.InventoryWindow and ns.InventoryWindow.SyncBindings then ns.InventoryWindow:SyncBindings() end
- return true
+ return castBarsReady
 end
 function M:ApplyProfilePreferences(preferences)
  local saved=self:Initialize().modules
@@ -127,16 +139,13 @@ function M:ResetPendingDefaults()
  for id,m in pairs(self.modules) do p[id]=m.defaultEnabled end
 end
 function M:DiscardPending() self.pending=nil end
-function M:ApplyPending(confirmedShared)
+function M:ApplyPending()
  if not self:HasPendingChanges() then self.pending=nil return false end
  local pm=ns.ProfileManager
  local name=pm and pm.GetActiveProfileName and pm:GetActiveProfileName()
  if name=='Default' then return false,'Default is read-only. Duplicate it to change module preferences.' end
- if name and pm.IsSharedProfile and pm:IsSharedProfile(name) and not confirmedShared then
-  return false,'Shared profile: confirm changes or create an independent copy.'
- end
  if name and pm.SaveModulePreferences then
-  local ok,message=pm:SaveModulePreferences(name,self.pending,confirmedShared)
+  local ok,message=pm:SaveModulePreferences(name,self.pending)
   if not ok then return false,message end
  end
  local saved=self:Initialize().modules
